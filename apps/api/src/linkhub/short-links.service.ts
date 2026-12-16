@@ -28,7 +28,12 @@ interface Row {
 const COLUMNS = "code, target_type, target_id, channel, placement, created_at";
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless/i;
 
-const view = (row: Row) => ({ ...row, url: `${config.publicWebUrl}/s/${row.code}` });
+// nfc_url is what a plain NFC tag holds; ?src=nfc tells taps apart from QR scans and typed visits.
+const view = (row: Row) => ({
+  ...row,
+  url: `${config.publicWebUrl}/s/${row.code}`,
+  nfc_url: `${config.publicWebUrl}/s/${row.code}?src=nfc`,
+});
 
 @Injectable()
 export class ShortLinksService {
