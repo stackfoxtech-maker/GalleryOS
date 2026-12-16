@@ -1,0 +1,98 @@
+import { Injectable } from "@nestjs/common";
+import QRCode from "qrcode";
+import { requirePermission } from "../access/access.js";
+import { Problem } from "../common/problem.js";
+import { config } from "../config.js";
+import { Db, type Actor } from "../db/db.service.js";
+import { newCode } from "./code.js";
+
+export const TARGET_TYPES = ["artwork", "artist", "show", "gallery"] as const;
+export type TargetType = (typeof TARGET_TYPES)[number];
+
+export interface NewShortLink {
+  targetType: TargetType;
+  targetId: string;
+  channel: string | null;
+  placement: string | null;
+}
+
+interface Row {
+  code: string;
+  target_type: TargetType;
+  target_id: string;
+  channel: string | null;
+  placement: string | null;
+  created_at: Date;
+}
+
+const COLUMNS = "code, target_type, target_id, channel, placement, created_at";
+const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless/i;
+
+const view = (row: Row) => ({ ...row, url: `${config.publicWebUrl}/s/${row.code}` });
+
+@Injectable()
+export class ShortLinksService {
+  constructor(private readonly db: Db) {}
+
+  /** One link per target, channel and placement (bible §20.8): asking again returns the existing link. */
+  create(actor: Actor, input: NewShortLink) {
+    // shortcut: target_id is not checked against the record yet; check it once artworks, artists, shows and
+    // gallery profiles exist.
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.link.write");
+      const key = [input.targetType, input.targetId, input.channel, input.placement];
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const found = await tx.query<Row>(
+          `SELECT ${COLUMNS} FROM short_links WHERE target_type = $1 AND target_id = $2
+              AND channel IS NOT DISTINCT FROM $3 AND placement IS NOT DISTINCT FROM $4`,
+          key,
+        );
+        if (found.rows[0]) return { link: view(found.rows[0]), created: false };
+        // A taken code or a concurrent insert of the same link inserts nothing; look again and retry.
+        const inserted = await tx.query<Row>(
+          `INSERT INTO short_links (code, tenant_id, target_type, target_id, channel, placement, created_by)
+           VALUES ($5, app_tenant(), $1, $2, $3, $4, app_user())
+           ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+          [...key, newCode()],
+        );
+        if (inserted.rows[0]) return { link: view(inserted.rows[0]), created: true };
+      }
+      throw new Error("could not allocate a short link code");
+    });
+  }
+
+  list(actor: Actor, targetType: TargetType, targetId: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.read");
+      const { rows } = await tx.query<Row>(
+        `SELECT ${COLUMNS} FROM short_links WHERE target_type = $1 AND target_id = $2 ORDER BY created_at`,
+        [targetType, targetId],
+      );
+      return rows.map(view);
+    });
+  }
+
+  /** The QR for a wall label. It carries ?src=qr so scans are told apart from typed or tapped visits. */
+  qrSvg(actor: Actor, code: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.read");
+      const { rowCount } = await tx.query("SELECT 1 FROM short_links WHERE code = $1", [code]);
+      if (!rowCount) throw new Problem(404, "short_link_not_found", "No such short link");
+      return QRCode.toString(`${config.publicWebUrl}/s/${code}?src=qr`, { type: "svg", errorCorrectionLevel: "Q", margin: 4 });
+    });
+  }
+
+  /** A visitor opens /s/{code}: record the scan and say what the story page shows. */
+  async open(code: string, src: unknown, userAgent: string) {
+    const source = src === "qr" || src === "nfc" ? src : "direct";
+    const row = await this.db.tx({}, async (tx) => {
+      const { rows } = await tx.query<{ gallery_name: string; target_type: TargetType; target_id: string }>(
+        "SELECT gallery_name, target_type, target_id FROM open_short_link($1, $2, $3)",
+        [code, source, BOT.test(userAgent)],
+      );
+      return rows[0];
+    });
+    if (!row) throw new Problem(404, "story_not_found", "This code does not lead anywhere");
+    return { code, gallery: { name: row.gallery_name }, target: { type: row.target_type, id: row.target_id } };
+  }
+}

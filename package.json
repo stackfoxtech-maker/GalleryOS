@@ -11,7 +11,8 @@
     "typecheck": "pnpm -r run typecheck",
     "db:start": "supabase start",
     "db:reset": "supabase db reset",
-    "db:test": "supabase test db"
+    "db:test": "supabase test db",
+    "test": "pnpm -r run test"
   },
   "devDependencies": {
     "supabase": "3.6.0",
