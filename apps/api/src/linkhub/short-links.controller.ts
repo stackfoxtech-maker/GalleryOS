@@ -69,7 +69,14 @@ export class StoryController {
 
   @Get(":code")
   @Header("Cache-Control", "no-store")
-  open(@Param("code") value: string, @Query("src") src: unknown, @Headers("user-agent") userAgent = "") {
-    return this.links.open(code(value, new Problem(404, "story_not_found", "This code does not lead anywhere")), src, userAgent);
+  open(
+    @Param("code") value: string,
+    @Query("src") src: unknown,
+    @Query("e") e: unknown,
+    @Query("c") c: unknown,
+    @Headers("user-agent") userAgent = "",
+  ) {
+    const notFound = new Problem(404, "story_not_found", "This code does not lead anywhere");
+    return this.links.open(code(value, notFound), src, userAgent, e, c);
   }
 }

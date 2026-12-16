@@ -15,6 +15,8 @@ Short links point only at records (artwork, artist, show, gallery), never at arb
 
 ## Consequences
 
-- New tables beyond the bible: `nfc_tags` (UID, key version, last counter, short code, status) and `link_events` (scans).
+- New tables beyond the bible: `nfc_tags` (UID, last counter, short code, status) and `link_events` (scans, with each secure tap's verdict).
+- Keys are derived with HMAC-SHA256 from `NFC_MASTER_KEY`: the read key from the short code, the MAC key and the tag's own key from the code and the UID. No key is stored, and one cloned tag forges no other. There is no key version yet: rotating the master key means setting up every tag again. Add a version column before the first rotation.
+- A retired tag stays retired, so a tag peeled off one work cannot vouch for another.
 - Tags are programmed by the supplier or with a USB reader and a script. Web NFC cannot set up SDM.
 - The UI says a secure tap proves the tag is genuine, not the artwork.

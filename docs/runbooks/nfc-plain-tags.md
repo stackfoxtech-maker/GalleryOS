@@ -3,7 +3,7 @@
 A plain NFC tag holds one URL record, the artwork's short link with `?src=nfc`, for example
 `https://<site>/s/8P1R3GG8?src=nfc`. Tapping it opens the story page, and the visit is counted as an NFC tap.
 Plain tags can be copied: they show where the label points, not that the label is genuine. Secure tags
-(NTAG 424 DNA) prove that and come in their own runbook (ADR 0003).
+(NTAG 424 DNA) prove that; see [nfc-secure-tags.md](nfc-secure-tags.md) (ADR 0003).
 
 ## Tags to buy
 

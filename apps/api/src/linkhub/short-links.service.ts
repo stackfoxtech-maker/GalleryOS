@@ -5,6 +5,7 @@ import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
 import { Db, type Actor } from "../db/db.service.js";
 import { newCode } from "./code.js";
+import { readSun, tagKeys } from "./sdm.js";
 
 export const TARGET_TYPES = ["artwork", "artist", "show", "gallery"] as const;
 export type TargetType = (typeof TARGET_TYPES)[number];
@@ -24,6 +25,15 @@ interface Row {
   placement: string | null;
   created_at: Date;
 }
+
+interface Opened {
+  gallery_name: string;
+  target_type: TargetType;
+  target_id: string;
+}
+
+/** What checking a secure tap found; the story page says what each means. */
+export type Verdict = "genuine" | "replayed" | "retired" | "unregistered" | "invalid";
 
 const COLUMNS = "code, target_type, target_id, channel, placement, created_at";
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless/i;
@@ -87,17 +97,36 @@ export class ShortLinksService {
     });
   }
 
-  /** A visitor opens /s/{code}: record the scan and say what the story page shows. */
-  async open(code: string, src: unknown, userAgent: string) {
-    const source = src === "qr" || src === "nfc" ? src : "direct";
+  /**
+   * A visitor opens /s/{code}: record the scan and say what the story page shows. A tap on a secure tag also
+   * carries e and c; those are checked here, and the database decides whether the counter went up.
+   */
+  async open(code: string, src: unknown, userAgent: string, e?: unknown, c?: unknown) {
+    const isBot = BOT.test(userAgent);
+    const secure = e !== undefined || c !== undefined;
     const row = await this.db.tx({}, async (tx) => {
-      const { rows } = await tx.query<{ gallery_name: string; target_type: TargetType; target_id: string }>(
-        "SELECT gallery_name, target_type, target_id FROM open_short_link($1, $2, $3)",
-        [code, source, BOT.test(userAgent)],
+      if (!secure) {
+        const source = src === "qr" || src === "nfc" ? src : "direct";
+        const { rows } = await tx.query<Opened>(
+          "SELECT gallery_name, target_type, target_id FROM open_short_link($1, $2, $3)",
+          [code, source, isBot],
+        );
+        return rows[0];
+      }
+      const keys = tagKeys(config.nfcMasterKey, code);
+      const tap = readSun(e, c, keys.meta, keys.file);
+      const { rows } = await tx.query<Opened & { verdict: Verdict }>(
+        "SELECT gallery_name, target_type, target_id, verdict FROM open_nfc_tap($1, $2, $3, $4)",
+        [code, tap?.uid.toString("hex").toUpperCase() ?? null, tap?.counter ?? null, isBot],
       );
       return rows[0];
     });
     if (!row) throw new Problem(404, "story_not_found", "This code does not lead anywhere");
-    return { code, gallery: { name: row.gallery_name }, target: { type: row.target_type, id: row.target_id } };
+    return {
+      code,
+      gallery: { name: row.gallery_name },
+      target: { type: row.target_type, id: row.target_id },
+      ...("verdict" in row ? { tag: { verdict: row.verdict } } : {}),
+    };
   }
 }

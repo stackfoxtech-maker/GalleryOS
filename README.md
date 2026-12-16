@@ -18,7 +18,7 @@ Needs Node 24, pnpm 11 and Docker.
 ```sh
 pnpm install
 pnpm exec supabase start   # local Postgres and Auth, migrations and seed applied
-pnpm db:test               # database tests: RLS, guards, short links
+pnpm db:test               # database tests: RLS, guards, short links, NFC taps
 pnpm test                  # API unit tests
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
