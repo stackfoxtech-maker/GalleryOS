@@ -1,0 +1,26 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { ACCESS_COOKIE, REFRESH_COOKIE, needsRefresh, refreshSession, sessionCookies, type Session } from "./lib/auth";
+
+/** Console routes need a session. Renews the access token shortly before it expires. */
+export async function proxy(req: NextRequest) {
+  if (!needsRefresh(req.cookies.get(ACCESS_COOKIE)?.value)) return NextResponse.next();
+
+  const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  const res = refreshToken ? await refreshSession(refreshToken) : undefined;
+  if (!res?.ok) {
+    const signIn = new URL("/auth", req.url);
+    signIn.searchParams.set("next", req.nextUrl.pathname);
+    const redirect = NextResponse.redirect(signIn);
+    redirect.cookies.delete(ACCESS_COOKIE);
+    redirect.cookies.delete(REFRESH_COOKIE);
+    return redirect;
+  }
+
+  const cookies = sessionCookies((await res.json()) as Session);
+  for (const [name, value] of cookies) req.cookies.set(name, value); // so this request's pages see the new token
+  const next = NextResponse.next({ request: { headers: req.headers } });
+  for (const [name, value, options] of cookies) next.cookies.set(name, value, options);
+  return next;
+}
+
+export const config = { matcher: "/app/:path*" };

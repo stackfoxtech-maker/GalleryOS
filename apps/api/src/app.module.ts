@@ -1,5 +1,7 @@
 import { Module } from "@nestjs/common";
-import { AuthGuard } from "./auth/auth.guard.js";
+import { GalleriesController, MeController } from "./account/account.controller.js";
+import { AccountService } from "./account/account.service.js";
+import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
 import { Db } from "./db/db.service.js";
 import { HealthController } from "./health/health.controller.js";
 import { NfcTagsController } from "./linkhub/nfc-tags.controller.js";
@@ -8,7 +10,7 @@ import { ShortLinksController, StoryController } from "./linkhub/short-links.con
 import { ShortLinksService } from "./linkhub/short-links.service.js";
 
 @Module({
-  controllers: [HealthController, ShortLinksController, StoryController, NfcTagsController],
-  providers: [Db, AuthGuard, ShortLinksService, NfcTagsService],
+  controllers: [HealthController, ShortLinksController, StoryController, NfcTagsController, MeController, GalleriesController],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService],
 })
 export class AppModule {}

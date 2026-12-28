@@ -1,0 +1,315 @@
+/*
+ * Design tokens and base styles (bible §15). The colours are the starting set of §15.1; swap them for the brand
+ * when it is chosen. Text and focus colours meet WCAG 2.2 AA (§15.3).
+ */
+:root {
+  color-scheme: light dark;
+
+  --bg: #fafaf7;
+  --surface: #ffffff;
+  --text: #111216;
+  --muted: #5c6070;
+  --accent: #2448c8;
+  --on-accent: #ffffff;
+  --success: #17714a;
+  --warn: #9a5b00;
+  --danger: #b3261e;
+  --line: #e3e3dd;
+
+  /* type: one sans for UI, one serif for artwork titles and editorial */
+  --font-ui: var(--font-sans), system-ui, sans-serif;
+  --font-editorial: var(--font-serif), Georgia, serif;
+  --text-12: 0.75rem;
+  --text-14: 0.875rem;
+  --text-16: 1rem;
+  --text-20: 1.25rem;
+  --text-24: 1.5rem;
+  --text-32: 2rem;
+  --text-44: 2.75rem;
+
+  /* spacing on a 4 px grid */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-6: 24px;
+  --s-8: 32px;
+  --s-12: 48px;
+
+  --radius: 4px;
+  --radius-chip: 999px;
+  --target: 24px; /* minimum target size */
+  /* breakpoints, for reference in media queries: 360, 768, 1024, 1440 */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0c0f;
+    --surface: #15171c;
+    --text: #f2f2ee;
+    --muted: #a2a6b3;
+    --accent: #7c9bff;
+    --on-accent: #0b0c0f;
+    --success: #5fcf9a;
+    --warn: #f0b45a;
+    --danger: #ff8a80;
+    --line: #2a2d35;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-16);
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+  margin: 0 0 var(--s-4);
+}
+h1 {
+  font-size: var(--text-32);
+}
+h2 {
+  font-size: var(--text-24);
+}
+h3 {
+  font-size: var(--text-20);
+}
+p {
+  margin: 0 0 var(--s-4);
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* forms */
+label {
+  display: block;
+  font-size: var(--text-14);
+  font-weight: 600;
+  margin-bottom: var(--s-1);
+}
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  padding: var(--s-2) var(--s-3);
+  min-height: 40px;
+  width: 100%;
+}
+.field {
+  margin-bottom: var(--s-4);
+}
+.hint {
+  color: var(--muted);
+  font-size: var(--text-14);
+}
+
+button,
+.button {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  min-height: 40px;
+  min-width: var(--target);
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.button-quiet {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--line);
+}
+
+/* messages */
+.banner {
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--radius);
+  border: 1px solid currentColor;
+  margin-bottom: var(--s-4);
+}
+.banner-warn {
+  color: var(--warn);
+}
+.banner-danger {
+  color: var(--danger);
+}
+.error {
+  color: var(--danger);
+  font-size: var(--text-14);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--s-6);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--s-2);
+  top: -100px;
+  z-index: 10;
+}
+.skip-link:focus {
+  top: var(--s-2);
+}
+
+/* a single centred column, for sign-in and set-up pages */
+.narrow {
+  max-width: 420px;
+  margin: var(--s-12) auto;
+  padding: 0 var(--s-4);
+}
+
+/* S-DSH-01 workspace shell */
+.shell {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  grid-template-rows: auto 1fr;
+  min-height: 100vh;
+}
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-2) var(--s-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.topbar .brand {
+  font-family: var(--font-editorial);
+  font-size: var(--text-20);
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+.topbar .spacer {
+  flex: 1;
+}
+.topbar form {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+.topbar select {
+  width: auto;
+}
+.rail {
+  border-right: 1px solid var(--line);
+  padding: var(--s-4) var(--s-2);
+}
+.rail ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rail a {
+  display: block;
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.rail a[aria-current="page"] {
+  background: var(--bg);
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.page {
+  padding: var(--s-6) var(--s-8);
+  max-width: 1200px;
+}
+.page:focus {
+  outline: none;
+}
+
+@media (max-width: 767px) {
+  .shell {
+    grid-template-columns: 1fr;
+  }
+  .rail {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .rail ul {
+    display: flex;
+    gap: var(--s-2);
+    overflow-x: auto;
+  }
+  .page {
+    padding: var(--s-4);
+  }
+}
+
+.checklist {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.checklist li {
+  display: flex;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.checklist .status {
+  min-width: 56px;
+  font-size: var(--text-14);
+  color: var(--muted);
+}
+.checklist .done .status {
+  color: var(--success);
+}

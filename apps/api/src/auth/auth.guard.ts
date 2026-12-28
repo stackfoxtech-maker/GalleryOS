@@ -6,32 +6,44 @@ import type { Actor } from "../db/db.service.js";
 import { Problem } from "../common/problem.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type AuthedRequest = Request & { actor?: Required<Actor> };
+type AuthedRequest = Request & { actor?: Actor };
 
-/**
- * Verifies the Supabase access token and reads the gallery from X-Tenant-Id. The tenant is only a choice:
- * access checks confirm the user's membership in it (bible §27.1).
- */
+const issuer = `${config.supabaseUrl}/auth/v1`;
+const keys = createRemoteJWKSet(new URL(`${issuer}/.well-known/jwks.json`));
+
+/** The gallery the request names in X-Tenant-Id, if any. It is only a choice: access checks confirm membership. */
+function tenantHeader(req: Request): string | undefined {
+  const value = req.headers["x-tenant-id"];
+  return typeof value === "string" && UUID.test(value) ? value.toLowerCase() : undefined;
+}
+
+/** Verifies the Supabase access token. For routes that act for the user, not inside a gallery. */
 @Injectable()
-export class AuthGuard implements CanActivate {
-  private readonly issuer = `${config.supabaseUrl}/auth/v1`;
-  private readonly keys = createRemoteJWKSet(new URL(`${this.issuer}/.well-known/jwks.json`));
-
+export class UserGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
     if (!token) throw new Problem(401, "unauthorized", "Sign in again");
     let userId: string | undefined;
     try {
-      ({ sub: userId } = (await jwtVerify(token, this.keys, { issuer: this.issuer, audience: "authenticated" })).payload);
+      ({ sub: userId } = (await jwtVerify(token, keys, { issuer, audience: "authenticated" })).payload);
     } catch {
       throw new Problem(401, "unauthorized", "Sign in again");
     }
-    const tenantId = req.headers["x-tenant-id"];
-    if (!userId || typeof tenantId !== "string" || !UUID.test(tenantId)) {
+    if (!userId) throw new Problem(401, "unauthorized", "Sign in again");
+    req.actor = { userId, tenantId: tenantHeader(req) };
+    return true;
+  }
+}
+
+/** As UserGuard, and the request must name a gallery in X-Tenant-Id (bible §27.1). */
+@Injectable()
+export class AuthGuard extends UserGuard {
+  override async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    await super.canActivate(ctx);
+    if (!ctx.switchToHttp().getRequest<AuthedRequest>().actor?.tenantId) {
       throw new Problem(400, "tenant_required", "Choose a gallery", "Send the gallery id in X-Tenant-Id");
     }
-    req.actor = { userId, tenantId };
     return true;
   }
 }

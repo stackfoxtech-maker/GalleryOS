@@ -4,7 +4,7 @@ Gallery OS, built from the Gallery OS Developer Bible v2.
 
 | Path | What | Deploys to |
 |---|---|---|
-| `apps/web` | Next.js public site (console and admin follow) | Vercel |
+| `apps/web` | Next.js public site and gallery console (`/app`); admin follows | Vercel |
 | `apps/api` | NestJS modular monolith | Railway |
 | `supabase/migrations` | Database schema, RLS and grants | Supabase |
 | `supabase/tests` | pgTAP tests for tenant isolation and database guards | CI |
@@ -24,6 +24,9 @@ cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 pnpm dev                   # web on :3000, API on :3001 (GET /health)
 ```
+
+Sign in at http://localhost:3000/auth with any email. Supabase does not send mail locally: the code is in
+Mailpit at http://127.0.0.1:54324. A new account is asked to create its gallery, then opens the console.
 
 ## Contributing
 

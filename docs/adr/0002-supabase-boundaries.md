@@ -6,7 +6,7 @@
 
 ## Decision
 
-1. **Supabase is Postgres and Auth only.** Browsers sign in with Supabase Auth and send the access token to the API. They never read or write tables through the Data API: the migrations revoke every table grant from `anon` and `authenticated`, and a test checks that.
+1. **Supabase is Postgres and Auth only.** The web server signs people in with Supabase Auth (a one-time code by email) and keeps the session in httpOnly cookies, so the browser never holds a token; it sends the access token to the API on the user's behalf. Browsers never read or write tables through the Data API: the migrations revoke every table grant from `anon` and `authenticated`, and a test checks that.
 2. **The API connects as a login role that is a member of `app`** (NOBYPASSRLS), through the Supabase pooler in transaction mode, and sets `app.tenant_id` and `app.user_id` with `SET LOCAL` in each transaction, as §25.4 requires. The `service_role` key is never given to the API. Setup: [docs/runbooks/database-roles.md](../runbooks/database-roles.md).
 3. **`public.users.id` is the Supabase Auth user id.** A trigger on `auth.users` creates the `public.users` row at sign-up.
 4. **Images:** Cloudinary holds derivatives of published artworks only (the bible's "derivatives of published works only on CDN"). Originals and private documents (invoices, IDs, agreements) go to private Supabase Storage buckets with a key prefix per tenant.
