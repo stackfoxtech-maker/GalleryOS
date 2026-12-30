@@ -28,11 +28,12 @@ pnpm dev                   # web on :3000, API on :3001 (GET /health)
 Sign in at http://localhost:3000/auth with any email. Supabase does not send mail locally: the code is in
 Mailpit at http://127.0.0.1:54324. A new account is asked to create its gallery, then opens the console.
 To try staff access, invite a second email under Users and access, then sign in with it in a private window
-and accept: no invitation email is sent yet.
+and accept. The invitation email, with its link, is in Mailpit too.
 Image uploads need `CLOUDINARY_URL` in `apps/api/.env` (a free Cloudinary account works); without it the rest of
 inventory works and uploads say they are not set up.
 To try an enquiry, publish a work, open its public page in a private window and ask about it: the code goes
-to Mailpit, and the enquiry appears on the dashboard and under Inbox.
+to Mailpit, and the enquiry appears on the dashboard, under Inbox and as an email to the gallery's staff.
+Emails need `SMTP_URL` and `EMAIL_FROM` in `apps/api/.env`; the values in `.env.example` send to Mailpit.
 
 ## Contributing
 

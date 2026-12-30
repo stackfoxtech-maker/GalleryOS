@@ -3,6 +3,7 @@ import { requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor } from "../db/db.service.js";
+import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
 
 export const STAGES = ["new", "qualified", "presented", "negotiating", "on_approval", "won", "lost"] as const;
@@ -35,7 +36,6 @@ export class EnquiriesService {
    * S-PUB-03 / §27.5: a signed-in visitor asks about a published work, having accepted that the gallery gets
    * their name and contact. One transaction: contact, consent, enquiry and the outbox event.
    * The email is the account's own, which the one-time code proved; name and phone are as typed.
-   * shortcut: no worker reads enquiry.received yet, so the gallery sees enquiries in the inbox, not by email.
    */
   create(userId: string, input: NewEnquiry) {
     return this.db.tx({ userId }, async (tx) => {
@@ -70,11 +70,7 @@ export class EnquiriesService {
          VALUES ($1, app_tenant(), $2, $3, 'network', $4, $5)`,
         [id, contactId, target.artwork_id, input.via ? JSON.stringify({ link_id: input.via }) : null, input.message],
       );
-      await tx.query(
-        `INSERT INTO outbox (event_id, tenant_id, type, aggregate_id, data)
-         VALUES ($1, app_tenant(), 'enquiry.received', $2, $3)`,
-        [uuidv7(), id, JSON.stringify({ artwork_id: target.artwork_id, contact_id: contactId })],
-      );
+      await emit(tx, "enquiry.received", id, { artwork_id: target.artwork_id, contact_id: contactId });
       return { id, status: "new" };
     });
   }

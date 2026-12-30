@@ -81,7 +81,7 @@ export default async function AccessPage() {
           </div>
           <button type="submit">Send invitation</button>
         </ActionForm>
-        <p className="hint">Invitations stay open for 7 days. The person signs in with this email and accepts.</p>
+        <p className="hint">We email them a link to sign in and accept. Invitations stay open for 7 days.</p>
       </section>
 
       {invitations.length > 0 && (

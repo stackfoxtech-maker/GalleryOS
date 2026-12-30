@@ -27,6 +27,11 @@ function cloudinary(name: string) {
   return { cloudName: url.hostname, apiKey: decodeURIComponent(url.username), apiSecret: decodeURIComponent(url.password) };
 }
 
+/** Outgoing email. Optional: without SMTP_URL the API runs and emails wait in the outbox. */
+function email() {
+  return process.env.SMTP_URL ? { smtpUrl: process.env.SMTP_URL, from: required("EMAIL_FROM") } : null;
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3001),
   databaseUrl: required("DATABASE_URL"),
@@ -34,4 +39,5 @@ export const config = {
   publicWebUrl: required("PUBLIC_WEB_URL"),
   nfcMasterKey: masterKey("NFC_MASTER_KEY"),
   cloudinary: cloudinary("CLOUDINARY_URL"),
+  email: email(),
 };

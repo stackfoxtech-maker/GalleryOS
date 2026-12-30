@@ -3,6 +3,7 @@ import { requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
+import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
 
 export interface NewInvitation {
@@ -18,6 +19,8 @@ export interface MemberChange {
 }
 
 const INVITE_DAYS = 7;
+const DAILY_INVITES = 50;
+const DAILY_INVITES_PER_PERSON = 5;
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const LIVE = "m.status IN ('active','suspended') AND (m.expires_at IS NULL OR m.expires_at > now())";
 
@@ -25,6 +28,23 @@ async function roleId(tx: Tx, code: string): Promise<string> {
   const { rows } = await tx.query<{ id: string }>("SELECT id FROM roles WHERE code = $1 AND tenant_id IS NULL", [code]);
   if (!rows[0]) throw new Problem(400, "invalid_request", "The request is not valid", "role is not a known role");
   return rows[0].id;
+}
+
+/**
+ * Emails the invitation, within a daily limit: anyone can open a gallery, name it anything and type any
+ * address, so without one this would send strangers' text to strangers. Run it after the invitation is saved.
+ */
+async function sendInvitation(tx: Tx, id: string): Promise<void> {
+  const { rows } = await tx.query<{ gallery: number; person: number }>(
+    `SELECT count(*) AS gallery, count(*) FILTER (WHERE i.email = (SELECT email FROM invitations WHERE id = $1)) AS person
+       FROM outbox o JOIN invitations i ON i.id = o.aggregate_id
+      WHERE o.type = 'invitation.sent' AND o.occurred_at > now() - interval '1 day'`,
+    [id],
+  );
+  if (rows[0]!.gallery >= DAILY_INVITES || rows[0]!.person >= DAILY_INVITES_PER_PERSON) {
+    throw new Problem(429, "too_many_invitations", "Too many invitations sent today", "Try again tomorrow");
+  }
+  await emit(tx, "invitation.sent", id);
 }
 
 /** S-SET-02: "the last owner cannot be removed". Run after the change, in its transaction. */
@@ -77,7 +97,6 @@ export class MembersService {
     });
   }
 
-  /** shortcut: no email goes out yet; the person signs in with this address and accepts. Send it with notifications. */
   invite(actor: Actor, input: NewInvitation) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "settings.access.manage");
@@ -104,6 +123,7 @@ export class MembersService {
         if (code === "23503") throw new Problem(400, "invalid_request", "The request is not valid", "location_id is not one of this gallery's locations");
         throw e;
       }
+      await sendInvitation(tx, id);
       await audit(tx, "invitation.create", "invitation", id, input);
       return { id, email: input.email, role: input.role, status: "invited" };
     });
@@ -118,6 +138,7 @@ export class MembersService {
         [id, INVITE_DAYS],
       );
       if (!rows[0]) throw NOT_FOUND;
+      await sendInvitation(tx, id);
       await audit(tx, "invitation.resend", "invitation", id);
       return rows[0];
     });

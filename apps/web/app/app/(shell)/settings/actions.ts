@@ -58,7 +58,7 @@ export async function invite(_: FormState, form: FormData) {
       location_id: field(form, "location_id"),
       access_until: field(form, "access_until"),
     },
-    `Invited ${field(form, "email")}. Ask them to sign in with that email to accept.`,
+    `Invited ${field(form, "email")}. They will get an email with a link to accept.`,
   );
 }
 

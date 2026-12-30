@@ -15,6 +15,7 @@ import { ShortLinksController, StoryController } from "./linkhub/short-links.con
 import { ShortLinksService } from "./linkhub/short-links.service.js";
 import { MembersController, MyInvitationsController } from "./members/members.controller.js";
 import { MembersService } from "./members/members.service.js";
+import { EmailService } from "./notifications/email.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
 
@@ -34,6 +35,6 @@ import { SettingsService } from "./settings/settings.service.js";
     PublicArtworksController,
     EnquiriesController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService],
 })
 export class AppModule {}
