@@ -34,6 +34,7 @@ export function EnquiryForm({ slug, gallery, via, signedInAs }: Props) {
     <form action={dispatch} onSubmit={submit} aria-busy={pending} noValidate>
       <input type="hidden" name="artwork" value={slug} />
       {via && <input type="hidden" name="via" value={via} />}
+      {state.sentTo && <input type="hidden" name="sent_to" value={state.sentTo} />}
       <fieldset disabled={pending} className="plain">
         <div hidden={onCode}>
           <div className="field">
@@ -78,11 +79,21 @@ export function EnquiryForm({ slug, gallery, via, signedInAs }: Props) {
         <p id="enquiry-error" className="error" role="alert">
           {state.error}
         </p>
+        {state.note && (
+          <p className="hint" role="status">
+            {state.note}
+          </p>
+        )}
         <button type="submit">{onCode || signedInAs ? "Send enquiry" : "Continue"}</button>{" "}
         {onCode && (
-          <button type="submit" name="edit" value="1" className="button-quiet" formNoValidate>
-            Change details
-          </button>
+          <>
+            <button type="submit" name="edit" value="1" className="button-quiet" formNoValidate>
+              Change details
+            </button>{" "}
+            <button type="submit" name="resend" value="1" className="button-quiet" formNoValidate>
+              Send a new code
+            </button>
+          </>
         )}
       </fieldset>
     </form>

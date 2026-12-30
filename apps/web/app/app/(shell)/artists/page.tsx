@@ -57,15 +57,13 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
         <p className="hint">{q ? "No artists match." : "No artists yet."}</p>
       )}
       {gallery.permissions.includes("inventory.work.write") && (
-        <details className="card" open={artists.length === 0 && !q}>
-          <summary>
-            <strong>Add an artist</strong>
-          </summary>
+        <section className="card" aria-labelledby="add-artist">
+          <h2 id="add-artist">Add an artist</h2>
           <ActionForm action={createArtist}>
             <ArtistFields />
             <button type="submit">Add artist</button>
           </ActionForm>
-        </details>
+        </section>
       )}
     </>
   );

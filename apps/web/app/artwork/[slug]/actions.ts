@@ -16,6 +16,9 @@ export interface EnquiryState {
   error?: string;
   /** What was typed, so it survives each step even without JavaScript. */
   values?: EnquiryValues;
+  /** The email a code was last sent to: going back to edit and on again reuses that code. */
+  sentTo?: string;
+  note?: string;
 }
 
 /** The notice the form shows; the API refuses any other version (§12.7). */
@@ -35,8 +38,9 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     message: field("message"),
     consent: form.get("consent") === "yes",
   };
-  const details = (error: string): EnquiryState => ({ step: "details", error, values });
-  if (form.get("edit") !== null) return { step: "details", values };
+  const sentTo = field("sent_to") || undefined;
+  const details = (error: string): EnquiryState => ({ step: "details", error, values, sentTo });
+  if (form.get("edit") !== null) return { step: "details", values, sentTo };
   if (!values.name) return details("Enter your name.");
   if (!values.message) return details("Write your question for the gallery.");
   if (values.message.length > 2000) return details("Keep the message under 2,000 characters.");
@@ -47,17 +51,22 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
   if (needsRefresh(token)) {
     if (!EMAIL.test(values.email) || values.email.length > 254) return details("Enter a valid email address.");
     const code = form.get("code");
-    if (code === null) {
+    const resend = form.get("resend") !== null;
+    if (code === null || resend) {
+      // A code works for an hour, and Supabase allows one a minute: reuse it unless the email changed or they ask.
+      if (sentTo === values.email && !resend) return { step: "code", values, sentTo };
       const res = await sendCode(values.email);
-      if (res.status === 429) return details("Too many codes asked for. Wait a minute, then try again.");
-      if (!res.ok) return details("We could not send a code. Try again.");
-      return { step: "code", values };
+      const again = (error: string): EnquiryState => (resend ? { step: "code", values, sentTo, error } : details(error));
+      if (res.status === 429) return again("Too many codes asked for. Wait a minute, then try again.");
+      if (!res.ok) return again("We could not send a code. Try again.");
+      return { step: "code", values, sentTo: values.email, ...(resend && { note: "We sent a new code." }) };
     }
+    const wrong = (error: string): EnquiryState => ({ step: "code", values, sentTo, error });
     const digits = String(code).replace(/\s/g, "");
-    if (!/^\d{6}$/.test(digits)) return { step: "code", values, error: "Enter the 6-digit code from the email." };
+    if (!/^\d{6}$/.test(digits)) return wrong("Enter the 6-digit code from the email.");
     const res = await verifyCode(values.email, digits);
-    if (res.status === 429) return { step: "code", values, error: "Too many tries. Wait a minute, then try again." };
-    if (!res.ok) return { step: "code", values, error: "That code is wrong or has expired." };
+    if (res.status === 429) return wrong("Too many tries. Wait a minute, then try again.");
+    if (!res.ok) return wrong("That code is wrong or has expired.");
     const session = (await res.json()) as Session;
     for (const [name, value, options] of sessionCookies(session)) jar.set(name, value, options);
     token = session.access_token;

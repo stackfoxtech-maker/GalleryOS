@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 export interface FormState {
   error?: string;
@@ -10,7 +10,8 @@ export interface FormState {
 /**
  * A console form that shows the API's answer next to it. Submitting by hand keeps what was typed when the
  * API refuses it (React resets a form after an action); without JavaScript the form still posts. After a
- * save the form resets to its defaults, which the page has just reloaded from the API.
+ * save the fields are rebuilt from the values the page has just reloaded from the API (form.reset() would put
+ * a select back to the option it first showed).
  */
 export function ActionForm({
   action,
@@ -22,9 +23,9 @@ export function ActionForm({
   className?: string;
 }) {
   const [state, dispatch, pending] = useActionState(action, {});
-  const form = useRef<HTMLFormElement>(null);
+  const [saves, setSaves] = useState(0);
   useEffect(() => {
-    if (state.saved) form.current?.reset();
+    if (state.saved) setSaves((n) => n + 1);
   }, [state]);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -32,8 +33,8 @@ export function ActionForm({
     startTransition(() => dispatch(data));
   }
   return (
-    <form ref={form} action={dispatch} onSubmit={submit} className={className} aria-busy={pending}>
-      <fieldset disabled={pending} className="plain">
+    <form action={dispatch} onSubmit={submit} className={className} aria-busy={pending}>
+      <fieldset key={saves} disabled={pending} className="plain">
         {children}
       </fieldset>
       <p aria-live="polite" className={state.error ? "error" : "hint"}>
