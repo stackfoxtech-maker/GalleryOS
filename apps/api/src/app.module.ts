@@ -21,8 +21,12 @@ import { EmailService } from "./notifications/email.service.js";
 import { HoldExpiryJob } from "./sales/hold-expiry.job.js";
 import { HoldsController } from "./sales/holds.controller.js";
 import { HoldsService } from "./sales/holds.service.js";
+import { InvoicesController } from "./sales/invoices.controller.js";
+import { InvoicesService } from "./sales/invoices.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
+import { TaxSettingsController } from "./settings/tax-settings.controller.js";
+import { TaxSettingsService } from "./settings/tax-settings.service.js";
 
 @Module({
   controllers: [
@@ -41,7 +45,9 @@ import { SettingsService } from "./settings/settings.service.js";
     EnquiriesController,
     ContactsController,
     HoldsController,
+    TaxSettingsController,
+    InvoicesController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService],
 })
 export class AppModule {}

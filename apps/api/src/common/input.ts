@@ -49,14 +49,20 @@ export function list(field: string, value: unknown): string[] {
   return [...new Set(value.map((v) => text(field, v, 50)?.toLowerCase()).filter((v): v is string => Boolean(v)))];
 }
 
-/** A real calendar day, YYYY-MM-DD, from today to `maxDays` ahead in India. */
-export function day(field: string, value: unknown, maxDays = Infinity): string {
+/** A real calendar day, YYYY-MM-DD. */
+export function calendarDay(field: string, value: unknown): string {
   const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
   // The round trip refuses 2027-02-31, which Date may read as 3 March.
   if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) invalid(`${field} must be a date, as YYYY-MM-DD`);
+  return value as string;
+}
+
+/** A calendar day from today to `maxDays` ahead in India. */
+export function day(field: string, value: unknown, maxDays = Infinity): string {
+  const chosen = calendarDay(field, value);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format();
-  const ahead = (date.getTime() - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+  const ahead = (Date.parse(`${chosen}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
   if (ahead < 0) invalid(`${field} must be today or later`);
   if (ahead > maxDays) invalid(`${field} must be within ${maxDays} days`);
-  return value as string;
+  return chosen;
 }

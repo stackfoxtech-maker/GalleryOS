@@ -8,6 +8,7 @@ import {
   AI_DECLARATIONS,
   ArtworksService,
   CATEGORIES,
+  EXPORT_RESTRICTIONS,
   OWNERSHIPS,
   PRICE_VISIBILITIES,
   STATUSES,
@@ -48,6 +49,8 @@ function artwork(body: Body): ArtworkInput {
     cost_price_minor: body?.cost_price_minor === undefined ? undefined : int("cost_price_minor", body.cost_price_minor, 0, MAX_MINOR),
     price_visibility: oneOf("price_visibility", body?.price_visibility, PRICE_VISIBILITIES, "on_request"),
     ai_declaration: oneOf("ai_declaration", body?.ai_declaration, AI_DECLARATIONS, "none"),
+    is_resale: body?.is_resale === undefined ? undefined : body.is_resale === true || body.is_resale === "true",
+    export_restriction: body?.export_restriction === undefined ? undefined : oneOf("export_restriction", body.export_restriction, EXPORT_RESTRICTIONS),
   };
 }
 

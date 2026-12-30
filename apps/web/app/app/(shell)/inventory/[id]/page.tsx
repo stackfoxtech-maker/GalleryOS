@@ -88,6 +88,14 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
+      {can("sales.invoice.draft") && ["available", "on_hold", "reserved"].includes(work.status) && (
+        <p>
+          <Link href={`/app/invoices/new?artwork=${work.id}`} className="button button-quiet">
+            Quote or invoice this work
+          </Link>
+        </p>
+      )}
+
       {held && (
         <section className="card stack" aria-labelledby="holds">
           <h2 id="holds">Holds</h2>

@@ -7,17 +7,19 @@ import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
 
 /**
- * The rail, in bible order. An item with a permission shows only to people who have it; the API still checks
+ * The rail, in bible order. An item with a permission shows only to people who have it (or any of several); the API still checks
  * every request. Each module adds its screens here as it ships.
  */
-const NAV: (NavItem & { permission?: string })[] = [
+const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app", label: "Dashboard" },
   { href: "/app/inventory", label: "Inventory", permission: "inventory.work.read" },
   { href: "/app/artists", label: "Artists", permission: "inventory.work.read" },
   { href: "/app/contacts", label: "Contacts", permission: "crm.contact.read" },
   { href: "/app/inbox", label: "Inbox", permission: "crm.contact.read" },
   { href: "/app/holds", label: "Holds", permission: "sales.hold.write" },
+  { href: "/app/invoices", label: "Invoices", permission: ["sales.invoice.draft", "finance.report.read"] },
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
+  { href: "/app/settings/finance", label: "Tax and invoicing", permission: "finance.tax.configure" },
   { href: "/app/settings/access", label: "Users and access", permission: "settings.access.manage" },
 ];
 
@@ -29,7 +31,7 @@ const NAV: (NavItem & { permission?: string })[] = [
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
   if (!gallery) redirect("/app/new");
-  const items = NAV.filter((item) => !item.permission || gallery.permissions.includes(item.permission));
+  const items = NAV.filter((item) => !item.permission || [item.permission].flat().some((p) => gallery.permissions.includes(p)));
 
   return (
     <div className="shell">

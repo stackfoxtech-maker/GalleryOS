@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import type { Contact } from "../../contacts/contact-fields";
+import { ContactPicker } from "../../contacts/contact-picker";
 import type { Artwork } from "../../inventory/artwork-fields";
 import { joinWaitlist, placeHold } from "../actions";
 import { dayFromNow, type Hold, type Waiting } from "../hold-table";
@@ -77,33 +78,7 @@ export default async function NewHoldPage({ searchParams }: Props) {
           )}
         </section>
       ) : (
-        <section className="card" aria-labelledby="who">
-          <h2 id="who">Who is it for?</h2>
-          <form className="filters" role="search">
-            <input type="hidden" name="artwork" value={work.id} />
-            <label htmlFor="q" className="visually-hidden">
-              Search contacts
-            </label>
-            <input id="q" name="q" type="search" defaultValue={q} placeholder="Name, email or phone" />
-            <button type="submit" className="button-quiet">
-              Search
-            </button>
-          </form>
-          {found!.contacts.length > 0 ? (
-            <ul>
-              {found!.contacts.map((c) => (
-                <li key={c.id}>
-                  <Link href={`/app/holds/new?artwork=${work.id}&contact=${c.id}`}>{c.full_name}</Link>{" "}
-                  <span className="hint">{[c.email, c.phone].filter(Boolean).join(" · ")}</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>
-              {q ? "Nobody matches." : "No contacts yet."} <Link href="/app/contacts">Add a contact</Link> first.
-            </p>
-          )}
-        </section>
+        <ContactPicker path="/app/holds/new" keep={{ artwork: work.id }} q={q} contacts={found!.contacts} />
       )}
     </>
   );

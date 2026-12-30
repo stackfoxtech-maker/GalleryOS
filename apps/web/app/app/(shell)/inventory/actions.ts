@@ -3,16 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
-import { field, send } from "../../send";
-
-/** "12.5" in a unit to whole minor units ("cm" to mm is 10, rupees to paise is 100). Empty is null. */
-function scaled(form: FormData, name: string, factor: number, label: string): number | null | string {
-  const raw = field(form, name).replace(/,/g, "");
-  if (!raw) return null;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) return `${label} must be a number`;
-  return Math.round(n * factor);
-}
+import { field, scaled, send } from "../../send";
 
 function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
   const numbers = {
@@ -25,8 +16,8 @@ function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: 
   const error = Object.values(numbers).find((v) => typeof v === "string");
   if (error) return { error: error as string };
   const body: Record<string, unknown> = { ...numbers };
-  for (const name of ["artist_id", "inventory_no", "title", "year_made", "medium", "about", "category", "edition_size", "status", "ownership", "price_visibility", "ai_declaration"]) {
-    body[name] = field(form, name);
+  for (const name of ["artist_id", "inventory_no", "title", "year_made", "medium", "about", "category", "edition_size", "status", "ownership", "price_visibility", "ai_declaration", "is_resale", "export_restriction"]) {
+    if (form.has(name)) body[name] = field(form, name); // the API keeps or defaults what is left out
   }
   // Without price permission the form has no price fields; the API keeps the stored prices.
   if (!form.has("price")) delete body.retail_price_minor;

@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { GRANTED } from "../access/access.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
@@ -46,11 +47,11 @@ export class AccountService {
           `SELECT r.code, r.name FROM memberships m JOIN member_roles mr ON mr.membership_id = m.id
              JOIN roles r ON r.id = mr.role_id WHERE ${ACTIVE} AND m.tenant_id = app_tenant() ORDER BY r.code`,
         ),
-        // The same rule as requirePermission: only plain "allow" grants count for now.
+        // The same rule as requirePermission.
         tx.query<{ key: string }>(
           `SELECT DISTINCT rp.permission_key AS key FROM memberships m
              JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
-            WHERE ${ACTIVE} AND m.tenant_id = app_tenant() AND rp.mode = 'allow' ORDER BY 1`,
+            WHERE ${ACTIVE} AND m.tenant_id = app_tenant() AND ${GRANTED} ORDER BY 1`,
         ),
         tx.query("SELECT id, name, kind FROM locations ORDER BY name, id"),
       ]);

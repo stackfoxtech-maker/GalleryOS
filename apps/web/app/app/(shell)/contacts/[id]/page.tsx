@@ -18,7 +18,7 @@ interface Details extends Contact {
 
 interface Entry {
   id: string;
-  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold";
+  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note";
   at: string;
   body: string | null;
   artwork: string | null;
@@ -36,9 +36,13 @@ const KINDS: Record<Entry["kind"], string> = {
   hold_released: "Hold released",
   hold_expired: "Hold ran out",
   hold_sold: "Hold ended, sold",
+  quote: "Quote",
+  proforma: "Proforma",
+  tax_invoice: "Invoice",
+  credit_note: "Credit note",
 };
 
-/** S-CRM-02 contact 360. shortcut: no views, offers, invoices, owned works, relationships, important dates or PAN yet. */
+/** S-CRM-02 contact 360. shortcut: no views, offers, owned works, relationships, important dates or PAN yet. */
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const id = encodeURIComponent((await params).id);
   const { gallery } = await getContext();
@@ -80,6 +84,13 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
           </>
         )}
       </p>
+      {can("sales.invoice.draft") && (
+        <p>
+          <Link href={`/app/invoices/new?contact=${contact.id}`} className="button button-quiet">
+            New quote or invoice
+          </Link>
+        </p>
+      )}
       {contact.duplicates.length > 0 && (
         <section className="banner banner-warn" aria-labelledby="duplicates">
           <h2 id="duplicates">Possible duplicates</h2>
@@ -137,7 +148,14 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
                 {when(e.at)}
                 {e.by && `, ${e.by}`}
               </span>
-              {e.body && <p className="lines">{e.body}</p>}
+              {e.body &&
+                (["quote", "proforma", "tax_invoice", "credit_note"].includes(e.kind) ? (
+                  <p>
+                    <Link href={`/app/invoices/${e.id}`}>{e.body}</Link>
+                  </p>
+                ) : (
+                  <p className="lines">{e.body}</p>
+                ))}
               {e.kind === "enquiry" && <Link href={`/app/inbox/${e.id}`}>Open the enquiry</Link>}
             </li>
           ))}

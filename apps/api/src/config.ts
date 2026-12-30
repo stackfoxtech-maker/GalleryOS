@@ -11,8 +11,7 @@ function required(name: string): string {
   return value.replace(/\/$/, "");
 }
 
-// Secure NFC tag keys derive from this, so losing it means re-registering every tag (ADR 0003).
-function masterKey(name: string): Buffer {
+function key32(name: string): Buffer {
   const value = required(name);
   if (!/^[0-9a-fA-F]{64}$/.test(value)) throw new Error(`${name} must be 32 bytes as 64 hex characters`);
   return Buffer.from(value, "hex");
@@ -37,7 +36,10 @@ export const config = {
   databaseUrl: required("DATABASE_URL"),
   supabaseUrl: required("SUPABASE_URL"),
   publicWebUrl: required("PUBLIC_WEB_URL"),
-  nfcMasterKey: masterKey("NFC_MASTER_KEY"),
+  // Secure NFC tag keys derive from this, so losing it means re-registering every tag (ADR 0003).
+  nfcMasterKey: key32("NFC_MASTER_KEY"),
+  // Encrypts collectors' PANs. Losing it loses them, and changing it needs every one encrypted again.
+  fieldKey: key32("FIELD_ENCRYPTION_KEY"),
   cloudinary: cloudinary("CLOUDINARY_URL"),
   email: email(),
 };

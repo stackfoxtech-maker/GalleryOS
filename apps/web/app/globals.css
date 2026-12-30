@@ -537,3 +537,65 @@ td {
   font-weight: 600;
   text-decoration: none;
 }
+
+/* invoices */
+.invoice-line {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-4);
+}
+.totals {
+  justify-content: end;
+}
+.totals dd {
+  text-align: right;
+}
+.document {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--s-8);
+  margin-bottom: var(--s-6);
+}
+.document > header,
+.parties {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s-6);
+}
+.signature {
+  text-align: right;
+}
+@media (max-width: 767px) {
+  .document {
+    padding: var(--s-4);
+  }
+  .document > header,
+  .parties {
+    grid-template-columns: 1fr;
+  }
+}
+@page {
+  margin: 15mm;
+}
+@media print {
+  .topbar,
+  .rail,
+  .banner,
+  .skip-link,
+  .no-print {
+    display: none;
+  }
+  .shell,
+  .page {
+    display: block;
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+  .document {
+    border: 0;
+    padding: 0;
+    color: #000;
+    background: #fff;
+  }
+}

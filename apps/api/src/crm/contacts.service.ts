@@ -25,6 +25,15 @@ export interface ContactInput {
  */
 export const VISIBLE = (param: string) => `(NOT ${param}::boolean OR c.advisor_id IS NULL OR c.advisor_id = app_user())`;
 
+/** For writes that name a contact: one of this person's, not merged away. */
+export async function checkContact(tx: Tx, id: string): Promise<void> {
+  const { rowCount } = await tx.query(`SELECT 1 FROM contacts c WHERE c.id = $1 AND c.merged_into IS NULL AND ${VISIBLE("$2")}`, [
+    id,
+    await ownOnly(tx, "crm.contact.read"),
+  ]);
+  if (!rowCount) throw new Problem(400, "invalid_request", "The request is not valid", "contact_id is not one of your contacts");
+}
+
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interests, c.budget_band, c.advisor_id";
 const digits = (column: string) => `right(regexp_replace(${column}, '\\D', '', 'g'), 10)`;
@@ -142,6 +151,9 @@ export class ContactsService {
            SELECT h.id, 'hold_' || h.release_reason, h.released_at, NULL, a.title, a.id, NULL
              FROM holds h JOIN editions e ON e.id = h.edition_id JOIN artworks a ON a.id = e.artwork_id
             WHERE h.contact_id = $1 AND h.released_at IS NOT NULL
+           UNION ALL
+           SELECT i.id, i.kind, i.issued_at, i.number, NULL, NULL, NULL
+             FROM invoices i WHERE i.status <> 'draft' AND i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
          ) t ORDER BY at DESC, id DESC LIMIT 100`,
         [id],
       );
@@ -213,6 +225,9 @@ export class ContactsService {
         [id, from],
       );
       await tx.query("UPDATE waitlist SET contact_id = $1 WHERE contact_id = $2", [id, from]);
+      // Issued documents never change, so they stay on the merged record, which points here.
+      await tx.query("UPDATE invoices SET contact_id = $1 WHERE contact_id = $2 AND status = 'draft'", [id, from]);
+      await tx.query("UPDATE contacts SET tax_id_enc = o.tax_id_enc FROM contacts o WHERE contacts.id = $1 AND o.id = $2 AND contacts.tax_id_enc IS NULL", [id, from]);
       await tx.query("UPDATE contacts SET merged_into = $1 WHERE id = $2 OR merged_into = $2", [id, from]);
       if (gone.user_id && !kept.user_id) {
         await tx.query("UPDATE contacts SET user_id = NULL WHERE id = $1", [from]);

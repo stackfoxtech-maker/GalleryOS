@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries, held] = await Promise.all([
+  const [settings, access, works, enquiries, held, tax] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -24,12 +24,15 @@ export default async function DashboardPage() {
       ? api<{ enquiries: Enquiry[]; next: string | null }>("/v1/enquiries?stage=new", { tenant: gallery!.id })
       : null,
     can("sales.hold.write") ? api<{ holds: Hold[] }>("/v1/holds", { tenant: gallery!.id }) : null,
+    can("finance.tax.configure")
+      ? api<{ rates: unknown[]; settings: { gst_unregistered: boolean } | null }>("/v1/settings/tax", { tenant: gallery!.id })
+      : null,
   ]);
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const steps = [
     { label: "Create your gallery", done: true },
     { label: "Add your gallery's details and locations", done: settings?.missing.length === 0, href: settings && "/app/settings" },
-    { label: "Set up tax and invoice numbering", done: false },
+    { label: "Set up tax and invoicing", done: Boolean(tax && (tax.rates.length || tax.settings?.gst_unregistered)), href: tax && "/app/settings/finance" },
     {
       label: "Invite your staff",
       done: Boolean(access && access.members.length + access.invitations.length > 1),

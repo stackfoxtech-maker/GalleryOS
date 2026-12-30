@@ -1,12 +1,12 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
-import { VISIBLE } from "../crm/contacts.service.js";
+import { checkContact, VISIBLE } from "../crm/contacts.service.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
-import { LIVE, syncHoldStatus } from "./hold-status.js";
+import { copyRow, LIVE, SOLD, syncAvailability } from "./availability.js";
 
 export interface NewHold {
   artworkId: string;
@@ -28,12 +28,6 @@ async function lockWork(tx: Tx, id: string) {
   );
   if (!rows[0]) throw NOT_FOUND;
   return rows[0];
-}
-
-async function checkContact(tx: Tx, id: string) {
-  const own = await ownOnly(tx, "crm.contact.read");
-  const { rowCount } = await tx.query(`SELECT 1 FROM contacts c WHERE c.id = $1 AND c.merged_into IS NULL AND ${VISIBLE("$2")}`, [id, own]);
-  if (!rowCount) throw new Problem(400, "invalid_request", "The request is not valid", "contact_id is not one of your contacts");
 }
 
 /**
@@ -85,36 +79,32 @@ export class HoldsService {
       if (work.status !== "available" && work.status !== "on_hold") {
         throw new Problem(409, "not_available", "This work cannot be held", `It is ${work.status.replace(/_/g, " ")}, not available`);
       }
-      const held = await tx.query<{ copy_no: number; ends: Date }>(
-        `SELECT e.copy_no, upper(h.period) - interval '1 second' AS ends FROM holds h JOIN editions e ON e.id = h.edition_id
-          WHERE e.artwork_id = $1 AND ${LIVE} ORDER BY ends`,
+      const held = await tx.query<{ copy_no: number; ends: Date | null }>(
+        `SELECT e.copy_no, upper(h.period) - interval '1 second' AS ends FROM editions e LEFT JOIN holds h ON h.edition_id = e.id AND ${LIVE}
+          WHERE e.artwork_id = $1 AND (h.id IS NOT NULL OR ${SOLD}) ORDER BY ends NULLS LAST`,
         [work.id],
       );
       const taken = new Set(held.rows.map((r) => r.copy_no));
       let copy = 1;
       while (taken.has(copy)) copy++;
       if (copy > work.edition_size) {
-        const what = work.edition_size > 1 ? "Every copy is held" : "It is held";
-        throw new Problem(409, "edition_unavailable", "This work is already on hold", `${what} until ${DAY.format(held.rows[0]!.ends)}. You can add them to the waitlist`);
+        const what = work.edition_size > 1 ? "Every copy is taken, the first" : "It is held";
+        throw new Problem(409, "edition_unavailable", "This work is already on hold", `${what} until ${DAY.format(held.rows[0]!.ends ?? undefined)}. You can add them to the waitlist`);
       }
       const first = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM waitlist WHERE artwork_id = $1 ORDER BY id LIMIT 1", [work.id])).rows[0];
       if (first && first.contact_id !== input.contactId && !input.skipWaitlist) {
         throw new Problem(409, "waitlist_first", "Someone else is first on the waitlist", "Hold it for them, or choose to skip the waitlist");
       }
 
-      const edition = await tx.query<{ id: string }>(
-        `INSERT INTO editions (id, tenant_id, artwork_id, copy_no) VALUES ($1, app_tenant(), $2, $3)
-         ON CONFLICT (artwork_id, copy_no) DO UPDATE SET copy_no = EXCLUDED.copy_no RETURNING id`,
-        [uuidv7(), work.id, copy],
-      );
+      const edition = await copyRow(tx, work.id, copy);
       const id = uuidv7();
       await tx.query(
         `INSERT INTO holds (id, tenant_id, edition_id, contact_id, owner_id, period, note)
          VALUES ($1, app_tenant(), $2, $3, app_user(), tstzrange(now(), ${END_OF_DAY("$4")}), $5)`,
-        [id, edition.rows[0]!.id, input.contactId, input.until, input.note],
+        [id, edition, input.contactId, input.until, input.note],
       );
       await tx.query("DELETE FROM waitlist WHERE artwork_id = $1 AND contact_id = $2", [work.id, input.contactId]);
-      await syncHoldStatus(tx, work.id);
+      await syncAvailability(tx, work.id);
       await audit(tx, "hold.create", "hold", id, input);
       return { id, copy_no: copy };
     });
@@ -209,7 +199,7 @@ export class HoldsService {
   private async close(tx: Tx, id: string, artworkId: string, reason: "released" | "expired"): Promise<boolean> {
     const { rowCount } = await tx.query("UPDATE holds SET released_at = now(), release_reason = $2 WHERE id = $1 AND released_at IS NULL", [id, reason]);
     if (!rowCount) return false;
-    await syncHoldStatus(tx, artworkId);
+    await syncAvailability(tx, artworkId);
     await audit(tx, reason === "expired" ? "hold.expire" : "hold.release", "hold", id);
     return true;
   }

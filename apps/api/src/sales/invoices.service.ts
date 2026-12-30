@@ -1,0 +1,562 @@
+import { Injectable } from "@nestjs/common";
+import { hasPermission, ownOnly, requirePermission, unlimited } from "../access/access.js";
+import { Problem } from "../common/problem.js";
+import { open, seal } from "../common/secret-box.js";
+import { config } from "../config.js";
+import { checkContact, VISIBLE } from "../crm/contacts.service.js";
+import { audit } from "../db/audit.js";
+import { Db, type Actor, type Tx } from "../db/db.service.js";
+import { uuidv7 } from "../db/uuid.js";
+import { documentNumber, financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
+import { copyRow, LIVE, syncAvailability } from "./availability.js";
+
+export const KINDS = ["quote", "proforma", "tax_invoice"] as const;
+export const STATUSES = ["draft", "issued", "part_paid", "paid", "cancelled"] as const;
+
+export interface LineInput {
+  id: string | null; // null: a new line
+  description: string;
+  hsn: string | null;
+  qty: number;
+  unit_minor: number;
+  discount_minor: number;
+}
+
+export interface InvoiceInput {
+  location_id: string;
+  supply_type: "domestic" | "export";
+  buyer_name: string;
+  buyer_address: string | null;
+  buyer_gstin: string | null;
+  place_of_supply: string | null;
+  due_on: string | null;
+  terms: string | null;
+  lines: LineInput[];
+}
+
+interface Invoice {
+  id: string;
+  contact_id: string;
+  kind: string;
+  status: string;
+  supply_type: string;
+  location_id: string;
+  gstin: string | null;
+  fy: string;
+  number: string | null;
+  buyer_name: string;
+  buyer_address: string | null;
+  buyer_gstin: string | null;
+  buyer_tax_id_kind: "pan" | "declaration" | null;
+  place_of_supply: string | null;
+  total_minor: number;
+  due_on: string | null;
+  version: number;
+}
+
+interface Line extends LineInput {
+  id: string;
+  artwork_id: string | null;
+  edition_id: string | null;
+}
+
+interface Settings {
+  legal_name: string | null;
+  currency: string;
+  gst_unregistered: boolean;
+  discount_limit_bps: number;
+  payment_terms_days: number;
+  payment_details: string | null;
+  lut_number: string | null;
+  lut_fy: string | null;
+}
+
+const NOT_FOUND = new Problem(404, "not_found", "Not found");
+const HEADER = `i.id, i.kind, i.status, i.supply_type, i.location_id, i.gstin, i.fy, i.number, i.supplier_name, i.supplier_address, i.buyer_name,
+  i.buyer_address, i.buyer_gstin, i.buyer_tax_id_kind, i.place_of_supply, i.lut_number, i.currency, i.taxable_minor, i.cgst_minor, i.sgst_minor,
+  i.igst_minor, i.tax_minor, i.total_minor, i.due_on::text, i.terms, i.payment_details, i.reference_id, i.issued_at, i.created_at, i.version`;
+// An issued document keeps the contact it was made for; after a merge that record points to the one kept.
+const FROM = `invoices i JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)`;
+const MAX_MINOR = 1e15;
+
+const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
+const defaultHsn = (category: string) => (category === "painting" || category === "drawing" ? "9701" : null); // §29.3; the rest map with a CA
+
+/**
+ * S-SAL-02/03: quotes, proformas, tax invoices and credit notes.
+ * A draft's tax is worked out afresh each time it is shown and when it is issued, so it always uses today's rate;
+ * an issued document never changes again (the database refuses it).
+ * shortcut: INR only, whole credit notes only, no margin scheme, e-invoice number, deposits, reminders or
+ * sending by email; payments and receipts come with S-SAL-04.
+ */
+@Injectable()
+export class InvoicesService {
+  constructor(private readonly db: Db) {}
+
+  list(actor: Actor, filter: { kind: string | null; status: string | null; before: string | null }) {
+    return this.db.tx(actor, async (tx) => {
+      const limited = await this.reader(tx);
+      const { rows } = await tx.query(
+        `SELECT i.id, i.kind, i.number, i.status, i.buyer_name, i.total_minor, i.currency, i.due_on::text, i.issued_at, i.created_at
+           FROM ${FROM} WHERE ${VISIBLE("$1")} AND ($2::text IS NULL OR i.kind = $2) AND ($3::text IS NULL OR i.status = $3) AND ($4::uuid IS NULL OR i.id < $4)
+          ORDER BY i.id DESC LIMIT 51`,
+        [limited, filter.kind, filter.status, filter.before],
+      );
+      const page = rows.slice(0, 50);
+      return { invoices: page, next: rows.length > 50 ? page.at(-1)!.id : null };
+    });
+  }
+
+  get(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      const limited = await this.reader(tx);
+      const { rows } = await tx.query(
+        `SELECT ${HEADER}, c.id AS contact_id, c.full_name AS contact, r.number AS reference_number, n.id AS credit_note_id, n.number AS credit_note_number
+           FROM ${FROM} LEFT JOIN invoices r ON r.id = i.reference_id LEFT JOIN invoices n ON n.reference_id = i.id AND n.kind = 'credit_note'
+          WHERE i.id = $1 AND ${VISIBLE("$2")}`,
+        [id, limited],
+      );
+      const invoice = rows[0];
+      if (!invoice) throw NOT_FOUND;
+      const flags = (await tx.query("SELECT code, status FROM compliance_flags WHERE invoice_id = $1", [id])).rows;
+      if (invoice.status !== "draft") {
+        const lines = (
+          await tx.query(
+            `SELECT id, artwork_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps, taxable_minor, cgst_minor, sgst_minor, igst_minor
+               FROM invoice_lines WHERE invoice_id = $1 ORDER BY position`,
+            [id],
+          )
+        ).rows;
+        return { ...invoice, lines, flags, place: placeName(invoice.place_of_supply) };
+      }
+      const lines = await this.lines(tx, id);
+      const now = await this.compute(tx, invoice, lines);
+      const locations = (await tx.query("SELECT id, name, gstin, address FROM locations WHERE kind = 'gallery' ORDER BY name, id")).rows;
+      return {
+        ...invoice, ...now.totals, gstin: now.gstin, lines: now.lines, flags, states: STATES, locations,
+        place: placeName(invoice.place_of_supply), rates: now.rates,
+        buyer_pan: await this.buyerPan(tx, invoice, now.totals.total_minor),
+        problems: await this.problems(tx, invoice, now),
+      };
+    });
+  }
+
+  create(actor: Actor, input: { kind: (typeof KINDS)[number]; contactId: string; artworkId: string | null }) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      await checkContact(tx, input.contactId);
+      const location = (await tx.query("SELECT id, gstin FROM locations WHERE kind = 'gallery' ORDER BY gstin IS NULL, name, id LIMIT 1")).rows[0];
+      if (!location) throw new Problem(409, "no_location", "Add a gallery location first", "Invoices need the address they are issued from");
+      const id = uuidv7();
+      // The buyer's address and GSTIN come from their last document, so they are typed once.
+      await tx.query(
+        `INSERT INTO invoices (id, tenant_id, contact_id, kind, location_id, gstin, fy, buyer_name, buyer_address, buyer_gstin, place_of_supply, supply_type, created_by)
+         SELECT $1, app_tenant(), c.id, $3, $4, $5, $6, coalesce(p.buyer_name, c.full_name), p.buyer_address, p.buyer_gstin,
+                coalesce(p.place_of_supply, left($5, 2)), coalesce(p.supply_type, 'domestic'), app_user()
+           FROM contacts c LEFT JOIN LATERAL (SELECT * FROM invoices x WHERE x.contact_id = c.id ORDER BY x.id DESC LIMIT 1) p ON true WHERE c.id = $2`,
+        [id, input.contactId, input.kind, location.id, location.gstin, financialYear(today())],
+      );
+      if (input.artworkId) await this.addLine(tx, await this.lockDraft(tx, id), "id", input.artworkId);
+      await this.store(tx, id);
+      await audit(tx, "invoice.create", "invoice", id, input);
+      return { id };
+    });
+  }
+
+  addWork(actor: Actor, id: string, inventoryNo: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      await this.addLine(tx, await this.lockDraft(tx, id), "inventory_no", inventoryNo);
+      await this.store(tx, id);
+      await audit(tx, "invoice.add_work", "invoice", id, { inventory_no: inventoryNo });
+      return { id };
+    });
+  }
+
+  /** Saves the whole draft: lines left out are removed, lines without an id are added. */
+  update(actor: Actor, id: string, version: number, input: InvoiceInput) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      const draft = await this.lockDraft(tx, id);
+      if (draft.version !== version) throw new Problem(409, "stale_version", "Someone else changed this draft", "Reload to see their changes, then edit again");
+      const location = (await tx.query("SELECT gstin FROM locations WHERE id = $1 AND kind = 'gallery'", [input.location_id])).rows[0];
+      if (!location) throw new Problem(400, "invalid_request", "The request is not valid", "location_id is not one of this gallery's locations");
+      const known = new Map((await this.lines(tx, id)).map((l) => [l.id, l]));
+      if (input.lines.some((l) => l.id && !known.has(l.id))) throw new Problem(400, "invalid_request", "The request is not valid", "A line is not on this document");
+      if (input.lines.some((l) => l.id && known.get(l.id)!.edition_id && l.qty !== 1)) {
+        throw new Problem(400, "invalid_request", "The request is not valid", "Each copy of a work is its own line, with quantity 1");
+      }
+      await tx.query(
+        `UPDATE invoices SET location_id = $2, gstin = $3, supply_type = $4, buyer_name = $5, buyer_address = $6, buyer_gstin = $7, place_of_supply = $8,
+                due_on = $9, terms = $10 WHERE id = $1`,
+        [id, input.location_id, location.gstin, input.supply_type, input.buyer_name, input.buyer_address, input.buyer_gstin, input.place_of_supply, input.due_on, input.terms],
+      );
+      await tx.query("DELETE FROM invoice_lines WHERE invoice_id = $1 AND NOT id = ANY ($2::uuid[])", [id, input.lines.flatMap((l) => l.id ?? [])]);
+      for (const [position, l] of input.lines.entries()) {
+        await tx.query(
+          `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, description, hsn, qty, unit_minor, discount_minor)
+           VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (id) DO UPDATE SET position = EXCLUDED.position, description = EXCLUDED.description, hsn = EXCLUDED.hsn, qty = EXCLUDED.qty,
+              unit_minor = EXCLUDED.unit_minor, discount_minor = EXCLUDED.discount_minor`,
+          [l.id ?? uuidv7(), id, position, l.description, l.hsn, l.qty, l.unit_minor, l.discount_minor],
+        );
+      }
+      await this.store(tx, id);
+      await audit(tx, "invoice.update", "invoice", id, input);
+      return { id };
+    });
+  }
+
+  /** MG-2: the buyer's PAN, kept encrypted on the contact, or that they gave the permitted declaration instead. */
+  setBuyerTaxId(actor: Actor, id: string, pan: string | null) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      const draft = await this.lockDraft(tx, id);
+      if (pan) await tx.query("UPDATE contacts SET tax_id_enc = $2 WHERE id = $1", [draft.contact_id, seal(config.fieldKey, actor.tenantId!, pan)]);
+      await tx.query("UPDATE invoices SET buyer_tax_id_kind = $2 WHERE id = $1", [id, pan ? null : "declaration"]);
+      await audit(tx, "invoice.buyer_tax_id", "invoice", id, { kind: pan ? "pan" : "declaration" }); // never the PAN itself
+      return { id };
+    });
+  }
+
+  remove(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      await this.lockDraft(tx, id);
+      await tx.query("DELETE FROM invoice_lines WHERE invoice_id = $1", [id]);
+      await tx.query("DELETE FROM invoices WHERE id = $1", [id]);
+      await audit(tx, "invoice.delete", "invoice", id);
+      return { id };
+    });
+  }
+
+  /** A new draft with the same buyer and lines, e.g. to turn an accepted quote into an invoice. */
+  duplicate(actor: Actor, id: string, kind: (typeof KINDS)[number]) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.draft");
+      const source = await this.visible(tx, id);
+      const copy = uuidv7();
+      await tx.query(
+        `INSERT INTO invoices (id, tenant_id, contact_id, kind, supply_type, location_id, gstin, fy, buyer_name, buyer_address, buyer_gstin, place_of_supply, terms, created_by)
+         SELECT $1, app_tenant(), coalesce(c.merged_into, c.id), $3, i.supply_type, i.location_id, l.gstin, $4, i.buyer_name, i.buyer_address, i.buyer_gstin,
+                i.place_of_supply, i.terms, app_user()
+           FROM invoices i JOIN contacts c ON c.id = i.contact_id JOIN locations l ON l.id = i.location_id WHERE i.id = $2`,
+        [copy, source.id, kind, financialYear(today())],
+      );
+      const draft = await this.lockDraft(tx, copy);
+      for (const l of await this.lines(tx, id)) await this.insertLine(tx, draft, l, l.artwork_id);
+      await this.store(tx, copy);
+      await audit(tx, "invoice.create", "invoice", copy, { kind, from: id });
+      return { id: copy };
+    });
+  }
+
+  /**
+   * Issues a draft: number, date, today's tax and copies of both parties, in one transaction. A tax invoice also
+   * sells its works. `expected` is the total the person saw; if the tax has changed since, they look again first.
+   * Asking twice gives the same answer, so a retry is safe.
+   */
+  issue(actor: Actor, id: string, expected: number) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.invoice.issue");
+      const invoice = await this.lock(tx, id);
+      if (invoice.status !== "draft") return { id, number: invoice.number, status: invoice.status };
+      const lines = await this.lines(tx, id);
+      const works = await this.lockWorks(tx, lines);
+      const now = await this.compute(tx, invoice, lines);
+      if (now.totals.total_minor !== expected) throw new Problem(409, "totals_changed", "The total has changed", "Reload, check the new total and issue it again");
+      const problems = await this.problems(tx, invoice, now);
+      if (problems.length) throw new Problem(422, "not_ready", "This document cannot be issued yet", problems.join(". "));
+
+      const sale = invoice.kind === "tax_invoice";
+      const pan = await this.buyerPan(tx, invoice, now.totals.total_minor);
+      const number = await this.nextNumber(tx, now.gstin, now.fy, invoice.kind);
+      await this.writeTotals(tx, invoice, now);
+      await tx.query(
+        `UPDATE invoices i SET status = 'issued', number = $2, issued_at = now(), supplier_name = $3, supplier_address = l.address, payment_details = $4,
+                lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce(i.due_on, $8::date + $9::int)
+           FROM locations l WHERE i.id = $1 AND l.id = i.location_id`,
+        [
+          id, number, now.settings.legal_name, now.settings.payment_details, now.lut, pan.needed ? pan.kind : null,
+          pan.needed && pan.value ? seal(config.fieldKey, actor.tenantId!, pan.value) : null, today(), now.settings.payment_terms_days,
+        ],
+      );
+      if (sale) {
+        for (const l of lines.filter((x) => x.edition_id)) {
+          await tx.query("UPDATE holds h SET released_at = now(), release_reason = 'sold' WHERE h.edition_id = $1 AND h.released_at IS NULL", [l.edition_id]);
+        }
+        for (const work of works) await syncAvailability(tx, work);
+      }
+      await audit(tx, "invoice.issue", "invoice", id, { number, total_minor: now.totals.total_minor });
+      return { id, number, status: "issued" };
+    });
+  }
+
+  /**
+   * Cancels an issued invoice with a credit note for all of it, at the tax it was issued with, and puts its works
+   * back on sale. The two documents both stay.
+   */
+  credit(actor: Actor, id: string, reason: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "sales.creditnote.issue");
+      const invoice = await this.lock(tx, id);
+      if (invoice.kind !== "tax_invoice" || invoice.status !== "issued") {
+        throw new Problem(409, "not_creditable", "This document cannot be credited", "Only an issued, unpaid tax invoice can");
+      }
+      const works = await this.lockWorks(tx, await this.lines(tx, id));
+      const note = uuidv7();
+      const fy = financialYear(today());
+      await tx.query(
+        `INSERT INTO invoices (id, tenant_id, contact_id, kind, supply_type, location_id, gstin, fy, supplier_name, supplier_address, buyer_name, buyer_address,
+                buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, terms, reference_id, created_by)
+         SELECT $1, tenant_id, contact_id, 'credit_note', supply_type, location_id, gstin, $3, supplier_name, supplier_address, buyer_name, buyer_address,
+                buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, $4, id, app_user() FROM invoices WHERE id = $2`,
+        [note, id, fy, reason],
+      );
+      await tx.query(
+        `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+                cgst_minor, sgst_minor, igst_minor)
+         SELECT gen_random_uuid(), tenant_id, $1, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+                cgst_minor, sgst_minor, igst_minor FROM invoice_lines WHERE invoice_id = $2`,
+        [note, id],
+      );
+      const number = await this.nextNumber(tx, invoice.gstin, fy, "credit_note");
+      await tx.query("UPDATE invoices SET status = 'issued', number = $2, issued_at = now() WHERE id = $1", [note, number]);
+      await tx.query("UPDATE invoice_lines SET open_sale = false WHERE invoice_id = $1", [id]);
+      await tx.query("UPDATE invoices SET status = 'cancelled' WHERE id = $1", [id]);
+      await tx.query("UPDATE artworks SET status = 'available', version = version + 1, updated_at = now() WHERE id = ANY ($1::uuid[]) AND status = 'sold'", [works]);
+      for (const work of works) await syncAvailability(tx, work);
+      await audit(tx, "invoice.credit", "invoice", id, { credit_note: number, reason });
+      return { id: note, number };
+    });
+  }
+
+  // --- access and locking ------------------------------------------------------------------------------
+
+  /** S-SAL-02 roles: whoever drafts, and accountants. True when only documents for one's own contacts may be seen. */
+  private async reader(tx: Tx): Promise<boolean> {
+    if (!(await hasPermission(tx, "sales.invoice.draft"))) await requirePermission(tx, "finance.report.read");
+    return ownOnly(tx, "finance.report.read");
+  }
+
+  private async visible(tx: Tx, id: string, lock = false): Promise<Invoice> {
+    const { rows } = await tx.query<Invoice>(
+      `SELECT ${HEADER}, i.contact_id FROM ${FROM} WHERE i.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE OF i" : ""}`,
+      [id, await this.reader(tx)],
+    );
+    if (!rows[0]) throw NOT_FOUND;
+    return rows[0];
+  }
+
+  private lock(tx: Tx, id: string) {
+    return this.visible(tx, id, true);
+  }
+
+  private async lockDraft(tx: Tx, id: string): Promise<Invoice> {
+    const invoice = await this.lock(tx, id);
+    if (invoice.status !== "draft") throw new Problem(409, "issued", "This document is issued", "It can no longer be changed");
+    return invoice;
+  }
+
+  private async lines(tx: Tx, id: string): Promise<Line[]> {
+    return (await tx.query<Line>("SELECT id, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor FROM invoice_lines WHERE invoice_id = $1 ORDER BY position", [id])).rows;
+  }
+
+  /** In one order for everybody, so two sales of the same works cannot block each other. */
+  private async lockWorks(tx: Tx, lines: Line[]): Promise<string[]> {
+    const ids = [...new Set(lines.flatMap((l) => l.artwork_id ?? []))].sort();
+    for (const id of ids) await tx.query("SELECT 1 FROM artworks WHERE id = $1 FOR UPDATE", [id]);
+    return ids;
+  }
+
+  // --- lines ---------------------------------------------------------------------------------------------
+
+  private async addLine(tx: Tx, invoice: Invoice, by: "id" | "inventory_no", value: string) {
+    const canPrice = await hasPermission(tx, "inventory.price.read");
+    const work = (
+      await tx.query(
+        `SELECT a.id, a.title, a.year_made, a.medium, a.height_mm, a.width_mm, a.depth_mm, a.category, a.retail_price_minor, a.currency, r.name AS artist
+           FROM artworks a JOIN artists r ON r.id = a.artist_id WHERE a.${by} = $1`,
+        [value],
+      )
+    ).rows[0];
+    if (!work) throw new Problem(404, "not_found", "No work with that number");
+    const size = [work.height_mm, work.width_mm, work.depth_mm].filter(Boolean).map((mm: number) => mm / 10).join(" × ");
+    await this.insertLine(
+      tx,
+      invoice,
+      {
+        description: [`${work.artist}, ${work.title}`, work.year_made, work.medium, size && `${size} cm`].filter(Boolean).join(", "),
+        hsn: defaultHsn(work.category),
+        qty: 1,
+        unit_minor: canPrice && work.currency === "INR" ? (work.retail_price_minor ?? 0) : 0,
+        discount_minor: 0,
+      },
+      work.id,
+    );
+  }
+
+  private async insertLine(tx: Tx, invoice: Invoice, line: Omit<LineInput, "id">, artworkId: string | null) {
+    const edition = artworkId && invoice.kind === "tax_invoice" ? await this.takeCopy(tx, artworkId, invoice.contact_id) : null;
+    await tx.query(
+      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, open_sale, description, hsn, qty, unit_minor, discount_minor)
+       SELECT $1, app_tenant(), $2, coalesce(max(position) + 1, 0), $3, $4::uuid, $4::uuid IS NOT NULL, $5, $6, $7, $8, $9 FROM invoice_lines WHERE invoice_id = $2`,
+      [uuidv7(), invoice.id, artworkId, edition, line.description, line.hsn, line.qty, line.unit_minor, line.discount_minor],
+    );
+  }
+
+  /** The copy a tax invoice sells: the one held for this buyer, or else the first that is free. */
+  private async takeCopy(tx: Tx, artworkId: string, contactId: string): Promise<string> {
+    const work = (await tx.query<{ status: string; edition_size: number }>("SELECT status, edition_size FROM artworks WHERE id = $1 FOR UPDATE", [artworkId])).rows[0]!;
+    const { rows } = await tx.query<{ copy_no: number; mine: boolean; invoiced: string | null }>(
+      `SELECT e.copy_no, coalesce(bool_or(h.contact_id = $2), false) AS mine, max(coalesce(i.number, 'a draft for ' || i.buyer_name)) AS invoiced
+         FROM editions e LEFT JOIN holds h ON h.edition_id = e.id AND ${LIVE}
+         LEFT JOIN invoice_lines l ON l.edition_id = e.id AND l.open_sale LEFT JOIN invoices i ON i.id = l.invoice_id
+        WHERE e.artwork_id = $1 AND (h.id IS NOT NULL OR l.id IS NOT NULL) GROUP BY e.copy_no`,
+      [artworkId, contactId],
+    );
+    const held = rows.find((r) => r.mine && !r.invoiced);
+    if (held) return copyRow(tx, artworkId, held.copy_no);
+    const taken = new Set(rows.map((r) => r.copy_no));
+    let copy = 1;
+    while (taken.has(copy)) copy++;
+    if (copy > work.edition_size) {
+      const invoiced = rows.find((r) => r.invoiced)?.invoiced;
+      throw new Problem(409, "edition_unavailable", "This work is taken", invoiced ? `It is on ${invoiced}` : "It is on hold for someone else");
+    }
+    return copyRow(tx, artworkId, copy);
+  }
+
+  // --- tax and checks ------------------------------------------------------------------------------------
+
+  private async compute(tx: Tx, invoice: Invoice, lines: Line[]) {
+    const day = today();
+    const fy = financialYear(day);
+    const settings = (
+      await tx.query<Settings>(
+        `SELECT t.legal_name, t.currency, coalesce(s.gst_unregistered, false) AS gst_unregistered, coalesce(s.discount_limit_bps, 1000) AS discount_limit_bps,
+                coalesce(s.payment_terms_days, 7) AS payment_terms_days, s.payment_details, s.lut_number, s.lut_fy
+           FROM tenants t LEFT JOIN tax_settings s ON s.tenant_id = t.id WHERE t.id = app_tenant()`,
+      )
+    ).rows[0]!;
+    const location = (await tx.query<{ gstin: string | null; address: string | null }>("SELECT gstin, address FROM locations WHERE id = $1", [invoice.location_id])).rows[0]!;
+    const rates = (
+      await tx.query<{ hsn: string; description: string; rate_bps: number }>(
+        `SELECT DISTINCT ON (hsn) hsn, description, rate_bps FROM tax_rates WHERE tenant_id = app_tenant() AND effective_from <= $1 ORDER BY hsn, effective_from DESC`,
+        [day],
+      )
+    ).rows;
+    const byHsn = new Map(rates.map((r) => [r.hsn, r.rate_bps]));
+    const exported = invoice.supply_type === "export";
+    const lut = exported && location.gstin && settings.lut_fy === fy ? settings.lut_number : null;
+    const mode: TaxMode = taxMode({ gstin: location.gstin, placeOfSupply: invoice.place_of_supply, export: exported, lut: Boolean(lut) });
+    const taxed = lines.map((l) => {
+      const rate = location.gstin ? (l.hsn && byHsn.has(l.hsn) ? byHsn.get(l.hsn)! : null) : 0;
+      const taxable = l.qty * l.unit_minor - l.discount_minor;
+      const tax = lineTax(taxable, rate ?? 0, mode);
+      return { ...l, tax_rate_bps: rate, taxable_minor: taxable, cgst_minor: tax.cgst, sgst_minor: tax.sgst, igst_minor: tax.igst };
+    });
+    const sum = (key: "taxable_minor" | "cgst_minor" | "sgst_minor" | "igst_minor") => taxed.reduce((n, l) => n + l[key], 0);
+    const totals = { taxable_minor: sum("taxable_minor"), cgst_minor: sum("cgst_minor"), sgst_minor: sum("sgst_minor"), igst_minor: sum("igst_minor"), tax_minor: 0, total_minor: 0 };
+    totals.tax_minor = totals.cgst_minor + totals.sgst_minor + totals.igst_minor;
+    totals.total_minor = totals.taxable_minor + totals.tax_minor;
+    if (totals.total_minor > MAX_MINOR) throw new Problem(400, "invalid_request", "The request is not valid", "The total is too large");
+    return { settings, location, gstin: location.gstin, fy, lut, rates, lines: taxed, totals };
+  }
+
+  /** What stops this draft from being issued, in words for the person looking at it (S-SAL-03 compliance checks). */
+  private async problems(tx: Tx, invoice: Invoice, now: Awaited<ReturnType<InvoicesService["compute"]>>): Promise<string[]> {
+    const found: (string | false | null | undefined)[] = [];
+    const { settings, location, lines, totals } = now;
+    found.push(
+      !lines.length && "Add at least one line",
+      settings.currency !== "INR" && "Invoices are in rupees for now, and this gallery's currency is not INR",
+      !settings.legal_name && "Add the gallery's legal name in Settings",
+      !location.address && "Add the gallery location's address in Settings",
+      totals.total_minor === 0 && lines.length > 0 && "The total is zero",
+    );
+    // Over the discount limit only someone who may approve discounts can issue (§6.7). A price below the work's own counts as a discount.
+    const listed = new Map(
+      (await tx.query<{ id: string; price: number }>("SELECT id, retail_price_minor AS price FROM artworks WHERE id = ANY ($1::uuid[]) AND currency = 'INR' AND retail_price_minor > 0", [lines.flatMap((l) => l.artwork_id ?? [])])).rows.map((r) => [r.id, r.price]),
+    );
+    const over = lines.filter((l) => {
+      const full = Math.max(l.qty * l.unit_minor, l.qty * (listed.get(l.artwork_id ?? "") ?? 0));
+      return (full - l.taxable_minor) * 10_000 > full * settings.discount_limit_bps;
+    });
+    if (over.length && !(await unlimited(tx, "sales.discount.approve"))) {
+      found.push(`A discount is over the gallery's limit of ${settings.discount_limit_bps / 100}%: a director or the owner has to issue this`);
+    }
+    if (invoice.kind === "tax_invoice") {
+      const exported = invoice.supply_type === "export";
+      found.push(
+        !now.gstin && !settings.gst_unregistered && "Add a GSTIN to the gallery location, or say in Tax and invoicing that the gallery is not registered for GST",
+        !invoice.buyer_address && "Add the buyer's address",
+        !invoice.place_of_supply && !exported && "Choose the place of supply",
+      );
+      if (now.gstin) {
+        for (const hsn of new Set(lines.filter((l) => l.tax_rate_bps == null).map((l) => l.hsn))) {
+          found.push(hsn ? `Add your accountant's rate for HSN ${hsn} in Tax and invoicing` : "Choose an HSN for every line");
+        }
+      }
+      const pan = await this.buyerPan(tx, invoice, totals.total_minor);
+      found.push(pan.needed && !pan.kind && "Add the buyer's PAN, or their declaration: the total is above the legal limit");
+      found.push(...(await this.workProblems(tx, invoice, lines, exported)));
+    }
+    return found.filter((p): p is string => Boolean(p));
+  }
+
+  private async workProblems(tx: Tx, invoice: Invoice, lines: Line[], exported: boolean): Promise<string[]> {
+    const { rows } = await tx.query<{ title: string; status: string; export_restriction: string; held: boolean }>(
+      `SELECT a.title, a.status, a.export_restriction,
+              EXISTS (SELECT 1 FROM holds h JOIN contacts x ON x.id = h.contact_id WHERE h.edition_id = l.id AND ${LIVE} AND h.contact_id <> $2) AS held
+         FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id`,
+      [lines.flatMap((l) => l.edition_id ?? []), invoice.contact_id],
+    );
+    return rows.flatMap((w) => [
+      ...(w.held ? [`${w.title} is on hold for someone else`] : []),
+      ...(["available", "on_hold", "reserved"].includes(w.status) ? [] : [`${w.title} is ${w.status.replace(/_/g, " ")}, not available`]),
+      ...(exported && w.export_restriction !== "none" ? [`${w.title} is an antiquity or art treasure and cannot be exported`] : []),
+    ]);
+  }
+
+  /** MG-2. A GSTIN contains its holder's PAN; otherwise the one on the contact, or a declaration, will do. */
+  private async buyerPan(tx: Tx, invoice: Invoice, total: number): Promise<{ needed: boolean; kind: "pan" | "declaration" | null; value?: string; toJSON(): unknown }> {
+    const limit = (await tx.query<{ v: number }>("SELECT legal_limit('pan_required_above') AS v")).rows[0]!.v;
+    const needed = invoice.kind === "tax_invoice" && total > limit;
+    const sealed = (await tx.query<{ v: Buffer | null }>("SELECT tax_id_enc AS v FROM contacts WHERE id = $1", [invoice.contact_id])).rows[0]?.v;
+    const value = invoice.buyer_gstin ? invoice.buyer_gstin.slice(2, 12) : sealed ? open(config.fieldKey, (await tx.query("SELECT app_tenant() AS t")).rows[0].t, sealed) : undefined;
+    const kind = value ? "pan" : invoice.buyer_tax_id_kind === "declaration" ? "declaration" : null;
+    return { needed, kind, value, toJSON: () => ({ needed, kind }) }; // the PAN itself never leaves the API
+  }
+
+  // --- writing --------------------------------------------------------------------------------------------
+
+  /** Keeps a draft's stored totals current for the list, and moves its version on. */
+  private async store(tx: Tx, id: string) {
+    const invoice = await this.lock(tx, id);
+    await this.writeTotals(tx, invoice, await this.compute(tx, invoice, await this.lines(tx, id)));
+  }
+
+  private async writeTotals(tx: Tx, invoice: Invoice, now: Awaited<ReturnType<InvoicesService["compute"]>>) {
+    for (const l of now.lines) {
+      await tx.query("UPDATE invoice_lines SET tax_rate_bps = $2, cgst_minor = $3, sgst_minor = $4, igst_minor = $5 WHERE id = $1", [
+        l.id, l.tax_rate_bps, l.cgst_minor, l.sgst_minor, l.igst_minor,
+      ]);
+    }
+    const t = now.totals;
+    await tx.query(
+      "UPDATE invoices SET gstin = $2, fy = $3, taxable_minor = $4, cgst_minor = $5, sgst_minor = $6, igst_minor = $7, version = version + 1 WHERE id = $1",
+      [invoice.id, now.gstin, now.fy, t.taxable_minor, t.cgst_minor, t.sgst_minor, t.igst_minor],
+    );
+  }
+
+  /** AC-06: the next number, with no gap: the row stays locked until this issue commits, and a failed one gives it back. */
+  private async nextNumber(tx: Tx, gstin: string | null, fy: string, kind: string): Promise<string> {
+    const { rows } = await tx.query<{ n: number }>(
+      `INSERT INTO invoice_series (tenant_id, gstin, fy, kind, next_no) VALUES (app_tenant(), coalesce($1, ''), $2, $3, 2)
+       ON CONFLICT (tenant_id, gstin, fy, kind) DO UPDATE SET next_no = invoice_series.next_no + 1 RETURNING next_no - 1 AS n`,
+      [gstin, fy, kind],
+    );
+    return documentNumber(kind, fy, rows[0]!.n);
+  }
+}

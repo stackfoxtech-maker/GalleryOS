@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
-import { LIVE, syncHoldStatus } from "../sales/hold-status.js";
+import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
 import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
@@ -14,6 +14,7 @@ export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photogr
 export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;
 export const OWNERSHIPS = ["owned", "consigned", "loan_in"] as const;
 export const PRICE_VISIBILITIES = ["public", "on_request", "hidden"] as const;
+export const EXPORT_RESTRICTIONS = ["none", "antiquity", "art_treasure"] as const;
 export const AI_DECLARATIONS = ["none", "assisted", "generated"] as const;
 
 export interface ArtworkInput {
@@ -34,6 +35,8 @@ export interface ArtworkInput {
   cost_price_minor: number | null | undefined;
   price_visibility: (typeof PRICE_VISIBILITIES)[number];
   ai_declaration: (typeof AI_DECLARATIONS)[number];
+  is_resale: boolean | undefined; // undefined: keep what is stored
+  export_restriction: (typeof EXPORT_RESTRICTIONS)[number] | undefined;
 }
 
 export interface NewImage {
@@ -51,7 +54,7 @@ const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const ON_HOLD_IS_SET = new Problem(400, "invalid_request", "The request is not valid", "status on_hold is set by placing a hold");
 const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
   a.category, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
-  a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.published_at, a.version, a.updated_at`;
+  a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.is_resale, a.export_restriction, a.published_at, a.version, a.updated_at`;
 
 function cloudinary() {
   if (!config.cloudinary) throw new Problem(503, "uploads_unavailable", "Image uploads are not set up", "Set CLOUDINARY_URL on the API");
@@ -139,23 +142,27 @@ export class ArtworksService {
       if (!artist) throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
       const id = uuidv7();
       const currency = (await tx.query<{ currency: string }>("SELECT currency FROM tenants WHERE id = app_tenant()")).rows[0]!.currency;
+      // One automatic number at a time per gallery, so people adding works together never get the same one.
+      if (!input.inventory_no) await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('inventory_no' || app_tenant()::text, 0))");
+      const inventoryNo =
+        input.inventory_no ??
+        `GOS-${String(
+          (await tx.query<{ n: number }>("SELECT coalesce(max(substring(inventory_no FROM '^GOS-([0-9]{1,9})$')::int), 0) + 1 AS n FROM artworks")).rows[0]!.n,
+        ).padStart(4, "0")}`;
       for (let attempt = 0; ; attempt++) {
-        const inventoryNo =
-          input.inventory_no ??
-          `GOS-${String((await tx.query<{ n: number }>("SELECT count(*)::int + 1 + $1 AS n FROM artworks", [attempt])).rows[0]!.n).padStart(4, "0")}`;
         await tx.query("SAVEPOINT work");
         try {
           await tx.query(
             `INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, year_made, medium, about, category,
                                    height_mm, width_mm, depth_mm, edition_size, status, ownership, retail_price_minor,
-                                   cost_price_minor, currency, price_visibility, ai_declaration)
-             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+                                   cost_price_minor, currency, price_visibility, ai_declaration, is_resale, export_restriction)
+             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, coalesce($21, false), coalesce($22, 'none'))`,
             [
               id, input.artist_id, inventoryNo, withSuffix(slugify(`${artist.name} ${input.title}`)), input.title,
               input.year_made, input.medium, input.about, input.category, input.height_mm, input.width_mm,
               input.depth_mm, input.edition_size, input.status, input.ownership,
               canPrice ? (input.retail_price_minor ?? null) : null, canCost ? (input.cost_price_minor ?? null) : null, currency,
-              input.price_visibility, input.ai_declaration,
+              input.price_visibility, input.ai_declaration, input.is_resale, input.export_restriction,
             ],
           );
           break;
@@ -163,8 +170,8 @@ export class ArtworksService {
           await tx.query("ROLLBACK TO SAVEPOINT work");
           const { code, constraint } = e as { code?: string; constraint?: string };
           if (code !== "23505" || attempt === 4) throw e;
-          if (constraint === "artworks_tenant_id_inventory_no_key" && input.inventory_no) {
-            throw new Problem(409, "inventory_no_taken", "That inventory number is taken", `${input.inventory_no} is already used`);
+          if (constraint === "artworks_tenant_id_inventory_no_key") {
+            throw new Problem(409, "inventory_no_taken", "That inventory number is taken", `${inventoryNo} is already used`);
           }
         }
       }
@@ -187,13 +194,15 @@ export class ArtworksService {
                 edition_size = $13, status = $14, ownership = $15,
                 retail_price_minor = CASE WHEN $20 AND $22 THEN $16 ELSE retail_price_minor END,
                 cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
-                price_visibility = $18, ai_declaration = $19, version = version + 1, updated_at = now()
+                price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
+                export_restriction = coalesce($25, export_restriction), version = version + 1, updated_at = now()
           WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version`,
         [
           id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
           input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
           input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
           input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
+          input.is_resale, input.export_restriction,
         ],
       ).catch((e: { code?: string }) => {
         if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");
@@ -205,18 +214,26 @@ export class ArtworksService {
         if (!rowCount) throw NOT_FOUND;
         throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
       }
-      await syncHoldStatus(tx, id); // a new edition size may free a copy or use up the last one
+      await syncAvailability(tx, id); // a new edition size may free a copy or use up the last one
       await audit(tx, "artwork.update", "artwork", id, input);
       return { id };
     });
   }
 
-  /** An edit may not undo a hold. Selling the work ends its holds; any other new availability needs them released first. */
+  /**
+   * An edit may not undo a hold or a sale. Marking the work sold ends its holds; any other new availability needs
+   * them released first. A work sold on an invoice comes back only through a credit note (§16.2).
+   */
   private async checkHolds(tx: Tx, id: string, version: number, input: ArtworkInput) {
     const { rows } = await tx.query<{ status: string }>("SELECT status FROM artworks WHERE id = $1 AND version = $2 FOR UPDATE", [id, version]);
     if (!rows[0]) return; // missing or stale: the update that follows says so
     const changed = rows[0].status !== input.status;
     if (changed && input.status === "on_hold") throw ON_HOLD_IS_SET;
+    const sold = (await tx.query<{ copy_no: number }>(`SELECT e.copy_no FROM editions e WHERE e.artwork_id = $1 AND ${SOLD}`, [id])).rows;
+    if (changed && rows[0].status === "sold" && sold.length) {
+      throw new Problem(409, "sold", "This work is sold on an invoice", "Issue a credit note to put it back on sale");
+    }
+    if (sold.some((s) => s.copy_no > input.edition_size)) throw new Problem(409, "sold", "A copy beyond that edition size is sold");
     const held = await tx.query<{ id: string; copy_no: number }>(
       `SELECT h.id, e.copy_no FROM holds h JOIN editions e ON e.id = h.edition_id WHERE e.artwork_id = $1 AND ${LIVE}`,
       [id],

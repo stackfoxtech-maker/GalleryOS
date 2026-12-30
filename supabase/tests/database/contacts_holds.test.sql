@@ -24,15 +24,15 @@ CREATE FUNCTION pg_temp.hold(n int, p tstzrange, contact text DEFAULT '8a1') RET
 
 SELECT pg_temp.hold(1, tstzrange(now(), now() + interval '3 days'));
 SELECT throws_ok($$INSERT INTO holds (id, tenant_id, edition_id, contact_id, owner_id, period) SELECT gen_random_uuid(), tenant_id, edition_id,
-    contact_id, owner_id, tstzrange(now() + interval '1 day', now() + interval '9 days') FROM holds$$, '23P01', NULL, 'two live holds on one copy cannot overlap');
-UPDATE holds SET released_at = now(), release_reason = 'released';
+    contact_id, owner_id, tstzrange(now() + interval '1 day', now() + interval '9 days') FROM holds WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'$$, '23P01', NULL, 'two live holds on one copy cannot overlap');
+UPDATE holds SET released_at = now(), release_reason = 'released' WHERE tenant_id = '00000000-0000-0000-0000-00000000000a';
 SELECT lives_ok($$INSERT INTO holds (id, tenant_id, edition_id, contact_id, owner_id, period) SELECT gen_random_uuid(), tenant_id, edition_id,
-    contact_id, owner_id, period FROM holds$$, 'a released hold frees the copy');
+    contact_id, owner_id, period FROM holds WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'$$, 'a released hold frees the copy');
 SELECT throws_ok($$SELECT pg_temp.hold(6, tstzrange(now(), now() + interval '1 day'), '8b1')$$, '23503', NULL, 'a hold cannot name another gallery''s contact');
 SELECT throws_ok($$SELECT pg_temp.hold(6, tstzrange(now(), NULL))$$, '23514', NULL, 'a hold needs an end');
-SELECT throws_ok($$UPDATE holds SET released_at = now(), release_reason = NULL$$, '23514', NULL, 'a release says why');
-SELECT throws_ok($$UPDATE contacts SET types = '{friend}'$$, '23514', NULL, 'contact types come from the list');
-SELECT throws_ok($$UPDATE contacts SET merged_into = '00000000-0000-0000-0000-0000000008a1' WHERE full_name = 'Bina'$$, '23503', NULL,
+SELECT throws_ok($$UPDATE holds SET released_at = now(), release_reason = NULL WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'$$, '23514', NULL, 'a release says why');
+SELECT throws_ok($$UPDATE contacts SET types = '{friend}' WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'$$, '23514', NULL, 'contact types come from the list');
+SELECT throws_ok($$UPDATE contacts SET merged_into = '00000000-0000-0000-0000-0000000008a1' WHERE id = '00000000-0000-0000-0000-0000000008b1'$$, '23503', NULL,
     'contacts cannot merge across galleries');
 
 -- The expiry job: 2 ended, 3 ends today and was not alerted, 4 was alerted, 5 was only ever a short hold.

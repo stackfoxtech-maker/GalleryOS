@@ -22,6 +22,8 @@ export interface Artwork {
   currency: string;
   price_visibility: string;
   ai_declaration: string;
+  is_resale: boolean;
+  export_restriction: string;
   published_at: string | null;
   version: number;
 }
@@ -168,6 +170,25 @@ export function ArtworkFields({
             )}
           </div>
         )}
+      </fieldset>
+
+      <fieldset className="field">
+        <legend>For invoices</legend>
+        <div className="grid-3">
+          <Field id="is_resale" label="Is this a resale?" hint="Sold before by someone other than the artist.">
+            <select id="is_resale" name="is_resale" defaultValue={String(work?.is_resale ?? false)} aria-describedby="is_resale-hint">
+              <option value="false">No, a first sale</option>
+              <option value="true">Yes, a resale</option>
+            </select>
+          </Field>
+          <Field id="export_restriction" label="Export" hint="Antiquities and art treasures cannot be invoiced as exports.">
+            <select id="export_restriction" name="export_restriction" defaultValue={work?.export_restriction ?? "none"} aria-describedby="export_restriction-hint">
+              <option value="none">May be exported</option>
+              <option value="antiquity">Antiquity</option>
+              <option value="art_treasure">Notified art treasure</option>
+            </select>
+          </Field>
+        </div>
       </fieldset>
 
       <Field id="about" label="About the work" hint="Shown on the public page.">
