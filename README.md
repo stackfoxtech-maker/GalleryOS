@@ -31,6 +31,8 @@ To try staff access, invite a second email under Users and access, then sign in 
 and accept: no invitation email is sent yet.
 Image uploads need `CLOUDINARY_URL` in `apps/api/.env` (a free Cloudinary account works); without it the rest of
 inventory works and uploads say they are not set up.
+To try an enquiry, publish a work, open its public page in a private window and ask about it: the code goes
+to Mailpit, and the enquiry appears on the dashboard and under Inbox.
 
 ## Contributing
 

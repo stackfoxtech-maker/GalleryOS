@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { ACCESS_COOKIE, sessionEmail } from "../../../lib/auth";
+import { EnquiryForm } from "./enquiry-form";
 
 interface PublicWork {
   slug: string;
@@ -64,11 +67,18 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 /**
  * S-PUB-03 artwork detail. The API sends no price unless the gallery shows it, so none can leak into the
  * page, its metadata or JSON-LD.
- * shortcut: enquire comes with the enquiries PR; deep zoom, video, links, share card, similar works and the
- * waitlist come later; an archived work shows a notice with status 200, not 410.
+ * shortcut: WhatsApp, make offer, buy, deep zoom, video, links, share card, similar works and the waitlist come
+ * later; an archived work shows a notice with status 200, not 410.
  */
-export default async function ArtworkPage({ params }: { params: Promise<{ slug: string }> }) {
-  const work = await load((await params).slug);
+export default async function ArtworkPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ via?: string }>;
+}) {
+  const [{ slug }, { via }, jar] = await Promise.all([params, searchParams, cookies()]);
+  const work = await load(slug);
   if (!work) notFound();
   if (work === "gone") {
     return (
@@ -158,6 +168,15 @@ export default async function ArtworkPage({ params }: { params: Promise<{ slug: 
         <p className="availability">
           {work.status === "available" ? (work.price ? price(work.price) : "Price on request") : AVAILABILITY[work.status]}
         </p>
+        <section aria-labelledby="enquire">
+          <h2 id="enquire">Ask about this work</h2>
+          <EnquiryForm
+            slug={work.slug}
+            gallery={work.gallery.name}
+            via={typeof via === "string" ? via : undefined}
+            signedInAs={sessionEmail(jar.get(ACCESS_COOKIE)?.value)}
+          />
+        </section>
         {work.about && (
           <section aria-labelledby="about">
             <h2 id="about">About the work</h2>

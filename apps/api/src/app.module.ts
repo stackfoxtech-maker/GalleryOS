@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { GalleriesController, MeController } from "./account/account.controller.js";
 import { AccountService } from "./account/account.service.js";
 import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
+import { EnquiriesController } from "./crm/enquiries.controller.js";
+import { EnquiriesService } from "./crm/enquiries.service.js";
 import { Db } from "./db/db.service.js";
 import { HealthController } from "./health/health.controller.js";
 import { ArtistsService } from "./inventory/artists.service.js";
@@ -30,7 +32,8 @@ import { SettingsService } from "./settings/settings.service.js";
     ArtistsController,
     ArtworksController,
     PublicArtworksController,
+    EnquiriesController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService],
 })
 export class AppModule {}

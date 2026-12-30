@@ -1,23 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { api, getContext } from "../../../lib/console";
+import { when, type Enquiry } from "./inbox/enquiry";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 
 /**
  * S-DSH-02 dashboard. A new gallery sees the setup checklist in place of KPIs.
- * shortcut: only the checklist so far; each module links and checks its step, and the role presets and KPIs
- * (GET /v1/dashboard) come once there are sales, enquiries and payouts.
+ * shortcut: the checklist and new enquiries so far; each module links and checks its step, and the role
+ * presets and KPIs (GET /v1/dashboard) come once there are sales and payouts.
  */
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works] = await Promise.all([
+  const [settings, access, works, enquiries] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
       : null,
     can("inventory.work.read") ? api<{ works: unknown[] }>("/v1/artworks", { tenant: gallery!.id }) : null,
+    can("crm.contact.read")
+      ? api<{ enquiries: Enquiry[]; next: string | null }>("/v1/enquiries?stage=new", { tenant: gallery!.id })
+      : null,
   ]);
   const steps = [
     { label: "Create your gallery", done: true },
@@ -41,6 +45,29 @@ export default async function DashboardPage() {
       <p className="hint">
         {gallery?.name} · {gallery?.roles.map((r) => r.name).join(", ")}
       </p>
+      {enquiries && (
+        <section className="card" aria-labelledby="new-enquiries">
+          <h2 id="new-enquiries">
+            New enquiries: {enquiries.enquiries.length}
+            {enquiries.next && "+"}
+          </h2>
+          {enquiries.enquiries.length === 0 ? (
+            <p className="hint">None waiting. Enquiries from your public artwork pages arrive in the inbox.</p>
+          ) : (
+            <ul>
+              {enquiries.enquiries.slice(0, 5).map((e) => (
+                <li key={e.id}>
+                  <Link href={`/app/inbox/${e.id}`}>{e.contact.name}</Link>
+                  {e.artwork && ` about ${e.artwork.title}`} <span className="hint">· {when(e.created_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            <Link href="/app/inbox">Open the inbox</Link>
+          </p>
+        </section>
+      )}
       <section className="card" aria-labelledby="setup">
         <h2 id="setup">Set up your gallery</h2>
         <ol className="checklist">

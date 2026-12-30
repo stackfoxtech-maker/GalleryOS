@@ -58,7 +58,7 @@ export default async function StoryPage({ params, searchParams }: Props) {
           <h1 className="serif">{story.artwork.title}</h1>
           <p>{story.artwork.artist}</p>
           <p>
-            <a href={`/artwork/${story.artwork.slug}`} className="button">
+            <a href={`/artwork/${story.artwork.slug}?via=${encodeURIComponent(story.code)}`} className="button">
               See the work
             </a>
           </p>

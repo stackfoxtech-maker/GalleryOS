@@ -41,15 +41,23 @@ export function sessionCookies(s: Session) {
   ] as const;
 }
 
+function claims(accessToken: string): { exp?: number; email?: string } {
+  try {
+    return JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString());
+  } catch {
+    return {};
+  }
+}
+
 /** True when the access token is missing, unreadable or expires within a minute. Not a security check: the API verifies it. */
 export function needsRefresh(accessToken: string | undefined): boolean {
-  if (!accessToken) return true;
-  try {
-    const { exp } = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString()) as { exp?: number };
-    return !exp || exp * 1000 - 60_000 < Date.now();
-  } catch {
-    return true;
-  }
+  const exp = accessToken && claims(accessToken).exp;
+  return !exp || exp * 1000 - 60_000 < Date.now();
+}
+
+/** The email of a live session, to show who is signed in. Not a security check either. */
+export function sessionEmail(accessToken: string | undefined): string | null {
+  return accessToken && !needsRefresh(accessToken) ? (claims(accessToken).email ?? null) : null;
 }
 
 /** Where to go after signing in: only paths inside the console, so the link cannot send people elsewhere. */
