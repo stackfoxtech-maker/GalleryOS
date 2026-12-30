@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { api, getContext } from "../../../lib/console";
+import type { Hold } from "./holds/hold-table";
 import { when, type Enquiry } from "./inbox/enquiry";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 
 /**
  * S-DSH-02 dashboard. A new gallery sees the setup checklist in place of KPIs.
- * shortcut: the checklist and new enquiries so far; each module links and checks its step, and the role
+ * shortcut: the checklist, new enquiries and ending holds so far; each module links and checks its step, and the role
  * presets and KPIs (GET /v1/dashboard) come once there are sales and payouts.
  */
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries] = await Promise.all([
+  const [settings, access, works, enquiries, held] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -22,7 +23,9 @@ export default async function DashboardPage() {
     can("crm.contact.read")
       ? api<{ enquiries: Enquiry[]; next: string | null }>("/v1/enquiries?stage=new", { tenant: gallery!.id })
       : null,
+    can("sales.hold.write") ? api<{ holds: Hold[] }>("/v1/holds", { tenant: gallery!.id }) : null,
   ]);
+  const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const steps = [
     { label: "Create your gallery", done: true },
     { label: "Add your gallery's details and locations", done: settings?.missing.length === 0, href: settings && "/app/settings" },
@@ -65,6 +68,22 @@ export default async function DashboardPage() {
           )}
           <p>
             <Link href="/app/inbox">Open the inbox</Link>
+          </p>
+        </section>
+      )}
+      {ending.length > 0 && (
+        <section className="card" aria-labelledby="ending-holds">
+          <h2 id="ending-holds">Holds ending within a day: {ending.length}</h2>
+          <ul>
+            {ending.slice(0, 5).map((h) => (
+              <li key={h.id}>
+                <Link href={`/app/inventory/${h.artwork.id}`}>{h.artwork.title}</Link> for {h.contact?.name ?? "another advisor's collector"}{" "}
+                <span className="hint">· until {when(h.until)}</span>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <Link href="/app/holds">See all holds</Link>
           </p>
         </section>
       )}

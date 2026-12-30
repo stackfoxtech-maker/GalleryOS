@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enquiryEmail, invitationEmail } from "./messages.js";
+import { enquiryEmail, holdEmail, invitationEmail } from "./messages.js";
 
 test("an invitation names the gallery, role, address and last day in India", () => {
   const mail = invitationEmail(
@@ -22,4 +22,15 @@ test("an enquiry email is answered to the visitor", () => {
   assert.match(mail.text, /Is it framed\?\n\nThanks/);
   assert.ok(mail.text.includes("https://web.test/app/inbox/e1") && !mail.text.includes("Phone"));
   assert.equal(enquiryEmail({ ...visitor, email: null }, ["a@g.test"], "https://web.test").replyTo, undefined);
+});
+
+test("hold emails say when, for whom and who is next", () => {
+  const hold = { artwork_id: "a1", artwork: "Monsoon", contact: "Meera", until: new Date("2027-01-05T18:29:59Z"), available: true, next: "Ravi" };
+  const soon = holdEmail(hold, false, ["o@g.test"], "https://web.test");
+  assert.equal(soon.subject, "Hold ends soon: Monsoon for Meera");
+  assert.match(soon.text, /ends on 5 Jan 2027, 11:59/);
+  const ended = holdEmail(hold, true, ["o@g.test"], "https://web.test");
+  assert.match(ended.text, /available again/);
+  assert.match(ended.text, /Next on the waitlist: Ravi\./);
+  assert.doesNotMatch(holdEmail({ ...hold, available: false, next: null }, true, ["o@g.test"], "https://web.test").text, /available again|waitlist/);
 });

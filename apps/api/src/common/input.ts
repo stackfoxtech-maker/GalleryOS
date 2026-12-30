@@ -29,3 +29,34 @@ export function oneOf<T extends string>(field: string, value: unknown, allowed: 
   if (!allowed.includes(value as T)) invalid(`${field} must be one of ${allowed.join(", ")}`);
   return value as T;
 }
+
+export function email(field: string, value: unknown, required = false): string | null {
+  const address = text(field, value, 254, required)?.toLowerCase() ?? null;
+  if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) invalid(`${field} is not an email address`);
+  return address;
+}
+
+export function phone(field: string, value: unknown): string | null {
+  const number = text(field, value, 30);
+  if (number && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(number)) invalid(`${field} must be a phone number`);
+  return number;
+}
+
+/** Up to 30 short values, lower case and without repeats. */
+export function list(field: string, value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 30) invalid(`${field} must be a list of up to 30 values`);
+  return [...new Set(value.map((v) => text(field, v, 50)?.toLowerCase()).filter((v): v is string => Boolean(v)))];
+}
+
+/** A real calendar day, YYYY-MM-DD, from today to `maxDays` ahead in India. */
+export function day(field: string, value: unknown, maxDays = Infinity): string {
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  // The round trip refuses 2027-02-31, which Date may read as 3 March.
+  if (!date || Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) invalid(`${field} must be a date, as YYYY-MM-DD`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format();
+  const ahead = (date.getTime() - Date.parse(`${today}T00:00:00Z`)) / 86_400_000;
+  if (ahead < 0) invalid(`${field} must be today or later`);
+  if (ahead > maxDays) invalid(`${field} must be within ${maxDays} days`);
+  return value as string;
+}

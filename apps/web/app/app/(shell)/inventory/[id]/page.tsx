@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
 import { imageAction, makeQr, saveArtwork, saveImage, setPublished } from "../actions";
 import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
 import { ImageUpload } from "./image-upload";
@@ -26,7 +27,7 @@ interface Link_ {
 
 /**
  * S-INV-02 artwork record with S-INV-04 images and the wall-label QR of S-INV-08.
- * shortcut: no tabs for sales, holds, documents or history yet; they come with their modules.
+ * shortcut: no tabs for sales, documents or history yet; they come with their modules.
  */
 export default async function ArtworkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,9 +42,10 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
     throw e;
   }
-  const [artists, links] = await Promise.all([
+  const [artists, links, held] = await Promise.all([
     can("inventory.work.write") ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
     api<Link_[]>(`/v1/short-links?target_type=artwork&target_id=${work.id}`, tenant),
+    can("sales.hold.write") ? api<{ holds: Hold[]; waitlist: Waiting[] }>(`/v1/holds?artwork_id=${work.id}`, tenant) : null,
   ]);
   const qr = links[0] ? await api<string>(`/v1/short-links/${links[0].code}/qr.svg`, tenant) : null;
   const publicUrl = `/artwork/${work.slug}`;
@@ -82,6 +84,21 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             <ActionForm action={setPublished.bind(null, work.id, true)}>
               <button type="submit">Publish</button>
             </ActionForm>
+          )}
+        </section>
+      )}
+
+      {held && (
+        <section className="card stack" aria-labelledby="holds">
+          <h2 id="holds">Holds</h2>
+          {held.holds.length > 0 ? <HoldTable holds={held.holds} onWork /> : <p className="hint">Nobody holds this work.</p>}
+          <Waitlist waiting={held.waitlist} />
+          {["available", "on_hold", "reserved", "sold"].includes(work.status) && (
+            <p>
+              <Link href={`/app/holds/new?artwork=${work.id}`} className="button button-quiet">
+                {work.status === "available" ? "Place a hold" : "Add to the waitlist"}
+              </Link>
+            </p>
           )}
         </section>
       )}

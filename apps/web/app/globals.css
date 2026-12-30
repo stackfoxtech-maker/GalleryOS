@@ -515,3 +515,25 @@ td {
     padding: var(--s-4);
   }
 }
+
+/* contacts and holds */
+.timeline {
+  list-style: none;
+  padding: 0;
+}
+.timeline li {
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+.lines {
+  white-space: pre-line;
+  margin: var(--s-1) 0;
+}
+.inline input[type="date"] {
+  width: auto;
+}
+.filters a[aria-current="page"] {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}

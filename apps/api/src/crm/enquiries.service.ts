@@ -1,10 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { requirePermission } from "../access/access.js";
+import { ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
-import { Db, type Actor } from "../db/db.service.js";
+import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
+import { VISIBLE } from "./contacts.service.js";
 
 export const STAGES = ["new", "qualified", "presented", "negotiating", "on_approval", "won", "lost"] as const;
 /** The notice the visitor accepts before the gallery gets their contact details (§12.7). Bump it when the wording changes. */
@@ -24,7 +25,8 @@ export interface NewEnquiry {
 const NOT_FOUND = new Problem(404, "not_found", "Enquiry not found");
 
 const ROW = `e.id, e.stage, e.message, e.channel, e.utm, e.created_at, e.first_reply_at,
-  jsonb_build_object('id', c.id, 'name', c.full_name, 'email', c.email, 'phone', c.phone) AS contact,
+  jsonb_build_object('id', c.id, 'name', coalesce(e.sender_name, c.full_name), 'email', coalesce(e.sender_email, c.email),
+                     'phone', coalesce(e.sender_phone, c.phone)) AS contact,
   CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id', a.id, 'title', a.title, 'slug', a.slug, 'inventory_no', a.inventory_no) END AS artwork`;
 const FROM = `enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN artworks a ON a.id = e.artwork_id`;
 
@@ -35,7 +37,8 @@ export class EnquiriesService {
   /**
    * S-PUB-03 / §27.5: a signed-in visitor asks about a published work, having accepted that the gallery gets
    * their name and contact. One transaction: contact, consent, enquiry and the outbox event.
-   * The email is the account's own, which the one-time code proved; name and phone are as typed.
+   * The email is the account's own, which the one-time code proved; name and phone are as typed. What they typed
+   * stays with the enquiry: a contact the gallery already keeps under that email is linked, never overwritten.
    */
   create(userId: string, input: NewEnquiry) {
     return this.db.tx({ userId }, async (tx) => {
@@ -50,12 +53,17 @@ export class EnquiriesService {
       }
       await tx.query("SELECT set_config('app.tenant_id', $1, true)", [target.tenant_id]);
 
+      await tx.query(
+        `UPDATE contacts SET user_id = app_user() WHERE id = (SELECT id FROM contacts WHERE user_id IS NULL AND merged_into IS NULL
+            AND email = app_user_email() ORDER BY id LIMIT 1) AND user_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM contacts WHERE user_id = app_user())`,
+      );
       const contact = await tx.query<{ id: string }>(
         `INSERT INTO contacts (id, tenant_id, user_id, full_name, email, phone)
          VALUES ($1, app_tenant(), app_user(), $2, app_user_email(), $3)
          ON CONFLICT (tenant_id, user_id) DO UPDATE
-            SET full_name = EXCLUDED.full_name, email = EXCLUDED.email, phone = coalesce(EXCLUDED.phone, contacts.phone)
-         RETURNING id`,
+            SET email = coalesce(contacts.email, EXCLUDED.email), phone = coalesce(contacts.phone, EXCLUDED.phone)
+         RETURNING coalesce(merged_into, id) AS id`,
         [uuidv7(), input.name, input.phone],
       );
       const contactId = contact.rows[0]!.id;
@@ -66,9 +74,9 @@ export class EnquiriesService {
       );
       const id = uuidv7();
       await tx.query(
-        `INSERT INTO enquiries (id, tenant_id, contact_id, artwork_id, channel, utm, message)
-         VALUES ($1, app_tenant(), $2, $3, 'network', $4, $5)`,
-        [id, contactId, target.artwork_id, input.via ? JSON.stringify({ link_id: input.via }) : null, input.message],
+        `INSERT INTO enquiries (id, tenant_id, contact_id, artwork_id, channel, utm, message, sender_name, sender_email, sender_phone)
+         VALUES ($1, app_tenant(), $2, $3, 'network', $4, $5, $6, app_user_email(), $7)`,
+        [id, contactId, target.artwork_id, input.via ? JSON.stringify({ link_id: input.via }) : null, input.message, input.name, input.phone],
       );
       await emit(tx, "enquiry.received", id, { artwork_id: target.artwork_id, contact_id: contactId });
       return { id, status: "new" };
@@ -81,9 +89,9 @@ export class EnquiriesService {
       await requirePermission(tx, "crm.contact.read");
       const { rows } = await tx.query(
         `SELECT ${ROW} FROM ${FROM}
-          WHERE ($1::text IS NULL OR e.stage = $1) AND ($2::uuid IS NULL OR e.id < $2)
+          WHERE ($1::text IS NULL OR e.stage = $1) AND ($2::uuid IS NULL OR e.id < $2) AND ${VISIBLE("$3")}
           ORDER BY e.id DESC LIMIT 51`,
-        [filter.stage, filter.before],
+        [filter.stage, filter.before, await ownOnly(tx, "crm.contact.read")],
       );
       const page = rows.slice(0, 50);
       return { enquiries: page, next: rows.length > 50 ? page.at(-1)!.id : null };
@@ -93,11 +101,9 @@ export class EnquiriesService {
   get(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.read");
-      const enquiry = (await tx.query(`SELECT ${ROW}, e.contact_id FROM ${FROM} WHERE e.id = $1`, [id])).rows[0];
-      if (!enquiry) throw NOT_FOUND;
-      const { contact_id, ...rest } = enquiry;
+      const { contact_id, ...rest } = await this.find(tx, id);
       const consents = (
-        await tx.query("SELECT purpose, action, notice_version, source, at FROM consents WHERE contact_id = $1 ORDER BY at", [contact_id])
+        await tx.query("SELECT purpose, action, notice_version, source, at FROM consents WHERE contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1) ORDER BY at", [contact_id])
       ).rows;
       return { ...rest, consents };
     });
@@ -107,15 +113,24 @@ export class EnquiriesService {
   update(actor: Actor, id: string, change: { stage?: (typeof STAGES)[number]; replied?: boolean }) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.write");
+      await this.find(tx, id);
       const { rows } = await tx.query(
         `UPDATE enquiries SET stage = coalesce($2, stage),
                 first_reply_at = CASE WHEN $3 THEN coalesce(first_reply_at, now()) ELSE first_reply_at END
           WHERE id = $1 RETURNING id, stage, first_reply_at`,
         [id, change.stage ?? null, change.replied === true],
       );
-      if (!rows[0]) throw NOT_FOUND;
       await audit(tx, "enquiry.update", "enquiry", id, change);
       return rows[0];
     });
+  }
+
+  private async find(tx: Tx, id: string) {
+    const { rows } = await tx.query(`SELECT ${ROW}, e.contact_id FROM ${FROM} WHERE e.id = $1 AND ${VISIBLE("$2")}`, [
+      id,
+      await ownOnly(tx, "crm.contact.read"),
+    ]);
+    if (!rows[0]) throw NOT_FOUND;
+    return rows[0];
   }
 }

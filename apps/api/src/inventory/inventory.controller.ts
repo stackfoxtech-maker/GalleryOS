@@ -42,7 +42,7 @@ function artwork(body: Body): ArtworkInput {
     width_mm: int("width_mm", body?.width_mm, 1, MAX_MM),
     depth_mm: int("depth_mm", body?.depth_mm, 1, MAX_MM),
     edition_size: int("edition_size", body?.edition_size, 1, 100_000) ?? 1,
-    status: oneOf("status", body?.status, STATUSES, "draft"),
+    status: oneOf("status", body?.status, [...STATUSES, "on_hold"] as const, "draft"),
     ownership: oneOf("ownership", body?.ownership, OWNERSHIPS, "owned"),
     retail_price_minor: body?.retail_price_minor === undefined ? undefined : int("retail_price_minor", body.retail_price_minor, 0, MAX_MINOR),
     cost_price_minor: body?.cost_price_minor === undefined ? undefined : int("cost_price_minor", body.cost_price_minor, 0, MAX_MINOR),

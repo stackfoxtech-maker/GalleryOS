@@ -1,15 +1,13 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor, UserGuard } from "../auth/auth.guard.js";
-import { text, uuid } from "../common/input.js";
+import { day, email, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { MembersService, type MemberChange, type NewInvitation } from "./members.service.js";
 
 type Body = Record<string, unknown> | undefined;
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ROLE = /^[A-Z]{2,4}$/;
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function role(value: unknown): string {
   if (typeof value !== "string" || !ROLE.test(value)) invalid("role must be a role code such as DIR");
@@ -17,15 +15,10 @@ function role(value: unknown): string {
 }
 
 function invitation(body: Body): NewInvitation {
-  const email = text("email", body?.email, 254, true)!.toLowerCase();
-  if (!EMAIL.test(email)) invalid("email is not an email address");
-  const accessUntil = text("access_until", body?.access_until, 10);
-  if (accessUntil && !(DATE.test(accessUntil) && new Date(`${accessUntil}T23:59:59+05:30`) > new Date())) {
-    invalid("access_until must be today or a later date, as YYYY-MM-DD");
-  }
+  const accessUntil = body?.access_until ? day("access_until", body.access_until) : null;
   const location = body?.location_id;
   return {
-    email,
+    email: email("email", body?.email, true)!,
     role: role(body?.role),
     locationId: location === undefined || location === null || location === "" ? null : uuid("location_id", location),
     accessUntil,

@@ -1,8 +1,9 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from "@nestjs/common";
 import { createTransport, type Transporter } from "nodemailer";
+import { Poller } from "../common/poller.js";
 import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
-import { enquiryEmail, invitationEmail, type Email, type EnquiryDetails } from "./messages.js";
+import { enquiryEmail, holdEmail, invitationEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -12,6 +13,38 @@ interface OutboxEvent {
   type: string;
   aggregate_id: string;
   attempts: number;
+}
+
+/**
+ * Who hears about something: `responsible` when they are active staff who may do `key`. With nobody responsible,
+ * everyone who may; if that person has left, those not limited to their own records.
+ */
+async function staff(tx: Tx, key: string, responsible: string | null): Promise<string[]> {
+  const { rows } = await tx.query<{ id: string; email: string; wide: boolean }>(
+    `SELECT u.id, u.email, bool_or(rp.scope NOT IN ('own','booth','self')) AS wide FROM memberships m JOIN users u ON u.id = m.user_id
+       JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
+      WHERE m.tenant_id = app_tenant() AND m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > now())
+        AND rp.permission_key = $1 AND rp.mode = 'allow' AND u.email IS NOT NULL AND u.deleted_at IS NULL
+      GROUP BY u.id`,
+    [key],
+  );
+  const person = rows.filter((r) => r.id === responsible);
+  return (person.length ? person : rows.filter((r) => !responsible || r.wide)).map((r) => r.email);
+}
+
+async function hold(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
+  const { rows } = await tx.query<HoldDetails & { owner_id: string }>(
+    `SELECT h.owner_id, a.id AS artwork_id, a.title AS artwork, c.full_name AS contact, upper(h.period) - interval '1 second' AS until,
+            a.status = 'available' AS available,
+            (SELECT CASE WHEN n.advisor_id IS NULL OR n.advisor_id = h.owner_id THEN n.full_name ELSE 'a collector of ' || u.display_name END
+               FROM waitlist w JOIN contacts n ON n.id = w.contact_id LEFT JOIN users u ON u.id = n.advisor_id
+              WHERE w.artwork_id = a.id ORDER BY w.id LIMIT 1) AS next -- the owner may not see another advisor's contacts
+       FROM holds h JOIN editions e ON e.id = h.edition_id JOIN artworks a ON a.id = e.artwork_id JOIN contacts c ON c.id = h.contact_id
+      WHERE h.id = $1 AND ($2 OR (h.released_at IS NULL AND upper(h.period) > now()))`,
+    [id, ended],
+  );
+  const to = rows[0] ? await staff(tx, "sales.hold.write", rows[0].owner_id) : [];
+  return rows[0] && to.length ? holdEmail(rows[0], ended, to, config.publicWebUrl) : null;
 }
 
 /** What each event sends; null when there is no longer anything to say. */
@@ -26,23 +59,20 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     return rows[0] ? invitationEmail(rows[0], config.publicWebUrl) : null;
   },
 
-  /** shortcut: goes to everyone who can answer enquiries; send it to the assigned advisor once enquiries have one. */
+  "hold.expiring": (tx, id) => hold(tx, id, false),
+  "hold.expired": (tx, id) => hold(tx, id, true),
+
+  /** To the contact's advisor, or everyone who can answer when they have none. */
   async "enquiry.received"(tx, id) {
-    const { rows } = await tx.query<EnquiryDetails>(
-      `SELECT e.id, e.message, c.full_name AS name, c.email, c.phone, a.title AS artwork
+    const { rows } = await tx.query<EnquiryDetails & { advisor_id: string | null }>(
+      `SELECT e.id, e.message, c.advisor_id, coalesce(e.sender_name, c.full_name) AS name, coalesce(e.sender_email, c.email) AS email,
+              coalesce(e.sender_phone, c.phone) AS phone, a.title AS artwork
          FROM enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN artworks a ON a.id = e.artwork_id
         WHERE e.id = $1`,
       [id],
     );
-    const staff = await tx.query<{ email: string }>(
-      `SELECT DISTINCT u.email FROM memberships m JOIN users u ON u.id = m.user_id
-         JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
-        WHERE m.tenant_id = app_tenant() AND m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > now())
-          AND rp.permission_key = 'crm.contact.write' AND rp.mode = 'allow'
-          AND u.email IS NOT NULL AND u.deleted_at IS NULL`,
-    );
-    if (!rows[0] || !staff.rowCount) return null;
-    return enquiryEmail(rows[0], staff.rows.map((s) => s.email), config.publicWebUrl);
+    const to = rows[0] ? await staff(tx, "crm.contact.write", rows[0].advisor_id) : [];
+    return rows[0] && to.length ? enquiryEmail(rows[0], to, config.publicWebUrl) : null;
   },
 };
 
@@ -54,9 +84,7 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
 export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly log = new Logger(EmailService.name);
   private transport?: Transporter;
-  private timer?: NodeJS.Timeout;
-  private running: Promise<void> = Promise.resolve();
-  private stopped = false;
+  private readonly poller = new Poller(this.log, () => this.drain(), POLL_MS);
 
   constructor(private readonly db: Db) {}
 
@@ -64,26 +92,16 @@ export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!config.email) return this.log.warn("SMTP_URL is not set: emails wait in the outbox");
     // Together well under claim_outbox's one-minute first lease, or an event could be sent twice.
     this.transport = createTransport({ url: config.email.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 });
-    this.poll();
+    this.poller.start();
   }
 
   async onModuleDestroy() {
-    this.stopped = true;
-    clearTimeout(this.timer);
-    await this.running;
+    await this.poller.stop();
     this.transport?.close();
   }
 
-  private poll() {
-    this.running = this.drain()
-      .catch((e) => this.log.error(`outbox: ${e instanceof Error ? e.message : e}`))
-      .then(() => {
-        if (!this.stopped) this.timer = setTimeout(() => this.poll(), POLL_MS);
-      });
-  }
-
   private async drain() {
-    while (!this.stopped) {
+    while (!this.poller.stopped) {
       const event = await this.db.tx({}, async (tx) =>
         (await tx.query<OutboxEvent>("SELECT * FROM claim_outbox($1)", [Object.keys(EVENTS)])).rows[0],
       );

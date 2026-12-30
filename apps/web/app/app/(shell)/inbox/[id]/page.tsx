@@ -49,6 +49,12 @@ export default async function EnquiryPage({ params }: { params: Promise<{ id: st
         {enquiry.message.split(/\n{2,}/).map((p, i) => (
           <p key={i}>{p}</p>
         ))}
+        <p className="row-actions">
+          <Link href={`/app/contacts/${contact.id}`}>Open contact</Link>
+          {artwork && gallery.permissions.includes("sales.hold.write") && (
+            <Link href={`/app/holds/new?artwork=${artwork.id}&contact=${contact.id}`}>Hold this work for them</Link>
+          )}
+        </p>
       </section>
 
       <section className="card stack" aria-labelledby="contact">

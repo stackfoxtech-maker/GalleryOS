@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { GalleriesController, MeController } from "./account/account.controller.js";
 import { AccountService } from "./account/account.service.js";
 import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
+import { ContactsController } from "./crm/contacts.controller.js";
+import { ContactsService } from "./crm/contacts.service.js";
 import { EnquiriesController } from "./crm/enquiries.controller.js";
 import { EnquiriesService } from "./crm/enquiries.service.js";
 import { Db } from "./db/db.service.js";
@@ -16,6 +18,9 @@ import { ShortLinksService } from "./linkhub/short-links.service.js";
 import { MembersController, MyInvitationsController } from "./members/members.controller.js";
 import { MembersService } from "./members/members.service.js";
 import { EmailService } from "./notifications/email.service.js";
+import { HoldExpiryJob } from "./sales/hold-expiry.job.js";
+import { HoldsController } from "./sales/holds.controller.js";
+import { HoldsService } from "./sales/holds.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
 
@@ -34,7 +39,9 @@ import { SettingsService } from "./settings/settings.service.js";
     ArtworksController,
     PublicArtworksController,
     EnquiriesController,
+    ContactsController,
+    HoldsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob],
 })
 export class AppModule {}

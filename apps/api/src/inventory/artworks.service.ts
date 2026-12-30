@@ -6,10 +6,11 @@ import { config } from "../config.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
+import { LIVE, syncHoldStatus } from "../sales/hold-status.js";
 import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
-// on_hold, returned and archived are set by holds, consignments and archiving, not typed in.
+// on_hold, returned and archived are set by holds, consignments and archiving, not typed in. An edit may keep on_hold.
 export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;
 export const OWNERSHIPS = ["owned", "consigned", "loan_in"] as const;
 export const PRICE_VISIBILITIES = ["public", "on_request", "hidden"] as const;
@@ -27,7 +28,7 @@ export interface ArtworkInput {
   width_mm: number | null;
   depth_mm: number | null;
   edition_size: number;
-  status: (typeof STATUSES)[number];
+  status: (typeof STATUSES)[number] | "on_hold";
   ownership: (typeof OWNERSHIPS)[number];
   retail_price_minor: number | null | undefined; // undefined: keep what is stored
   cost_price_minor: number | null | undefined;
@@ -47,6 +48,7 @@ export interface NewImage {
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
+const ON_HOLD_IS_SET = new Problem(400, "invalid_request", "The request is not valid", "status on_hold is set by placing a hold");
 const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
   a.category, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
   a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.published_at, a.version, a.updated_at`;
@@ -82,7 +84,7 @@ function missingToPublish(work: Record<string, unknown>, images: number): string
 
 /**
  * S-INV-01 to 04: the works of a gallery and their images.
- * shortcut: no saved views, bulk edit, holds, offers, editions or activity timeline yet; list pagination is
+ * shortcut: no saved views, bulk edit, offers, editions or activity timeline yet; list pagination is
  * by created order only.
  */
 @Injectable()
@@ -130,6 +132,7 @@ export class ArtworksService {
   create(actor: Actor, input: ArtworkInput) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.write");
+      if (input.status === "on_hold") throw ON_HOLD_IS_SET;
       const canPrice = await hasPermission(tx, "inventory.price.write");
       const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
       const artist = (await tx.query<{ name: string }>("SELECT name FROM artists WHERE id = $1", [input.artist_id])).rows[0];
@@ -177,6 +180,7 @@ export class ArtworksService {
       const canPrice = await hasPermission(tx, "inventory.price.write");
       // Cost is written only by people who may also see it.
       const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
+      await this.checkHolds(tx, id, version, input);
       const { rows } = await tx.query(
         `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
                 medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
@@ -201,9 +205,32 @@ export class ArtworksService {
         if (!rowCount) throw NOT_FOUND;
         throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
       }
+      await syncHoldStatus(tx, id); // a new edition size may free a copy or use up the last one
       await audit(tx, "artwork.update", "artwork", id, input);
-      return { id, version: rows[0].version };
+      return { id };
     });
+  }
+
+  /** An edit may not undo a hold. Selling the work ends its holds; any other new availability needs them released first. */
+  private async checkHolds(tx: Tx, id: string, version: number, input: ArtworkInput) {
+    const { rows } = await tx.query<{ status: string }>("SELECT status FROM artworks WHERE id = $1 AND version = $2 FOR UPDATE", [id, version]);
+    if (!rows[0]) return; // missing or stale: the update that follows says so
+    const changed = rows[0].status !== input.status;
+    if (changed && input.status === "on_hold") throw ON_HOLD_IS_SET;
+    const held = await tx.query<{ id: string; copy_no: number }>(
+      `SELECT h.id, e.copy_no FROM holds h JOIN editions e ON e.id = h.edition_id WHERE e.artwork_id = $1 AND ${LIVE}`,
+      [id],
+    );
+    if (changed && input.status === "sold") {
+      for (const h of held.rows) {
+        await tx.query("UPDATE holds SET released_at = now(), release_reason = 'sold' WHERE id = $1", [h.id]);
+        await audit(tx, "hold.sold", "hold", h.id);
+      }
+    } else if (changed && held.rowCount) {
+      throw new Problem(409, "on_hold", "This work is on hold", "Release the hold before changing its availability");
+    } else if (held.rows.some((h) => h.copy_no > input.edition_size)) {
+      throw new Problem(409, "on_hold", "A copy beyond that edition size is on hold", "Release the hold first");
+    }
   }
 
   setPublished(actor: Actor, id: string, publish: boolean) {

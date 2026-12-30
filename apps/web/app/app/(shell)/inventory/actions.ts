@@ -2,28 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ApiError, api, getContext } from "../../../../lib/console";
 import type { FormState } from "../../action-form";
-
-async function tenant() {
-  const { gallery } = await getContext();
-  if (!gallery) redirect("/app/new");
-  return gallery.id;
-}
-
-const message = (e: ApiError) => (e.status === 400 ? e.message : [e.problem?.title, e.problem?.detail].filter(Boolean).join(". "));
-
-/** Calls the API in the current gallery; a refusal becomes a message by the form. */
-async function send<T>(path: string, method: string, body?: unknown): Promise<{ data?: T; error?: string }> {
-  try {
-    return { data: await api<T>(path, { tenant: await tenant(), method, body }) };
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status >= 500) throw e;
-    return { error: message(e) };
-  }
-}
-
-const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
+import { field, send } from "../../send";
 
 /** "12.5" in a unit to whole minor units ("cm" to mm is 10, rupees to paise is 100). Empty is null. */
 function scaled(form: FormData, name: string, factor: number, label: string): number | null | string {

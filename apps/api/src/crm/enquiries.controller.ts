@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor, UserGuard } from "../auth/auth.guard.js";
-import { oneOf, text, uuid } from "../common/input.js";
+import { oneOf, phone, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { normalizeCode } from "../linkhub/code.js";
@@ -19,12 +19,10 @@ export class EnquiriesController {
     if (body?.share_contact !== true) invalid("share_contact must be true: the gallery needs your contact details to answer");
     if (body?.notice_version !== NOTICE_VERSION) invalid(`notice_version must be ${NOTICE_VERSION}; reload the page`);
     const slug = text("artwork", body?.artwork, 200, true)!;
-    const phone = text("phone", body?.phone, 30);
-    if (phone && !/^\+?[0-9][0-9 ()-]{5,24}$/.test(phone)) invalid("phone must be a phone number");
     return this.enquiries.create(actor.userId!, {
       slug,
       name: text("name", body?.name, 200, true)!,
-      phone,
+      phone: phone("phone", body?.phone),
       message: text("message", body?.message, 2000, true)!,
       via: typeof body?.via === "string" ? normalizeCode(body.via) : null, // attribution only: a bad code is dropped
     });

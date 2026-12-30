@@ -55,3 +55,34 @@ ${webUrl}/app/inbox/${e.id}
     ...(e.email && { replyTo: { name, address: e.email } }),
   };
 }
+
+export interface HoldDetails {
+  artwork_id: string;
+  artwork: string;
+  contact: string;
+  until: Date;
+  available: boolean;
+  /** First on the waitlist, if anyone waits. */
+  next: string | null;
+}
+
+/** To the hold's owner: a day before it ends, and when it has ended (S-SAL-01). Collectors are not emailed. */
+export function holdEmail(h: HoldDetails, ended: boolean, to: string[], webUrl: string): Email {
+  const [work, contact] = [line(h.artwork), line(h.contact)];
+  const until = h.until.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  const next = h.next ? `\nNext on the waitlist: ${line(h.next)}.\n` : "";
+  return {
+    to,
+    subject: ended ? `Hold ended: ${work} for ${contact}` : `Hold ends soon: ${work} for ${contact}`,
+    text: ended
+      ? `The hold on ${work} for ${contact} ended on ${until}.${h.available ? " The work is available again." : ""}
+${next}
+${webUrl}/app/inventory/${h.artwork_id}
+`
+      : `The hold on ${work} for ${contact} ends on ${until}.
+${next}
+Extend or release it here, or it ends by itself:
+${webUrl}/app/inventory/${h.artwork_id}
+`,
+  };
+}
