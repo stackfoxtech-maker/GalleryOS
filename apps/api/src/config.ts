@@ -18,10 +18,20 @@ function masterKey(name: string): Buffer {
   return Buffer.from(value, "hex");
 }
 
+/** cloudinary://KEY:SECRET@CLOUD_NAME. Optional: without it the API runs, and image uploads answer 503. */
+function cloudinary(name: string) {
+  const value = process.env[name];
+  if (!value) return null;
+  const url = new URL(value);
+  if (url.protocol !== "cloudinary:" || !url.username || !url.password) throw new Error(`${name} must be cloudinary://KEY:SECRET@CLOUD_NAME`);
+  return { cloudName: url.hostname, apiKey: decodeURIComponent(url.username), apiSecret: decodeURIComponent(url.password) };
+}
+
 export const config = {
   port: Number(process.env.PORT ?? 3001),
   databaseUrl: required("DATABASE_URL"),
   supabaseUrl: required("SUPABASE_URL"),
   publicWebUrl: required("PUBLIC_WEB_URL"),
   nfcMasterKey: masterKey("NFC_MASTER_KEY"),
+  cloudinary: cloudinary("CLOUDINARY_URL"),
 };

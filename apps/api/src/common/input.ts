@@ -15,3 +15,17 @@ export function uuid(field: string, value: unknown): string {
   if (typeof value !== "string" || !UUID.test(value)) invalid(`${field} must be a UUID`);
   return value.toLowerCase();
 }
+
+/** A whole number from min to max; empty means null unless `required`. */
+export function int(field: string, value: unknown, min: number, max: number, required = false): number | null {
+  if (value === undefined || value === null || value === "") return required ? invalid(`${field} is required`) : null;
+  const n = typeof value === "string" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n < min || n > max) invalid(`${field} must be a whole number from ${min} to ${max}`);
+  return n;
+}
+
+export function oneOf<T extends string>(field: string, value: unknown, allowed: readonly T[], fallback?: T): T {
+  if ((value === undefined || value === null || value === "") && fallback) return fallback;
+  if (!allowed.includes(value as T)) invalid(`${field} must be one of ${allowed.join(", ")}`);
+  return value as T;
+}

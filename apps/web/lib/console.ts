@@ -50,7 +50,7 @@ export async function api<T>(path: string, init: { tenant?: string; method?: str
   });
   if (res.status === 401) redirect("/auth");
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
-  return (await res.json()) as T;
+  return (res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text()) as T;
 }
 
 /**

@@ -4,6 +4,13 @@ import { config } from "../config.js";
 
 export type Tx = pg.PoolClient;
 
+// bigint columns (money in minor units) as numbers. The API caps them at 1e15, inside Number's exact range.
+pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
+  const n = Number(value);
+  if (!Number.isSafeInteger(n)) throw new Error(`bigint ${value} is too large for a number`);
+  return n;
+});
+
 /** Who is acting. Visitors on public pages have neither. */
 export interface Actor {
   userId?: string;

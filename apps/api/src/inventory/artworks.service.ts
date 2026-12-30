@@ -1,0 +1,315 @@
+import { Injectable } from "@nestjs/common";
+import { hasPermission, requirePermission } from "../access/access.js";
+import { slugify, withSuffix } from "../account/slug.js";
+import { Problem } from "../common/problem.js";
+import { config } from "../config.js";
+import { audit } from "../db/audit.js";
+import { Db, type Actor, type Tx } from "../db/db.service.js";
+import { uuidv7 } from "../db/uuid.js";
+import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
+
+export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
+// on_hold, returned and archived are set by holds, consignments and archiving, not typed in.
+export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;
+export const OWNERSHIPS = ["owned", "consigned", "loan_in"] as const;
+export const PRICE_VISIBILITIES = ["public", "on_request", "hidden"] as const;
+export const AI_DECLARATIONS = ["none", "assisted", "generated"] as const;
+
+export interface ArtworkInput {
+  artist_id: string;
+  inventory_no: string | null; // null: the next number
+  title: string;
+  year_made: number | null;
+  medium: string | null;
+  about: string | null;
+  category: (typeof CATEGORIES)[number];
+  height_mm: number | null;
+  width_mm: number | null;
+  depth_mm: number | null;
+  edition_size: number;
+  status: (typeof STATUSES)[number];
+  ownership: (typeof OWNERSHIPS)[number];
+  retail_price_minor: number | null | undefined; // undefined: keep what is stored
+  cost_price_minor: number | null | undefined;
+  price_visibility: (typeof PRICE_VISIBILITIES)[number];
+  ai_declaration: (typeof AI_DECLARATIONS)[number];
+}
+
+export interface NewImage {
+  public_id: string;
+  version: string;
+  signature: string;
+  width: number | null;
+  height: number | null;
+  sha256: string; // hex
+  alt_text: string | null;
+  credit: string | null;
+}
+
+const NOT_FOUND = new Problem(404, "not_found", "Not found");
+const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
+  a.category, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
+  a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.published_at, a.version, a.updated_at`;
+
+function cloudinary() {
+  if (!config.cloudinary) throw new Problem(503, "uploads_unavailable", "Image uploads are not set up", "Set CLOUDINARY_URL on the API");
+  return config.cloudinary;
+}
+
+const url = (key: string, size: "thumb" | "large") => (config.cloudinary ? imageUrl(config.cloudinary, key, size) : null);
+
+/** Who may see what: prices need inventory.price.read and cost needs inventory.cost.read (S-INV-01). */
+async function visibility(tx: Tx) {
+  const [price, cost] = await Promise.all([hasPermission(tx, "inventory.price.read"), hasPermission(tx, "inventory.cost.read")]);
+  return <T extends { retail_price_minor?: unknown; cost_price_minor?: unknown }>(row: T): T => {
+    const out = { ...row };
+    if (!price) delete out.retail_price_minor;
+    if (!cost) delete out.cost_price_minor;
+    return out;
+  };
+}
+
+/** S-INV-03 "publish needs title, artist, image, size, medium, availability and price or on request". */
+function missingToPublish(work: Record<string, unknown>, images: number): string[] {
+  return [
+    !images && "an image",
+    !(work.height_mm && work.width_mm) && "height and width",
+    !work.medium && "the medium",
+    work.status === "draft" && "availability",
+    work.price_visibility === "public" && work.retail_price_minor == null && "a price, or set the price to on request",
+  ].filter((m): m is string => Boolean(m));
+}
+
+/**
+ * S-INV-01 to 04: the works of a gallery and their images.
+ * shortcut: no saved views, bulk edit, holds, offers, editions or activity timeline yet; list pagination is
+ * by created order only.
+ */
+@Injectable()
+export class ArtworksService {
+  constructor(private readonly db: Db) {}
+
+  list(actor: Actor, filter: { q: string | null; status: string | null; before: string | null }) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.read");
+      const show = await visibility(tx);
+      const { rows } = await tx.query(
+        `SELECT a.id, a.inventory_no, a.title, r.name AS artist, a.year_made, a.status, a.published_at,
+                a.retail_price_minor, a.cost_price_minor, a.currency,
+                (SELECT m.storage_key FROM media m WHERE m.subject_type = 'artwork' AND m.subject_id = a.id
+                  ORDER BY m.sort_order, m.id LIMIT 1) AS image
+           FROM artworks a JOIN artists r ON r.id = a.artist_id
+          WHERE ($1::text IS NULL OR a.title ILIKE '%' || $1 || '%' OR r.name ILIKE '%' || $1 || '%' OR a.inventory_no ILIKE $1 || '%')
+            AND ($2::text IS NULL OR a.status = $2) AND a.status <> 'archived'
+            AND ($3::uuid IS NULL OR a.id < $3)
+          ORDER BY a.id DESC LIMIT 51`,
+        [filter.q, filter.status, filter.before],
+      );
+      const page = rows.slice(0, 50).map(({ image, ...row }) => show({ ...row, thumb: image && url(image, "thumb") }));
+      return { works: page, next: rows.length > 50 ? page.at(-1)!.id : null };
+    });
+  }
+
+  get(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.read");
+      const work = (await tx.query(`SELECT ${COLUMNS} FROM artworks a JOIN artists r ON r.id = a.artist_id WHERE a.id = $1`, [id])).rows[0];
+      if (!work) throw NOT_FOUND;
+      const images = (
+        await tx.query(
+          `SELECT id, storage_key, width_px, height_px, alt_text, credit FROM media
+            WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image' ORDER BY sort_order, id`,
+          [id],
+        )
+      ).rows.map(({ storage_key, ...m }) => ({ ...m, thumb: url(storage_key, "thumb"), large: url(storage_key, "large") }));
+      const show = await visibility(tx);
+      return { ...show(work), images, missing_to_publish: missingToPublish(work, images.length) };
+    });
+  }
+
+  create(actor: Actor, input: ArtworkInput) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.write");
+      const canPrice = await hasPermission(tx, "inventory.price.write");
+      const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
+      const artist = (await tx.query<{ name: string }>("SELECT name FROM artists WHERE id = $1", [input.artist_id])).rows[0];
+      if (!artist) throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
+      const id = uuidv7();
+      const currency = (await tx.query<{ currency: string }>("SELECT currency FROM tenants WHERE id = app_tenant()")).rows[0]!.currency;
+      for (let attempt = 0; ; attempt++) {
+        const inventoryNo =
+          input.inventory_no ??
+          `GOS-${String((await tx.query<{ n: number }>("SELECT count(*)::int + 1 + $1 AS n FROM artworks", [attempt])).rows[0]!.n).padStart(4, "0")}`;
+        await tx.query("SAVEPOINT work");
+        try {
+          await tx.query(
+            `INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, year_made, medium, about, category,
+                                   height_mm, width_mm, depth_mm, edition_size, status, ownership, retail_price_minor,
+                                   cost_price_minor, currency, price_visibility, ai_declaration)
+             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+            [
+              id, input.artist_id, inventoryNo, withSuffix(slugify(`${artist.name} ${input.title}`)), input.title,
+              input.year_made, input.medium, input.about, input.category, input.height_mm, input.width_mm,
+              input.depth_mm, input.edition_size, input.status, input.ownership,
+              canPrice ? (input.retail_price_minor ?? null) : null, canCost ? (input.cost_price_minor ?? null) : null, currency,
+              input.price_visibility, input.ai_declaration,
+            ],
+          );
+          break;
+        } catch (e) {
+          await tx.query("ROLLBACK TO SAVEPOINT work");
+          const { code, constraint } = e as { code?: string; constraint?: string };
+          if (code !== "23505" || attempt === 4) throw e;
+          if (constraint === "artworks_tenant_id_inventory_no_key" && input.inventory_no) {
+            throw new Problem(409, "inventory_no_taken", "That inventory number is taken", `${input.inventory_no} is already used`);
+          }
+        }
+      }
+      await audit(tx, "artwork.create", "artwork", id, input);
+      return { id };
+    });
+  }
+
+  /** Edits carry the version they started from; a stale one is refused (S-INV-02 ETag concurrency). */
+  update(actor: Actor, id: string, version: number, input: ArtworkInput) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.write");
+      const canPrice = await hasPermission(tx, "inventory.price.write");
+      // Cost is written only by people who may also see it.
+      const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
+      const { rows } = await tx.query(
+        `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
+                medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
+                edition_size = $13, status = $14, ownership = $15,
+                retail_price_minor = CASE WHEN $20 AND $22 THEN $16 ELSE retail_price_minor END,
+                cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
+                price_visibility = $18, ai_declaration = $19, version = version + 1, updated_at = now()
+          WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version`,
+        [
+          id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
+          input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
+          input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
+          input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
+        ],
+      ).catch((e: { code?: string }) => {
+        if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");
+        if (e.code === "23503") throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
+        throw e;
+      });
+      if (!rows[0]) {
+        const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id]);
+        if (!rowCount) throw NOT_FOUND;
+        throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
+      }
+      await audit(tx, "artwork.update", "artwork", id, input);
+      return { id, version: rows[0].version };
+    });
+  }
+
+  setPublished(actor: Actor, id: string, publish: boolean) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.publish");
+      const work = (await tx.query("SELECT * FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
+      if (!work) throw NOT_FOUND;
+      if (publish) {
+        const images = (await tx.query("SELECT 1 FROM media WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image'", [id])).rowCount ?? 0;
+        const missing = missingToPublish(work, images);
+        if (missing.length) throw new Problem(422, "not_ready", "This work cannot be published yet", `Add ${missing.join(", ")}`);
+      }
+      await tx.query(`UPDATE artworks SET published_at = ${publish ? "coalesce(published_at, now())" : "NULL"}, updated_at = now() WHERE id = $1`, [id]);
+      await audit(tx, publish ? "artwork.publish" : "artwork.unpublish", "artwork", id);
+      return { id, published: publish, slug: work.slug };
+    });
+  }
+
+  // --- images (S-INV-04; bible: /v1/media presign and complete) ---------------------------------------
+
+  presign(actor: Actor, artworkId: string) {
+    const account = cloudinary();
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.media.write");
+      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [artworkId]);
+      if (!rowCount) throw NOT_FOUND;
+      return uploadForm(account, `${actor.tenantId}/${artworkId}/${uuidv7()}`);
+    });
+  }
+
+  /** Records an upload the browser made. Cloudinary's signature proves the upload; the id proves where it belongs. */
+  addImage(actor: Actor, artworkId: string, image: NewImage) {
+    const account = cloudinary();
+    if (!image.public_id.startsWith(`${actor.tenantId}/${artworkId}/`) || !verifyUpload(account, image.public_id, image.version, image.signature)) {
+      throw new Problem(400, "invalid_upload", "This upload could not be confirmed", "Upload the image again");
+    }
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.media.write");
+      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [artworkId]);
+      if (!rowCount) throw NOT_FOUND;
+      const id = uuidv7();
+      await tx.query(
+        `INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, width_px, height_px, alt_text, credit, sort_order)
+         SELECT $1, app_tenant(), 'artwork', $2, 'image', $3, decode($4, 'hex'), $5, $6, $7, $8,
+                coalesce(max(sort_order) + 1, 0) FROM media WHERE subject_type = 'artwork' AND subject_id = $2
+         ON CONFLICT (storage_key) DO NOTHING`,
+        [id, artworkId, image.public_id, image.sha256, image.width, image.height, image.alt_text, image.credit],
+      );
+      // S-INV-03 duplicate warning by image hash.
+      const duplicates = await tx.query(
+        `SELECT DISTINCT a.id, a.title, a.inventory_no FROM media m JOIN artworks a ON a.id = m.subject_id
+          WHERE m.subject_type = 'artwork' AND m.sha256 = decode($1, 'hex') AND a.id <> $2`,
+        [image.sha256, artworkId],
+      );
+      await audit(tx, "media.create", "media", id, { artwork_id: artworkId, storage_key: image.public_id });
+      return { id, duplicates: duplicates.rows };
+    });
+  }
+
+  updateImage(actor: Actor, id: string, alt: string | null, credit: string | null) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.media.write");
+      const { rowCount } = await tx.query("UPDATE media SET alt_text = $2, credit = $3 WHERE id = $1", [id, alt, credit]);
+      if (!rowCount) throw NOT_FOUND;
+      await audit(tx, "media.update", "media", id, { alt_text: alt, credit });
+      return { id };
+    });
+  }
+
+  /** The first image is the primary one: on the list, the public page and the share card. */
+  makePrimary(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.media.write");
+      const { rowCount } = await tx.query(
+        `UPDATE media SET sort_order = (SELECT min(o.sort_order) - 1 FROM media o
+                                         WHERE o.subject_type = media.subject_type AND o.subject_id = media.subject_id)
+          WHERE id = $1`,
+        [id],
+      );
+      if (!rowCount) throw NOT_FOUND;
+      await audit(tx, "media.reorder", "media", id);
+      return { id };
+    });
+  }
+
+  /** shortcut: the Cloudinary file stays; a cleanup job removes files no media row points to. */
+  removeImage(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.media.write");
+      const { rows } = await tx.query<{ subject_id: string }>("DELETE FROM media WHERE id = $1 RETURNING subject_id", [id]);
+      if (!rows[0]) throw NOT_FOUND;
+      await audit(tx, "media.delete", "media", id, { artwork_id: rows[0].subject_id });
+      return { id };
+    });
+  }
+
+  // --- public ----------------------------------------------------------------------------------------
+
+  /** S-PUB-03 for visitors, by slug or (from a short link) by id. Unpublished is 404, archived 410. */
+  async publicWork(slug: string | null, id: string | null = null) {
+    const work = await this.db.tx({}, async (tx) => (await tx.query("SELECT public_artwork($1, $2) AS w", [slug, id])).rows[0]?.w);
+    if (!work) throw new Problem(404, "not_found", "Not found");
+    if (work.gone) throw new Problem(410, "gone", "This work is no longer listed");
+    return {
+      ...work,
+      images: work.images.map(({ key, ...m }: { key: string }) => ({ ...m, thumb: url(key, "thumb"), large: url(key, "large") })),
+    };
+  }
+}

@@ -29,6 +29,8 @@ Sign in at http://localhost:3000/auth with any email. Supabase does not send mai
 Mailpit at http://127.0.0.1:54324. A new account is asked to create its gallery, then opens the console.
 To try staff access, invite a second email under Users and access, then sign in with it in a private window
 and accept: no invitation email is sent yet.
+Image uploads need `CLOUDINARY_URL` in `apps/api/.env` (a free Cloudinary account works); without it the rest of
+inventory works and uploads say they are not set up.
 
 ## Contributing
 

@@ -4,6 +4,9 @@ import { AccountService } from "./account/account.service.js";
 import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
 import { Db } from "./db/db.service.js";
 import { HealthController } from "./health/health.controller.js";
+import { ArtistsService } from "./inventory/artists.service.js";
+import { ArtworksService } from "./inventory/artworks.service.js";
+import { ArtistsController, ArtworksController, PublicArtworksController } from "./inventory/inventory.controller.js";
 import { NfcTagsController } from "./linkhub/nfc-tags.controller.js";
 import { NfcTagsService } from "./linkhub/nfc-tags.service.js";
 import { ShortLinksController, StoryController } from "./linkhub/short-links.controller.js";
@@ -24,7 +27,10 @@ import { SettingsService } from "./settings/settings.service.js";
     SettingsController,
     MembersController,
     MyInvitationsController,
+    ArtistsController,
+    ArtworksController,
+    PublicArtworksController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService],
 })
 export class AppModule {}

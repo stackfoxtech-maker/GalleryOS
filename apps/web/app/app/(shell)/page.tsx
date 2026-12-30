@@ -12,11 +12,12 @@ export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access] = await Promise.all([
+  const [settings, access, works] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
       : null,
+    can("inventory.work.read") ? api<{ works: unknown[] }>("/v1/artworks", { tenant: gallery!.id }) : null,
   ]);
   const steps = [
     { label: "Create your gallery", done: true },
@@ -27,7 +28,11 @@ export default async function DashboardPage() {
       done: Boolean(access && access.members.length + access.invitations.length > 1),
       href: access && "/app/settings/access",
     },
-    { label: "Add or import your works", done: false },
+    {
+      label: "Add or import your works",
+      done: Boolean(works?.works.length),
+      href: can("inventory.work.write") ? "/app/inventory/new" : null,
+    },
   ];
 
   return (

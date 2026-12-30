@@ -8,6 +8,11 @@ import { Problem } from "../common/problem.js";
  * "allow" grants pass; add them with the first module whose records carry a location or an owner.
  */
 export async function requirePermission(tx: Tx, key: string): Promise<void> {
+  if (!(await hasPermission(tx, key))) throw new Problem(403, "forbidden", "You do not have access to this", `Needs ${key}`);
+}
+
+/** As requirePermission, for deciding what to show, e.g. prices only to people who may see them. */
+export async function hasPermission(tx: Tx, key: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `SELECT 1 FROM memberships m
        JOIN member_roles mr ON mr.membership_id = m.id
@@ -18,5 +23,5 @@ export async function requirePermission(tx: Tx, key: string): Promise<void> {
       LIMIT 1`,
     [key],
   );
-  if (!rowCount) throw new Problem(403, "forbidden", "You do not have access to this", `Needs ${key}`);
+  return Boolean(rowCount);
 }

@@ -1,0 +1,174 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { ApiError, api, getContext } from "../../../../../lib/console";
+import { ActionForm } from "../../../action-form";
+import { imageAction, makeQr, saveArtwork, saveImage, setPublished } from "../actions";
+import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
+import { ImageUpload } from "./image-upload";
+
+export const metadata: Metadata = { title: "Work · Gallery OS" };
+
+interface Image {
+  id: string;
+  width_px: number | null;
+  height_px: number | null;
+  alt_text: string | null;
+  credit: string | null;
+  thumb: string | null;
+  large: string | null;
+}
+
+interface Link_ {
+  code: string;
+  url: string;
+}
+
+/**
+ * S-INV-02 artwork record with S-INV-04 images and the wall-label QR of S-INV-08.
+ * shortcut: no tabs for sales, holds, documents or history yet; they come with their modules.
+ */
+export default async function ArtworkPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { gallery } = await getContext();
+  if (!gallery?.permissions.includes("inventory.work.read")) redirect("/app");
+  const can = (key: string) => gallery.permissions.includes(key);
+  const tenant = { tenant: gallery.id };
+  let work: Artwork & { images: Image[]; missing_to_publish: string[] };
+  try {
+    work = await api(`/v1/artworks/${encodeURIComponent(id)}`, tenant);
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
+    throw e;
+  }
+  const [artists, links] = await Promise.all([
+    can("inventory.work.write") ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
+    api<Link_[]>(`/v1/short-links?target_type=artwork&target_id=${work.id}`, tenant),
+  ]);
+  const qr = links[0] ? await api<string>(`/v1/short-links/${links[0].code}/qr.svg`, tenant) : null;
+  const publicUrl = `/artwork/${work.slug}`;
+
+  return (
+    <>
+      <p className="hint">
+        <Link href="/app/inventory">Inventory</Link> · {work.inventory_no}
+      </p>
+      <h1>{work.title}</h1>
+      <p className="hint">
+        {work.artist}
+        {work.year_made && `, ${work.year_made}`} · {STATUS_LABELS[work.status]}
+        {work.published_at ? (
+          <>
+            {" "}
+            · Public at <Link href={publicUrl}>{publicUrl}</Link>
+          </>
+        ) : (
+          " · Not public"
+        )}
+      </p>
+
+      {can("inventory.work.publish") && (
+        <section className="card stack" aria-labelledby="publishing">
+          <h2 id="publishing">Public page</h2>
+          {work.published_at ? (
+            <ActionForm action={setPublished.bind(null, work.id, false)}>
+              <button type="submit" className="button-quiet">
+                Take off the public site
+              </button>
+            </ActionForm>
+          ) : work.missing_to_publish.length ? (
+            <p>To publish, add {work.missing_to_publish.join(", ")}.</p>
+          ) : (
+            <ActionForm action={setPublished.bind(null, work.id, true)}>
+              <button type="submit">Publish</button>
+            </ActionForm>
+          )}
+        </section>
+      )}
+
+      <section className="stack" aria-labelledby="images">
+        <h2 id="images">Images</h2>
+        {work.images.length === 0 && <p className="hint">No images yet. The first one is the main image.</p>}
+        <ul className="media-grid">
+          {work.images.map((m, i) => (
+            <li key={m.id} className="card">
+              {m.thumb ? <img src={m.thumb} alt={m.alt_text ?? ""} className="media-thumb" /> : <p className="hint">Image service not set up</p>}
+              <p className="hint">{i === 0 ? "Main image" : `Image ${i + 1}`}</p>
+              {can("inventory.media.write") && (
+                <>
+                  <ActionForm action={saveImage.bind(null, work.id, m.id)}>
+                    <div className="field">
+                      <label htmlFor={`alt-${m.id}`}>Description for screen readers</label>
+                      <input id={`alt-${m.id}`} name="alt_text" defaultValue={m.alt_text ?? ""} maxLength={500} />
+                    </div>
+                    <div className="field">
+                      <label htmlFor={`credit-${m.id}`}>Photo credit</label>
+                      <input id={`credit-${m.id}`} name="credit" defaultValue={m.credit ?? ""} maxLength={300} />
+                    </div>
+                    <button type="submit" className="button-quiet">
+                      Save<span className="visually-hidden"> image {i + 1}</span>
+                    </button>
+                  </ActionForm>
+                  <ActionForm action={imageAction.bind(null, work.id, m.id)} className="row-actions">
+                    {i > 0 && (
+                      <button type="submit" name="do" value="primary" className="button-quiet">
+                        Make main image<span className="visually-hidden"> (image {i + 1})</span>
+                      </button>
+                    )}
+                    <button type="submit" name="do" value="remove" className="button-quiet">
+                      Remove<span className="visually-hidden"> image {i + 1}</span>
+                    </button>
+                  </ActionForm>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {can("inventory.media.write") && (
+          <div className="card">
+            <ImageUpload artworkId={work.id} />
+          </div>
+        )}
+      </section>
+
+      <section className="card stack" aria-labelledby="label">
+        <h2 id="label">Wall label QR and NFC</h2>
+        {qr && links[0] ? (
+          <>
+            <div className="qr" role="img" aria-label={`QR code for ${links[0].url}`} dangerouslySetInnerHTML={{ __html: qr }} />
+            <p>
+              <a href={links[0].url}>{links[0].url}</a>
+            </p>
+            <p className="hint">
+              {work.published_at ? "Scanning opens this work." : "Until the work is public, scanning shows only the gallery."}{" "}
+              <Link href={`/s/${links[0].code}/nfc`}>Write it to an NFC tag</Link>
+            </p>
+          </>
+        ) : can("inventory.link.write") ? (
+          <ActionForm action={makeQr.bind(null, work.id)}>
+            <button type="submit">Make a QR code</button>
+          </ActionForm>
+        ) : (
+          <p className="hint">No QR code yet.</p>
+        )}
+      </section>
+
+      {can("inventory.work.write") && (
+        <section className="card stack" aria-labelledby="details">
+          <h2 id="details">Details</h2>
+          <ActionForm action={saveArtwork.bind(null, work.id)}>
+            <input type="hidden" name="version" value={work.version} />
+            <ArtworkFields
+              work={work}
+              artists={artists}
+              currency={work.currency}
+              canPrice={can("inventory.price.write")}
+              canCost={can("inventory.cost.read")}
+            />
+            <button type="submit">Save changes</button>
+          </ActionForm>
+        </section>
+      )}
+    </>
+  );
+}

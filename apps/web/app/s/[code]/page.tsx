@@ -7,6 +7,8 @@ interface Story {
   gallery: { name: string };
   target: { type: "artwork" | "artist" | "show" | "gallery"; id: string };
   tag?: { verdict: Verdict };
+  /** Present when the link is to a published work. */
+  artwork?: { slug: string; title: string; artist: string; image: string | null };
 }
 
 type Verdict = "genuine" | "replayed" | "retired" | "unregistered" | "invalid";
@@ -30,8 +32,8 @@ export const metadata: Metadata = { robots: { index: false } };
 /**
  * S-PUB-18: what a visitor sees after scanning a wall label or tapping a tag. Every open is recorded,
  * so nothing here is cached.
- * shortcut: shows only the gallery until public artwork, artist and show pages exist; then render the
- * target's story (bible §20.8) here.
+ * A published work shows itself and links to its page; anything else shows only the gallery (S-INV-08).
+ * shortcut: artist and show stories come with their public pages.
  */
 export default async function StoryPage({ params, searchParams }: Props) {
   const [{ code }, { src, e, c }, requestHeaders] = await Promise.all([params, searchParams, headers()]);
@@ -50,8 +52,23 @@ export default async function StoryPage({ params, searchParams }: Props) {
     <main>
       <p>{story.gallery.name}</p>
       {story.tag && <p role="status">{VERDICTS[story.tag.verdict]}</p>}
-      <h1>Thank you for scanning</h1>
-      <p>The full story of this {story.target.type} will appear here soon.</p>
+      {story.artwork ? (
+        <>
+          {story.artwork.image && <img src={story.artwork.image} alt="" className="story-image" />}
+          <h1 className="serif">{story.artwork.title}</h1>
+          <p>{story.artwork.artist}</p>
+          <p>
+            <a href={`/artwork/${story.artwork.slug}`} className="button">
+              See the work
+            </a>
+          </p>
+        </>
+      ) : (
+        <>
+          <h1>Thank you for scanning</h1>
+          <p>Ask the gallery about this {story.target.type}.</p>
+        </>
+      )}
     </main>
   );
 }

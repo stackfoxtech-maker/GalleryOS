@@ -4,6 +4,7 @@ import { requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
 import { Db, type Actor } from "../db/db.service.js";
+import { imageUrl } from "../inventory/cloudinary.js";
 import { newCode } from "./code.js";
 import { readSun, tagKeys } from "./sdm.js";
 
@@ -51,10 +52,13 @@ export class ShortLinksService {
 
   /** One link per target, channel and placement (bible §20.8): asking again returns the existing link. */
   create(actor: Actor, input: NewShortLink) {
-    // shortcut: target_id is not checked against the record yet; check it once artworks, artists, shows and
-    // gallery profiles exist.
+    // shortcut: show and gallery targets are not checked yet; check them once shows and gallery profiles exist.
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.link.write");
+      const table = { artwork: "artworks", artist: "artists" }[input.targetType as string];
+      if (table && !(await tx.query(`SELECT 1 FROM ${table} WHERE id = $1`, [input.targetId])).rowCount) {
+        throw new Problem(400, "invalid_request", "The request is not valid", `target_id is not one of this gallery's ${table}`);
+      }
       const key = [input.targetType, input.targetId, input.channel, input.placement];
       for (let attempt = 0; attempt < 5; attempt++) {
         const found = await tx.query<Row>(
@@ -122,7 +126,21 @@ export class ShortLinksService {
       return rows[0];
     });
     if (!row) throw new Problem(404, "story_not_found", "This code does not lead anywhere");
+    // A published work shows itself; an unpublished one shows only the gallery (S-INV-08).
+    const work =
+      row.target_type === "artwork"
+        ? (await this.db.tx({}, (tx) => tx.query("SELECT public_artwork(NULL, $1) AS w", [row.target_id]))).rows[0]?.w
+        : null;
+    const key: string | undefined = work?.images?.[0]?.key;
     return {
+      ...(work && !work.gone && {
+        artwork: {
+          slug: work.slug,
+          title: work.title,
+          artist: work.artist.name,
+          image: key && config.cloudinary ? imageUrl(config.cloudinary, key, "large") : null,
+        },
+      }),
       code,
       gallery: { name: row.gallery_name },
       target: { type: row.target_type, id: row.target_id },
