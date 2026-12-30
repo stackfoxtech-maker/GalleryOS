@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { audit } from "../db/audit.js";
 import { Db, type Actor } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { slugify, withSuffix } from "./slug.js";
@@ -29,8 +30,16 @@ export class AccountService {
             WHERE ${ACTIVE} ORDER BY t.name, t.id`,
         )
       ).rows;
+      // S-SET-02: invitations waiting for this person's email, from any gallery.
+      const invitations = (
+        await tx.query(
+          `SELECT i.id, t.name AS gallery, r.name AS role, i.expires_at FROM invitations i
+             JOIN tenants t ON t.id = i.tenant_id JOIN roles r ON r.id = i.role_id
+            WHERE i.status = 'pending' AND i.email = app_user_email() AND i.expires_at > now() ORDER BY i.created_at`,
+        )
+      ).rows;
       const current = galleries.find((g) => g.id === actor.tenantId);
-      if (!current) return { user, galleries, gallery: null };
+      if (!current) return { user, galleries, invitations, gallery: null };
 
       const [roles, permissions, locations] = await Promise.all([
         tx.query(
@@ -48,6 +57,7 @@ export class AccountService {
       return {
         user,
         galleries,
+        invitations,
         gallery: { ...current, roles: roles.rows, permissions: permissions.rows.map((p) => p.key), locations: locations.rows },
       };
     });
@@ -81,11 +91,7 @@ export class AccountService {
          SELECT $1, $2, id FROM roles WHERE tenant_id IS NULL AND code = 'OWN'`,
         [id, membership],
       );
-      await tx.query(
-        `INSERT INTO audit_log (id, tenant_id, actor_id, action, entity, entity_id, diff)
-         VALUES ($4, $1, app_user(), 'tenant.create', 'tenant', $1, jsonb_build_object('name', $2::text, 'slug', $3::text))`,
-        [id, name, slug, uuidv7()],
-      );
+      await audit(tx, "tenant.create", "tenant", id, { name, slug });
       return { id, name, slug, status: "active" };
     });
   }

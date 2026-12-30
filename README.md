@@ -27,6 +27,8 @@ pnpm dev                   # web on :3000, API on :3001 (GET /health)
 
 Sign in at http://localhost:3000/auth with any email. Supabase does not send mail locally: the code is in
 Mailpit at http://127.0.0.1:54324. A new account is asked to create its gallery, then opens the console.
+To try staff access, invite a second email under Users and access, then sign in with it in a private window
+and accept: no invitation email is sent yet.
 
 ## Contributing
 

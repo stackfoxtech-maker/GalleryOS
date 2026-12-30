@@ -13,6 +13,8 @@ export interface GallerySummary {
 export interface Context {
   user: { id: string; display_name: string; email: string | null; phone: string | null };
   galleries: GallerySummary[];
+  /** Open invitations to this person's email, from any gallery. */
+  invitations: { id: string; gallery: string; role: string; expires_at: string }[];
   gallery:
     | (GallerySummary & {
         roles: { code: string; name: string }[];

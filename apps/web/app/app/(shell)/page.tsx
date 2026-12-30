@@ -1,20 +1,32 @@
 import type { Metadata } from "next";
-import { getContext } from "../../../lib/console";
+import Link from "next/link";
+import { api, getContext } from "../../../lib/console";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 
 /**
  * S-DSH-02 dashboard. A new gallery sees the setup checklist in place of KPIs.
- * shortcut: only the checklist so far, and only its first step is checked; each module links and checks its
- * step, and the role presets and KPIs (GET /v1/dashboard) come once there are sales, enquiries and payouts.
+ * shortcut: only the checklist so far; each module links and checks its step, and the role presets and KPIs
+ * (GET /v1/dashboard) come once there are sales, enquiries and payouts.
  */
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
+  const can = (key: string) => gallery?.permissions.includes(key) ?? false;
+  const [settings, access] = await Promise.all([
+    can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
+    can("settings.access.manage")
+      ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
+      : null,
+  ]);
   const steps = [
     { label: "Create your gallery", done: true },
-    { label: "Add your gallery's details and locations", done: false },
+    { label: "Add your gallery's details and locations", done: settings?.missing.length === 0, href: settings && "/app/settings" },
     { label: "Set up tax and invoice numbering", done: false },
-    { label: "Invite your staff", done: false },
+    {
+      label: "Invite your staff",
+      done: Boolean(access && access.members.length + access.invitations.length > 1),
+      href: access && "/app/settings/access",
+    },
     { label: "Add or import your works", done: false },
   ];
 
@@ -30,7 +42,7 @@ export default async function DashboardPage() {
           {steps.map((step) => (
             <li key={step.label} className={step.done ? "done" : undefined}>
               <span className="status">{step.done ? "Done" : "To do"}</span>
-              <span>{step.label}</span>
+              {step.href && !step.done ? <Link href={step.href}>{step.label}</Link> : <span>{step.label}</span>}
             </li>
           ))}
         </ol>

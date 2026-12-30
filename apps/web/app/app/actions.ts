@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ACCESS_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, signOutSession } from "../../lib/auth";
 import { ApiError, api, getContext, type GallerySummary } from "../../lib/console";
+import type { FormState } from "./action-form";
 
 const remember = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 365 } as const;
 
@@ -40,5 +41,18 @@ export async function createGallery(_: CreateGalleryState, form: FormData): Prom
     throw e;
   }
   (await cookies()).set(TENANT_COOKIE, gallery.id, remember);
+  redirect("/app");
+}
+
+/** S-SET-02: the invitee joins the gallery and opens it. */
+export async function acceptInvitation(id: string, _: FormState): Promise<FormState> {
+  let joined: { gallery_id: string };
+  try {
+    joined = await api(`/v1/me/invitations/${id}/accept`, { method: "POST" });
+  } catch (e) {
+    if (e instanceof ApiError && e.status < 500) return { error: [e.problem?.title, e.problem?.detail].filter(Boolean).join(". ") };
+    throw e;
+  }
+  (await cookies()).set(TENANT_COOKIE, joined.gallery_id, remember);
   redirect("/app");
 }

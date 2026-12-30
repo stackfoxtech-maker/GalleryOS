@@ -10,7 +10,11 @@ import { OfflineBanner } from "./offline-banner";
  * The rail, in bible order. An item with a permission shows only to people who have it; the API still checks
  * every request. Each module adds its screens here as it ships.
  */
-const NAV: (NavItem & { permission?: string })[] = [{ href: "/app", label: "Dashboard" }];
+const NAV: (NavItem & { permission?: string })[] = [
+  { href: "/app", label: "Dashboard" },
+  { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
+  { href: "/app/settings/access", label: "Users and access", permission: "settings.access.manage" },
+];
 
 /**
  * S-DSH-01 workspace shell: one frame for every console screen.
@@ -18,7 +22,7 @@ const NAV: (NavItem & { permission?: string })[] = [{ href: "/app", label: "Dash
  * banner come with the modules they open (search R2a, inventory, notifications, admin).
  */
 export default async function ShellLayout({ children }: { children: ReactNode }) {
-  const { user, galleries, gallery } = await getContext();
+  const { user, galleries, invitations, gallery } = await getContext();
   if (!gallery) redirect("/app/new");
   const items = NAV.filter((item) => !item.permission || gallery.permissions.includes(item.permission));
 
@@ -64,6 +68,12 @@ export default async function ShellLayout({ children }: { children: ReactNode })
       <Nav items={items} />
       <main id="main" className="page" tabIndex={-1}>
         <OfflineBanner />
+        {invitations.length > 0 && (
+          <p className="banner" role="status">
+            {invitations.length === 1 ? `${invitations[0]!.gallery} invited you to join.` : `${invitations.length} galleries invited you to join.`}{" "}
+            <Link href="/app/new">See invitations</Link>
+          </p>
+        )}
         {gallery.status === "suspended" && (
           <p className="banner banner-danger" role="status">
             This gallery is suspended. You can look at records but not change them. Contact Gallery OS about billing.

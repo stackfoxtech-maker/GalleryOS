@@ -313,3 +313,90 @@ button:disabled {
 .checklist .done .status {
   color: var(--success);
 }
+
+/* console forms, lists and tables */
+.stack > * + * {
+  margin-top: var(--s-4);
+}
+section.stack,
+section.card {
+  margin-bottom: var(--s-6);
+}
+fieldset.plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+fieldset.field {
+  border: 0;
+  padding: 0;
+}
+legend {
+  font-weight: 600;
+  margin-bottom: var(--s-2);
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+}
+.choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-weight: 400;
+}
+.choices input {
+  width: auto;
+  min-height: 0;
+}
+details > summary {
+  cursor: pointer;
+  min-height: var(--target);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+details[open] > summary {
+  margin-bottom: var(--s-4);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+}
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--line);
+}
+.inline fieldset {
+  display: flex;
+  gap: var(--s-2);
+}
+.inline select {
+  width: auto;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.row-actions form p:empty,
+.inline p:empty {
+  margin: 0; /* stays in the page so screen readers still announce the answer */
+}
+@media (max-width: 767px) {
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+  thead {
+    display: none;
+  }
+}

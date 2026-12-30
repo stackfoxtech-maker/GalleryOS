@@ -8,6 +8,10 @@ export class Problem extends HttpException {
   }
 }
 
+export function invalid(detail: string): never {
+  throw new Problem(400, "invalid_request", "The request is not valid", detail);
+}
+
 const GENERIC: Record<number, [string, string]> = {
   400: ["bad_request", "The request is not valid"],
   401: ["unauthorized", "Sign in again"],
