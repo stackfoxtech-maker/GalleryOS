@@ -310,3 +310,59 @@ ${webUrl}/app
 `,
   };
 }
+
+export function caseUrgent(c: { case_id: string; title: string; severity: number; status: string; due_at: Date }, to: string[], webUrl: string): Email {
+  const due = c.due_at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  return {
+    to,
+    subject: `${c.severity === 1 ? "Legal deadline" : "Deadline"} ${due}: ${line(c.title, 60)}`,
+    text: `${c.status === "appealed" ? "An appeal" : "A report"} must be decided by ${due} (India time).
+
+${line(c.title)}
+
+${webUrl}/admin/moderation/${c.case_id}
+`,
+  };
+}
+
+const OUTCOME = { remove: "was taken down", restrict: "no longer shows in lists, search and feeds. Its own page still works", label: "now carries a label" } as Record<string, string>;
+
+export function caseDecided(
+  c: { case_id: string; title: string; outcome: string; label: string | null; reason: string; note: string | null; review: string | null; review_note: string | null },
+  to: string[],
+  webUrl: string,
+): Email {
+  const title = line(c.title);
+  if (c.review)
+    return {
+      to,
+      subject: c.review === "restored" ? `${title}: we changed our decision` : `${title}: our decision stays`,
+      text: `${c.review === "restored" ? `We looked again at "${title}" and put it back as it was.` : `Someone who did not make the first decision looked at your appeal about "${title}". The decision stays.`}
+
+${c.review_note}
+`,
+    };
+  return {
+    to,
+    subject: `${title}: a decision by Gallery OS`,
+    text: `"${title}" ${OUTCOME[c.outcome]}${c.outcome === "label" ? ` (${c.label === "ai" ? "Made with AI" : "Sensitive"})` : ""}.
+
+Rule: ${c.reason}
+Reason: ${c.note}
+
+If you think this is wrong, you can appeal within 30 days. Someone else will look at it:
+${webUrl}/appeal/${c.case_id}
+`,
+  };
+}
+
+export function reportAnswered(r: { title: string; outcome: string }, to: string[]): Email {
+  return {
+    to,
+    subject: "Your report to Gallery OS",
+    text: `Thank you for your report about "${line(r.title)}".
+
+${r.outcome === "dismiss" ? "We looked at it and found nothing against our rules, so it stays as it is." : "We looked at it and acted on it."}
+`,
+  };
+}

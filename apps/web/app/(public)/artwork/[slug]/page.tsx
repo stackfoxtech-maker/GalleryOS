@@ -4,7 +4,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
+import { LABELS, type Label } from "../../../../lib/moderation";
 import { jsonLd as script } from "../../../../lib/public";
+import { ReportLink } from "../../report-link";
 import { priceLine, type Availability } from "../../work-card";
 import { EnquiryForm } from "./enquiry-form";
 
@@ -20,6 +22,8 @@ interface PublicWork {
   edition_size: number;
   status: Availability;
   ai_declaration: "none" | "assisted" | "generated";
+  /** Put on by moderators. */
+  label: Label | null;
   price: { minor: number; currency: string } | null;
   artist: { name: string; birth_year: number | null; bio: string | null; slug: string | null };
   /** No slug while the gallery has no public profile. */
@@ -159,6 +163,12 @@ export default async function ArtworkPage({
               <dd>{work.ai_declaration === "assisted" ? "Made with AI assistance" : "AI generated"}</dd>
             </>
           )}
+          {work.label && !(work.label === "ai" && work.ai_declaration !== "none") && (
+            <>
+              <dt>Label</dt>
+              <dd>{LABELS[work.label]}</dd>
+            </>
+          )}
         </dl>
         <p className="availability">
           {priceLine(work)}
@@ -186,6 +196,9 @@ export default async function ArtworkPage({
             <p>{work.artist.bio}</p>
           </section>
         )}
+        <p>
+          <ReportLink type="artwork" target={work.slug} />
+        </p>
       </div>
     </main>
   );

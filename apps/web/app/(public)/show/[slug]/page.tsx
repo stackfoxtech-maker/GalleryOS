@@ -5,6 +5,7 @@ import { jsonLd, paragraphs } from "../../../../lib/public";
 import { directions } from "../../g/[slug]/gallery";
 import { FollowButton } from "../../follow";
 import { openingTime, showDates, showDay, status } from "../../show-card";
+import { ReportLink } from "../../report-link";
 import { WorkGrid } from "../../work-card";
 import { loadShow } from "./show";
 
@@ -114,6 +115,9 @@ export default async function ShowPage({ params }: Props) {
           <p className="lines">{s.credits}</p>
         </section>
       )}
+      <p>
+        <ReportLink type="show" target={s.slug} />
+      </p>
     </main>
   );
 }

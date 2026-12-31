@@ -50,6 +50,20 @@ export async function reverseClaim(id: string, _: FormState, form: FormData): Pr
   return claims(`/${id}/reverse`, { note: field(form, "note") }, "Reversed. The gallery will get an email.");
 }
 
+export async function decideCase(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const res = await adminSend(`/moderation/${id}/decision`, { outcome: field(form, "outcome"), label: field(form, "label"), note: field(form, "note"), notify: form.get("silent") !== "on" });
+  if (res.error) return { error: res.error };
+  revalidatePath("/admin", "layout");
+  redirect("/admin/moderation");
+}
+
+export async function reviewCase(id: string, outcome: "upheld" | "restored", _: FormState, form: FormData): Promise<FormState> {
+  const res = await adminSend(`/moderation/${id}/review`, { outcome, note: field(form, "note") });
+  if (res.error) return { error: res.error };
+  revalidatePath("/admin", "layout");
+  return { saved: "Done. The owner will get an email." };
+}
+
 export async function takeRequest(id: string, _: FormState): Promise<FormState> {
   const res = await adminSend(`/verification/${id}/take`);
   if (res.error) return { error: res.error };

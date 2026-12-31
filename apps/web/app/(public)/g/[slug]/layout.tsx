@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
+import { ReportLink } from "../../report-link";
 import { GalleryHead, loadGallery } from "./gallery";
 import { Tabs } from "./tabs";
 
@@ -17,10 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-/**
- * S-PUB-05 gallery profile. A suspended gallery is a 404: the API does not list it.
- * shortcut: no report button yet; it comes with moderation.
- */
+/** S-PUB-05 gallery profile. A suspended gallery is a 404: the API does not list it. */
 export default async function GalleryLayout({ params, children }: Props & { children: ReactNode }) {
   const gallery = await loadGallery((await params).slug);
   if (!gallery) notFound();
@@ -39,6 +37,9 @@ export default async function GalleryLayout({ params, children }: Props & { chil
       <GalleryHead gallery={gallery} />
       {tabs.length > 0 && <Tabs base={`/g/${gallery.slug}`} tabs={tabs} />}
       {children}
+      <p>
+        <ReportLink type="gallery" target={gallery.slug} />
+      </p>
     </main>
   );
 }

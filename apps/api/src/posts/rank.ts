@@ -5,6 +5,7 @@ export interface Candidate {
   followers: number;
   published: Date;
   likes: number;
+  comments: number;
   impressions: number;
   /** Verification level, 0 to 3. */
   trust: number;
@@ -23,12 +24,12 @@ export type Reason = "follow_gallery" | "follow_artist" | "follow_show" | "liked
 /**
  * §12.4 ranking v1: rules, no learning.
  * shortcut: taste is a followed artist until there are taste vectors, distance is the same city or not until places have
- * coordinates, and quality counts likes only until saves and comments exist.
+ * coordinates, and quality leaves saves out until they exist.
  */
 export function score(c: Candidate, at: Date): number {
   const affinity = Math.min(1, (c.follows_gallery ? 0.6 : 0) + (c.follows_show ? 0.4 : 0) + Math.min(0.4, c.liked * 0.1));
   const freshness = Math.exp(-(at.getTime() - c.published.getTime()) / 3_600_000 / 36);
-  const quality = Math.min(1, (c.likes + 3) / (c.impressions + 100));
+  const quality = Math.min(1, (c.comments * 2 + c.likes + 3) / (c.impressions + 100));
   return 0.3 * affinity + 0.2 * freshness + 0.2 * quality + 0.15 * (c.follows_artist ? 1 : 0) + 0.1 * (c.local ? 1 : 0) + 0.05 * Math.min(1, c.trust / 2) - (c.seen ? 0.3 : 0);
 }
 

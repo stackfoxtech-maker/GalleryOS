@@ -1021,3 +1021,32 @@ form details.card {
 button[aria-pressed="true"] {
   border-color: var(--accent);
 }
+.comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.comments > li {
+  border-top: 1px solid var(--line);
+  padding: var(--s-3) 0;
+  overflow-wrap: anywhere;
+}
+.comments .comments {
+  margin-left: var(--s-4);
+  padding-left: var(--s-4);
+  border-left: 2px solid var(--line);
+}
+.comments > li > p {
+  margin: 0 0 var(--s-1);
+}
+.check.choice {
+  display: flex;
+  min-height: var(--target);
+}
+.evidence {
+  max-width: min(100%, 480px);
+  height: auto;
+}
+.row-actions > a.hint {
+  align-self: center;
+}

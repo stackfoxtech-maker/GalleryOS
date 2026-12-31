@@ -20,7 +20,7 @@ const TARGET: Record<Followed, string> = {
   show: "SELECT id FROM listed_shows WHERE slug = $1",
 };
 
-const POST = "p.id, p.type, p.body, p.ai_declaration, p.publish_at, p.edited_at, p.likes, p.show_id, p.gallery_id, p.gallery_slug, p.gallery_name, p.city, p.verification_level, p.logo_key";
+const POST = "p.id, p.type, p.body, p.ai_declaration, p.publish_at, p.edited_at, p.likes, p.comment_count, p.label, p.show_id, p.gallery_id, p.gallery_slug, p.gallery_name, p.city, p.verification_level, p.logo_key";
 
 export interface FeedFilter {
   tab: (typeof TABS)[number];
@@ -53,12 +53,12 @@ export class FeedService {
   /** shortcut: ranks the newest 500 posts on every read; keep timelines in Redis (§12.5) when that is over 300 ms. */
   private async forYou(tx: Tx, f: FeedFilter, at: Date, offset: number) {
     const { rows } = await tx.query(
-      `SELECT ${POST}, p.followers, p.impressions, coalesce(lower(p.city) = lower($3) OR lower(p.show_city) = lower($3), false) AS local, fg.target_id IS NOT NULL AS follows_gallery,
+      `SELECT ${POST}, p.followers, p.impressions, p.comment_count AS comments, coalesce(lower(p.city) = lower($3) OR lower(p.show_city) = lower($3), false) AS local, fg.target_id IS NOT NULL AS follows_gallery,
               (SELECT w.artist_name FROM listed_post_works w JOIN follows a ON a.target_type = 'artist' AND a.target_id = w.identity_id AND NOT a.muted WHERE w.post_id = p.id LIMIT 1) AS follows_artist,
               EXISTS (SELECT 1 FROM follows s WHERE s.target_type = 'show' AND s.target_id = p.show_id AND NOT s.muted) AS follows_show,
               EXISTS (SELECT 1 FROM post_seen v WHERE v.post_id = p.id AND v.seen_at < $1) AS seen
          FROM listed_posts p LEFT JOIN follows fg ON fg.target_type = 'gallery' AND fg.target_id = p.gallery_id
-        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND ${SHOWN} ORDER BY p.publish_at DESC, p.id LIMIT 500`,
+        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND NOT p.restricted AND ${SHOWN} ORDER BY p.publish_at DESC, p.id LIMIT 500`,
       [at, f.no_ai, f.city && cityOf(f.city)],
     );
     const liked = new Map(
@@ -83,7 +83,7 @@ export class FeedService {
              OR (x.target_type = 'artist' AND EXISTS (SELECT 1 FROM listed_post_works w WHERE w.post_id = p.id AND w.identity_id = x.target_id))))`;
     const { rows } = await tx.query(
       `SELECT ${POST} FROM listed_posts p LEFT JOIN follows fg ON fg.target_type = 'gallery' AND fg.target_id = p.gallery_id
-        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND ${SHOWN} AND ${which} ORDER BY p.publish_at DESC, p.id DESC LIMIT ${PAGE + 1} OFFSET $4`,
+        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND NOT p.restricted AND ${SHOWN} AND ${which} ORDER BY p.publish_at DESC, p.id DESC LIMIT ${PAGE + 1} OFFSET $4`,
       [at, f.no_ai, f.tab === "nearby" && f.city ? cityOf(f.city) : null, offset],
     );
     return { rows: rows.slice(0, PAGE).map((r) => ({ ...r, reason: null }) as Record<string, any>), more: rows.length > PAGE };
@@ -101,7 +101,7 @@ export class FeedService {
     return this.db.tx(actor, async (tx) => {
       const gallery = (await tx.query(TARGET.gallery, [slug])).rows[0];
       if (!gallery) throw NOT_FOUND;
-      const { rows } = await tx.query(`SELECT ${POST} FROM listed_posts p WHERE p.gallery_id = $1 ORDER BY p.publish_at DESC, p.id DESC LIMIT ${PAGE + 1} OFFSET $2`, [gallery.id, (page - 1) * PAGE]);
+      const { rows } = await tx.query(`SELECT ${POST} FROM listed_posts p WHERE p.gallery_id = $1 AND NOT p.restricted ORDER BY p.publish_at DESC, p.id DESC LIMIT ${PAGE + 1} OFFSET $2`, [gallery.id, (page - 1) * PAGE]);
       return { posts: await this.fill(tx, actor, rows.slice(0, PAGE), 4), more: rows.length > PAGE };
     });
   }
@@ -130,6 +130,8 @@ export class FeedService {
         published_at: p.publish_at,
         edited: p.edited_at !== null,
         likes: p.likes,
+        comments: p.comment_count,
+        label: p.label,
         gallery: { slug: p.gallery_slug, name: p.gallery_name, city: p.city, verified: p.verification_level >= 2, logo: picture(p.logo_key, "thumb") },
         images: images.filter((m) => m.post_id === p.id).map((m) => ({ large: picture(m.image_key, "large"), alt: m.image_alt, credit: m.credit, width: m.width_px, height: m.height_px })),
         works: own.slice(0, works).map(card),

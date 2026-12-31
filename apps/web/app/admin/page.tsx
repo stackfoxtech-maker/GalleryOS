@@ -5,6 +5,6 @@ export default async function AdminPage() {
   const { roles } = await staff();
   if (roles.includes("VER") && !roles.includes("PSA")) redirect("/admin/verification");
   if (roles.some((r) => ["PSA", "SUP", "PFIN"].includes(r))) redirect("/admin/tenants");
-  if (roles.includes("TNS")) redirect("/admin/claims");
+  if (roles.includes("TNS")) redirect("/admin/moderation");
   return <p>There is nothing for your role here yet.</p>;
 }

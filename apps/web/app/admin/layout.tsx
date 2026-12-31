@@ -12,12 +12,13 @@ const NAV: (NavItem & { roles: StaffRole[] })[] = [
   { href: "/admin/tenants", label: "Galleries", roles: ["PSA", "SUP", "PFIN"] },
   { href: "/admin/verification", label: "Verification", roles: ["VER", "PSA"] },
   { href: "/admin/claims", label: "Claims", roles: ["VER", "TNS", "PSA"] },
+  { href: "/admin/moderation", label: "Moderation", roles: ["TNS", "PSA"] },
 ];
 
 /** §23.12: the platform's own staff. Anyone else gets a 404 from the first call. */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const me = await staff();
-  const waiting: Record<string, number> = { "/admin/verification": me.waiting, "/admin/claims": me.claims };
+  const waiting: Record<string, number> = { "/admin/verification": me.waiting, "/admin/claims": me.claims, "/admin/moderation": me.moderation };
   const items = NAV.filter((i) => i.roles.some((r) => me.roles.includes(r))).map((i) => (waiting[i.href] ? { ...i, label: `${i.label} (${waiting[i.href]})` } : i));
   return (
     <div className="shell">

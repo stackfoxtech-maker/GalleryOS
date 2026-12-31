@@ -10,6 +10,7 @@ const post = (over: Partial<Candidate> = {}): Candidate => ({
   followers: 1000,
   published: at,
   likes: 0,
+  comments: 0,
   impressions: 0,
   trust: 0,
   follows_gallery: false,

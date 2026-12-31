@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { api, getContext } from "../../../lib/console";
+import { LABELS, type Label } from "../../../lib/moderation";
 import { money } from "./invoices/invoice";
 import type { Due } from "./payments/payment";
 import type { PayeeRow } from "./payouts/page";
@@ -10,6 +11,13 @@ import { when, type Enquiry } from "./inbox/enquiry";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 
+interface Limit {
+  title: string;
+  effect: "removed" | "restricted" | null;
+  label: Label | null;
+  case_id: string;
+}
+
 /**
  * S-DSH-02 dashboard. A new gallery sees the setup checklist in place of KPIs.
  * shortcut: the checklist, new enquiries and ending holds so far; each module links and checks its step, and the role
@@ -18,7 +26,7 @@ export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries, held, tax, due, asked, payouts] = await Promise.all([
+  const [settings, access, works, enquiries, held, tax, due, asked, payouts, limits] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -34,6 +42,7 @@ export default async function DashboardPage() {
     can("finance.payment.record") || can("finance.report.read") ? api<{ invoices: Due[] }>("/v1/payments/due", { tenant: gallery!.id }) : null,
     can("approvals.decide") ? api<{ approvals: Approval[] }>("/v1/approvals", { tenant: gallery!.id }) : null,
     can("finance.payout.prepare") || can("finance.payout.release") ? api<{ payees: PayeeRow[] }>("/v1/payouts", { tenant: gallery!.id }) : null,
+    can("marketing.post.publish") ? api<Limit[]>("/v1/decisions", { tenant: gallery!.id }) : null,
   ]);
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const owed = due?.invoices.filter((i) => i.status !== "cancelled") ?? [];
@@ -63,6 +72,18 @@ export default async function DashboardPage() {
       <p className="hint">
         {gallery?.name} · {gallery?.roles.map((r) => r.name).join(", ")}
       </p>
+      {limits && limits.length > 0 && (
+        <section className="banner banner-warn" aria-labelledby="limits">
+          <h2 id="limits">Limited by Gallery OS</h2>
+          <ul>
+            {limits.map((l) => (
+              <li key={l.case_id}>
+                {l.title}: {l.effect === "removed" ? "taken down" : l.effect === "restricted" ? "left out of lists" : `labelled "${LABELS[l.label!]}"`}. <Link href={`/appeal/${l.case_id}`}>See why, or appeal</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {enquiries && (
         <section className="card" aria-labelledby="new-enquiries">
           <h2 id="new-enquiries">

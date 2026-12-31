@@ -65,7 +65,7 @@ export class PostsService {
   get(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
       await this.drafter(tx);
-      const post = (await tx.query("SELECT id, type, body, show_id, ai_declaration, status, system_key IS NOT NULL AS system, publish_at, edited_at, version FROM posts WHERE id = $1", [id])).rows[0];
+      const post = (await tx.query("SELECT id, type, body, show_id, ai_declaration, status, system_key IS NOT NULL AS system, publish_at, edited_at, comments_from, version FROM posts WHERE id = $1", [id])).rows[0];
       if (!post) throw NOT_FOUND;
       const works = await tx.query(
         `SELECT a.id, a.title, r.name AS artist, a.inventory_no, EXISTS (SELECT 1 FROM listed_works l WHERE l.id = a.id) AS listed
@@ -81,6 +81,7 @@ export class PostsService {
         shows: shows.rows,
         gallery_public: Boolean((await tx.query("SELECT 1 FROM listed_galleries WHERE tenant_id = app_tenant()")).rowCount),
         may_publish: await hasPermission(tx, KEY),
+        limit: (await tx.query("SELECT effect, label, case_id FROM content_limits WHERE target_type = 'post' AND target_id = $1", [id])).rows[0] ?? null,
       };
     });
   }

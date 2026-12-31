@@ -15,7 +15,7 @@ export async function adminApi<T>(path: string): Promise<T> {
   }
 }
 
-export const staff = cache(() => adminApi<{ name: string; roles: StaffRole[]; waiting: number; claims: number }>("/me"));
+export const staff = cache(() => adminApi<{ name: string; roles: StaffRole[]; waiting: number; claims: number; moderation: number }>("/me"));
 
 /** A change by staff, for server actions; a refusal becomes a message by the form. Some ask for a fresh sign-in first. */
 export async function adminSend(path: string, body?: unknown): Promise<{ error?: string }> {
@@ -33,6 +33,15 @@ export async function adminSend(path: string, body?: unknown): Promise<{ error?:
 }
 
 export const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
+/** Time until a deadline, e.g. "1 hour 20 minutes left". */
+export function left(iso: string): string {
+  const minutes = Math.round((Date.parse(iso) - Date.now()) / 60_000);
+  const n = Math.abs(minutes);
+  const [h, m] = [Math.floor(n / 60), n % 60];
+  const span = n >= 2880 ? `${Math.floor(n / 1440)} days` : [h && `${h} ${h === 1 ? "hour" : "hours"}`, h < 6 && `${m} ${m === 1 ? "minute" : "minutes"}`].filter(Boolean).join(" ");
+  return minutes < 0 ? `Late by ${span}` : `${span} left`;
+}
 
 /** How long something has waited, e.g. "3 days". */
 export function waited(iso: string): string {

@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { LABELS, type Label } from "../../lib/moderation";
 import { paragraphs } from "../../lib/public";
 import { count } from "./browse";
 import { block, follow, react } from "./follow-actions";
+import { ReportLink } from "./report-link";
 import { ShareButton } from "./share-button";
 import { ShowList, type ShowItem } from "./show-card";
 import { WorkGrid, type Work } from "./work-card";
@@ -16,6 +18,9 @@ export interface Post {
   published_at: string;
   edited: boolean;
   likes: number;
+  comments: number;
+  /** Put on by moderators. */
+  label: Label | null;
   gallery: { slug: string; name: string; city: string | null; verified: boolean; logo: string | null };
   images: { large: string | null; alt: string | null; credit: string | null; width: number | null; height: number | null }[];
   works: Work[];
@@ -49,6 +54,7 @@ export function PostCard({ post: p, from, whole = false }: { post: Post; from: s
           </Link>
           {p.edited && " · Edited"}
           {p.ai !== "none" && (p.ai === "generated" ? " · Made with AI" : " · Made with help from AI")}
+          {p.label && !(p.label === "ai" && p.ai !== "none") && <strong> · {LABELS[p.label]}</strong>}
         </p>
       </header>
       {p.body &&
@@ -88,7 +94,13 @@ export function PostCard({ post: p, from, whole = false }: { post: Post; from: s
             </button>
           </form>
         )}
+        {!whole && (
+          <Link href={`/p/${p.id}#comments`} className="button button-quiet">
+            Comments{p.comments > 0 && ` · ${p.comments.toLocaleString("en-IN")}`}
+          </Link>
+        )}
         <ShareButton path={`/p/${p.id}`} title={postTitle(p)} />
+        {whole && <ReportLink type="post" target={p.id} />}
       </div>
       {!whole && (
         <details>
@@ -106,6 +118,7 @@ export function PostCard({ post: p, from, whole = false }: { post: Post; from: s
             <form action={block.bind(null, p.gallery.slug, from, true)}>
               <button className="button-quiet">Never show {p.gallery.name}</button>
             </form>
+            <ReportLink type="post" target={p.id} />
           </div>
         </details>
       )}

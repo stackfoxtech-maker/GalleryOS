@@ -27,6 +27,10 @@ export async function tagWork(id: string, artworkId: string, on: boolean, _: For
   return change(id, `/works/${artworkId}`, on ? "PUT" : "DELETE", undefined, on ? "Added." : "Removed.");
 }
 
+export async function limitComments(id: string, _: FormState, form: FormData) {
+  return change(id, "/comments", "PUT", { from: field(form, "from") }, "Saved.");
+}
+
 export async function publishPost(id: string, _: FormState) {
   return change(id, "/publish", "POST", undefined, "Published.");
 }

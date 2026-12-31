@@ -5,13 +5,15 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { reasonLabel } from "../moderation/rules.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
 interface OutboxEvent {
   event_id: string;
-  tenant_id: string;
+  /** null for the platform's own events, about a person or for its staff. */
+  tenant_id: string | null;
   type: string;
   aggregate_id: string;
   attempts: number;
@@ -179,6 +181,22 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     return to.length ? galleryStatus(row, to, config.publicWebUrl) : null;
   },
 
+  /** To the platform's staff who moderate: a legal clock started, or a deadline is close. shortcut: by email; add a phone call when there is a provider. */
+  async "moderation.urgent"(tx, id) {
+    const row = (await tx.query("SELECT * FROM case_mail($1)", [id])).rows[0];
+    return row && ["open", "appealed"].includes(row.status) && row.team.length ? caseUrgent(row, row.team, config.publicWebUrl) : null;
+  },
+  /** To the author of a comment, or the people who publish for the gallery. */
+  async "moderation.decided"(tx, id) {
+    const row = (await tx.query("SELECT * FROM case_mail($1)", [id])).rows[0];
+    const to = row?.author_email ? [row.author_email] : await staff(tx, "marketing.post.publish", null);
+    return row?.outcome && to.length ? caseDecided({ ...row, reason: reasonLabel(row.reason) }, to, config.publicWebUrl) : null;
+  },
+  async "moderation.reported"(tx, id) {
+    const row = (await tx.query("SELECT * FROM report_mail($1)", [id])).rows[0];
+    return row ? reportAnswered(row, [row.email]) : null;
+  },
+
   /** To the owners and the person who signed in. */
   async "session.new_device"(tx, id) {
     const row = (
@@ -235,7 +253,7 @@ export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {
       if (!event) return;
       let error: string | null = null;
       try {
-        const email = await this.db.tx({ tenantId: event.tenant_id }, (tx) => EVENTS[event.type]!(tx, event.aggregate_id));
+        const email = await this.db.tx({ tenantId: event.tenant_id ?? undefined }, (tx) => EVENTS[event.type]!(tx, event.aggregate_id));
         if (email) await this.transport!.sendMail({ from: config.email!.from, ...email });
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);

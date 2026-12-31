@@ -35,12 +35,26 @@ export async function aboutPerson<T>(path: string): Promise<T | null> {
 
 /** Acts for the signed-in person on a public page; anyone else signs in first and comes back to `from`. */
 export async function asPerson<T>(path: string, from: string, method = "GET", body?: unknown): Promise<T | null> {
+  const res = await signedIn(path, from, method, body);
+  if (res.status === 404) return null; // it left the site meanwhile
+  if (!res.ok) throw new Error(`${path}: API returned ${res.status}`);
+  return res.json();
+}
+
+/** The same for a form: a refusal becomes a message next to it. */
+export async function sendAsPerson<T>(path: string, from: string, body?: unknown, method = "POST"): Promise<{ data?: T; error?: string }> {
+  const res = await signedIn(path, from, method, body);
+  if (res.ok) return { data: await res.json() };
+  if (res.status >= 500) throw new Error(`${path}: API returned ${res.status}`);
+  const problem = (await res.json()) as { title: string; detail?: string };
+  return { error: res.status === 400 ? (problem.detail ?? problem.title) : [problem.title, problem.detail].filter(Boolean).join(". ") };
+}
+
+async function signedIn(path: string, from: string, method: string, body: unknown): Promise<Response> {
   const signIn = `/auth?next=${encodeURIComponent(safeNext(from))}`;
   const token = await visitorToken();
   if (!token) redirect(signIn);
   const res = await call(path, token, method, body);
   if (res.status === 401) redirect(signIn);
-  if (res.status === 404) return null; // it left the site meanwhile
-  if (!res.ok) throw new Error(`${path}: API returned ${res.status}`);
-  return res.json();
+  return res;
 }

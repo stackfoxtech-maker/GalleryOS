@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { POST_TYPES } from "../../../../(public)/post-card";
+import { LABELS, type Label } from "../../../../../lib/moderation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { Images, type Image } from "../../inventory/[id]/images";
-import { publishPost, removePost, savePost, tagWork } from "../actions";
+import { limitComments, publishPost, removePost, savePost, tagWork } from "../actions";
 import { WorkSearch, type FoundWork } from "../work-search";
 
 export const metadata: Metadata = { title: "Post · Gallery OS" };
@@ -20,6 +21,8 @@ interface Draft {
   system: boolean;
   edited_at: string | null;
   version: number;
+  comments_from: "everyone" | "followers" | "off";
+  limit: { effect: "removed" | "restricted" | null; label: Label | null; case_id: string } | null;
   works: (FoundWork & { listed: boolean })[];
   images: Image[];
   shows: { id: string; title: string }[];
@@ -63,6 +66,12 @@ export default async function PostPage({ params, searchParams }: { params: Promi
           </>
         )}
       </p>
+      {post.limit && (
+        <p className="banner banner-warn">
+          Gallery OS {post.limit.effect === "removed" ? "took this post down" : post.limit.effect === "restricted" ? "left this post out of feeds and lists" : `put the label "${LABELS[post.limit.label!]}" on this post`}.{" "}
+          <Link href={`/appeal/${post.limit.case_id}`}>See why, or appeal</Link>
+        </p>
+      )}
       {!post.gallery_public && (
         <p className="banner banner-warn">
           Visitors see your posts once your gallery&apos;s <Link href="/app/profile">public profile</Link> is published.
@@ -145,6 +154,24 @@ export default async function PostPage({ params, searchParams }: { params: Promi
 
       {!post.system && <Images kind="posts" id={post.id} images={post.images} edit={edit} />}
 
+      {post.status !== "removed" && post.may_publish && (
+        <section className="card stack" aria-labelledby="comments">
+          <h2 id="comments">Comments</h2>
+          <ActionForm action={limitComments.bind(null, post.id)}>
+            <div className="field">
+              <label htmlFor="from">Who can comment</label>
+              <select id="from" name="from" defaultValue={post.comments_from}>
+                <option value="everyone">Everyone</option>
+                <option value="followers">People who follow your gallery</option>
+                <option value="off">Nobody</option>
+              </select>
+            </div>
+            <button type="submit" className="button-quiet">
+              Save
+            </button>
+          </ActionForm>
+        </section>
+      )}
       {post.status === "draft" && (
         <section className="card stack" aria-labelledby="publish">
           <h2 id="publish">Publish</h2>
