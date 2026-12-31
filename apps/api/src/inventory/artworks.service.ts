@@ -13,7 +13,7 @@ import { imageUrl, SIZES, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
 /** What pictures belong to, and its table. */
-const PICTURED = { artwork: "artworks", show: "exhibitions", post: "posts" } as const;
+const PICTURED = { artwork: "artworks", artist: "artists", show: "exhibitions", post: "posts" } as const;
 export type Pictured = keyof typeof PICTURED;
 // on_hold, returned and archived are set by holds, consignments and archiving, not typed in. An edit may keep on_hold.
 export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;

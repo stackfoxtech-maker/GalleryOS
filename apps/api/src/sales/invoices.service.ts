@@ -583,7 +583,7 @@ export class InvoicesService {
 
   private async workProblems(tx: Tx, invoice: Invoice, lines: Line[], exported: boolean): Promise<string[]> {
     const { rows } = await tx.query<{ title: string; status: string; kind: string; treasure: boolean; held: boolean; uncovered: boolean }>(
-      `SELECT a.title, a.status, e.kind, a.export_restriction <> 'none' OR art_treasure(r.name) AS treasure, a.ownership = 'consigned' AND active_agreement(a.id) IS NULL AS uncovered,
+      `SELECT a.title, a.status, e.kind, a.export_restriction <> 'none' OR r.art_treasure OR art_treasure(r.name) AS treasure, a.ownership = 'consigned' AND active_agreement(a.id) IS NULL AS uncovered,
               EXISTS (SELECT 1 FROM holds h JOIN contacts x ON x.id = h.contact_id WHERE h.edition_id = l.id AND ${LIVE} AND h.contact_id <> $2) AS held
          FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id JOIN artists r ON r.id = a.artist_id`,
       [lines.flatMap((l) => l.edition_id ?? []), invoice.contact_id],

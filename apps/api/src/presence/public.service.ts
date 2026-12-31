@@ -90,16 +90,26 @@ export class PublicService {
   /** One page for an artist across every gallery that shows them. Each work names its gallery; each biography, whose it is. */
   artistPage(slug: string, page: number) {
     return this.db.tx({}, async (tx) => {
-      const records = (await tx.query("SELECT name, birth_year, bio, gallery_slug, gallery_name, gallery_city, works FROM listed_artists WHERE slug = $1 ORDER BY created_at, artist_id", [slug])).rows;
+      const records = (await tx.query("SELECT name, birth_year, death_year, city, bio, website, instagram, represented, portrait_key, portrait_alt, portrait_credit, gallery_slug, gallery_name, gallery_city, works FROM listed_artists WHERE slug = $1 ORDER BY created_at, artist_id", [slug])).rows;
       if (!records[0]) throw NOT_FOUND;
       const { rows } = await tx.query(`SELECT ${CARD} FROM listed_works WHERE artist_slug = $1 ORDER BY published_at DESC, id LIMIT $2 OFFSET $3`, [slug, PAGE + 1, (page - 1) * PAGE]);
       const bio = records.find((r) => r.bio);
+      const portrait = records.find((r) => r.portrait_key);
+      // Each fact from the first gallery that gives it.
+      const first = (key: string) => records.find((r) => r[key])?.[key] ?? null;
+      const entries = (await tx.query("SELECT kind, year, title, place, url FROM listed_artist_entries WHERE slug = $1 ORDER BY kind, year DESC NULLS LAST, lower(title) LIMIT 500", [slug])).rows;
       return {
         slug,
         name: records[0].name,
-        birth_year: records.find((r) => r.birth_year)?.birth_year ?? null,
+        birth_year: first("birth_year"),
+        death_year: first("death_year"),
+        city: first("city"),
+        website: first("website"),
+        instagram: first("instagram"),
+        portrait: portrait ? { image: picture(portrait.portrait_key, "large"), alt: portrait.portrait_alt, credit: portrait.portrait_credit } : null,
+        entries,
         bio: bio ? { text: bio.bio, gallery: bio.gallery_name } : null,
-        galleries: records.map((r) => ({ slug: r.gallery_slug, name: r.gallery_name, city: r.gallery_city, works: r.works })),
+        galleries: records.map((r) => ({ slug: r.gallery_slug, name: r.gallery_name, city: r.gallery_city, works: r.works, represented: r.represented })),
         shows: await showsWhere(tx, "EXISTS (SELECT 1 FROM listed_show_works w WHERE w.show_id = s.id AND w.artist_slug = $1)", [slug], 50),
         works: rows.slice(0, PAGE).map(card),
         more: rows.length > PAGE,

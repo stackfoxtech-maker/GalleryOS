@@ -1,8 +1,8 @@
 import { Injectable } from "@nestjs/common";
-import { beyondTeam, hasPermission, requirePermission } from "../access/access.js";
+import { beyondTeam, hasPermission, ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
-import { checkContact } from "../crm/contacts.service.js";
+import { checkContact, VISIBLE } from "../crm/contacts.service.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
@@ -45,7 +45,7 @@ const TODAY = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const HERE = "i.returned_on IS NULL AND a.status <> 'sold'";
 /** What an agreement is today: its status, and for a signed one where it is in its term. */
-const STATE = `CASE WHEN c.status = 'signed' THEN CASE WHEN c.ends_on < ${TODAY} THEN 'expired' WHEN c.starts_on > ${TODAY} THEN 'upcoming' WHEN c.ends_on <= ${TODAY} + 60 THEN 'expiring' ELSE 'active' END
+export const STATE = `CASE WHEN c.status = 'signed' THEN CASE WHEN c.ends_on < ${TODAY} THEN 'expired' WHEN c.starts_on > ${TODAY} THEN 'upcoming' WHEN c.ends_on <= ${TODAY} + 60 THEN 'expiring' ELSE 'active' END
                     WHEN c.status = 'sent' AND c.sent_at < now() - interval '${LINK_DAYS} days' THEN 'lapsed' ELSE c.status END`;
 const WHERE: Record<Tab, string> = {
   active: "s.state IN ('active','upcoming','expiring')",
@@ -125,19 +125,25 @@ export class ConsignmentsService {
       await requirePermission(tx, "consignment.agreement.write");
       const last = (await tx.query("SELECT artist_share_bps, terms FROM consignments ORDER BY id DESC LIMIT 1")).rows[0];
       const terms: Terms = last?.terms ?? { discount: "shared", return_days: 7, pay_days: 30, clauses: CLAUSES };
-      let who: { name: string; email: string | null } | undefined;
+      let who: { name: string; email: string | null; share?: number | null } | undefined;
       if ("contact_id" in party) {
         await checkContact(tx, party.contact_id);
         who = (await tx.query("SELECT full_name AS name, email FROM contacts WHERE id = $1", [party.contact_id])).rows[0];
       } else {
-        who = (await tx.query("SELECT name, NULL AS email FROM artists WHERE id = $1", [party.artist_id])).rows[0];
+        who = (
+          await tx.query(
+            `SELECT CASE WHEN r.estate THEN coalesce(c.full_name, r.name) ELSE r.name END AS name, c.email, r.artist_share_bps AS share
+               FROM artists r LEFT JOIN contacts o ON o.id = r.contact_id LEFT JOIN contacts c ON c.id = coalesce(o.merged_into, o.id) AND c.erasure_requested_at IS NULL AND $2 AND ${VISIBLE("$3")} WHERE r.id = $1`,
+            [party.artist_id, await hasPermission(tx, "crm.contact.read"), await ownOnly(tx, "crm.contact.read")],
+          )
+        ).rows[0];
         if (!who) throw NOT_FOUND;
         // Email and address as they were on the last agreement with this artist.
         const before = (await tx.query("SELECT party_name, party_email, party_address FROM consignments WHERE artist_id = $1 ORDER BY id DESC LIMIT 1", [party.artist_id])).rows[0];
-        if (before) return this.insert(tx, { ...before, starts_on: null, ends_on: null, artist_share_bps: last.artist_share_bps, terms, artist_id: party.artist_id, contact_id: null, amends_id: null });
+        if (before) return this.insert(tx, { ...before, starts_on: null, ends_on: null, artist_share_bps: who.share ?? last.artist_share_bps, terms, artist_id: party.artist_id, contact_id: null, amends_id: null });
       }
       return this.insert(tx, {
-        party_name: who!.name, party_email: who!.email, party_address: null, starts_on: null, ends_on: null, artist_share_bps: last?.artist_share_bps ?? 5000, terms,
+        party_name: who!.name, party_email: who!.email, party_address: null, starts_on: null, ends_on: null, artist_share_bps: who!.share ?? last?.artist_share_bps ?? 5000, terms,
         artist_id: "artist_id" in party ? party.artist_id : null, contact_id: "contact_id" in party ? party.contact_id : null, amends_id: null,
       });
     });

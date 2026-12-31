@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
+import { ENTRY_LABELS } from "../../../../lib/artists";
 import { jsonLd, pageOf, paragraphs, publicApi } from "../../../../lib/public";
 import { FollowButton } from "../../follow";
 import { showDates, type ShowItem } from "../../show-card";
@@ -11,8 +12,14 @@ interface Artist {
   slug: string;
   name: string;
   birth_year: number | null;
+  death_year: number | null;
+  city: string | null;
+  website: string | null;
+  instagram: string | null;
+  portrait: { image: string | null; alt: string | null; credit: string | null } | null;
+  entries: { kind: keyof typeof ENTRY_LABELS; year: number | null; title: string; place: string | null; url: string | null }[];
   bio: { text: string; gallery: string } | null;
-  galleries: { slug: string; name: string; city: string | null; works: number }[];
+  galleries: { slug: string; name: string; city: string | null; works: number; represented: boolean }[];
   shows: ShowItem[];
   works: Work[];
   more: boolean;
@@ -29,18 +36,42 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 /**
  * S-PUB-07 artist profile: one page across every gallery that shows them.
- * shortcut: no portrait, CV, press, videos or waitlist yet; artists claim and edit their page in R2.
+ * shortcut: no videos or waitlist of their own yet; artists claim and edit their page in R2.
  */
 export default async function ArtistPage({ params, searchParams }: Props) {
   const page = pageOf((await searchParams).page);
   const artist = await load((await params).slug, page);
   if (!artist) notFound();
+  const links = [
+    ...(artist.website ? [{ label: "Website", url: artist.website }] : []),
+    ...(artist.instagram ? [{ label: "Instagram", url: `https://www.instagram.com/${artist.instagram}/` }] : []),
+  ];
+  const born = artist.death_year ? (artist.birth_year ? `${artist.birth_year}–${artist.death_year}` : `Died ${artist.death_year}`) : artist.birth_year && `Born ${artist.birth_year}`;
+  const groups = [
+    { id: "represented", title: "Represented by", galleries: artist.galleries.filter((g) => g.represented) },
+    { id: "galleries", title: "Shown by", galleries: artist.galleries.filter((g) => !g.represented) },
+  ];
   return (
     <main id="main" className="public" tabIndex={-1}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd({ "@context": "https://schema.org", "@type": "Person", name: artist.name, jobTitle: "Artist", ...(artist.birth_year && { birthDate: String(artist.birth_year) }) })} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd({ "@context": "https://schema.org", "@type": "Person", name: artist.name, jobTitle: "Artist", ...(artist.birth_year && { birthDate: String(artist.birth_year) }), ...(artist.death_year && { deathDate: String(artist.death_year) }), ...(links.length && { sameAs: links.map((l) => l.url) }) })} />
       <h1 className="serif">{artist.name}</h1>
-      <p className="hint">{[artist.birth_year && `Born ${artist.birth_year}`, "Page made from gallery listings, not claimed by the artist"].filter(Boolean).join(" · ")}</p>
+      <p className="hint">{[born, artist.city, "Page made from gallery listings, not claimed by the artist"].filter(Boolean).join(" · ")}</p>
+      {artist.portrait?.image && (
+        <figure className="portrait">
+          <img src={artist.portrait.image} alt={artist.portrait.alt ?? `Portrait of ${artist.name}`} />
+          {artist.portrait.credit && <figcaption className="hint">{artist.portrait.credit}</figcaption>}
+        </figure>
+      )}
       <FollowButton type="artist" slug={artist.slug} from={`/artist/${artist.slug}`} />
+      {links.length > 0 && (
+        <p className="row-actions">
+          {links.map((l) => (
+            <a key={l.label} href={l.url} rel="noreferrer nofollow">
+              {l.label}
+            </a>
+          ))}
+        </p>
+      )}
       {artist.bio && (
         <section aria-labelledby="about" className="measure">
           <h2 id="about">About</h2>
@@ -72,19 +103,54 @@ export default async function ArtistPage({ params, searchParams }: Props) {
           </ul>
         </section>
       )}
-      <section aria-labelledby="galleries">
-        <h2 id="galleries">Shown by</h2>
-        <ul className="plain-list">
-          {artist.galleries.map((g) => (
-            <li key={g.slug}>
-              <Link href={`/g/${g.slug}`}>{g.name}</Link>
-              <span className="hint">
-                {g.city && `, ${g.city}`} · {g.works === 1 ? "1 work" : `${g.works} works`}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {artist.entries.length > 0 && (
+        <section aria-labelledby="cv" className="measure">
+          <h2 id="cv">CV and press</h2>
+          {Object.entries(ENTRY_LABELS).map(([kind, label]) => {
+            const entries = artist.entries.filter((e) => e.kind === kind);
+            return (
+              entries.length > 0 && (
+                <div key={kind}>
+                  <h3>{label}</h3>
+                  <ul className="plain-list">
+                    {entries.map((e, i) => (
+                      <li key={i}>
+                        {e.year && <span className="hint">{e.year} · </span>}
+                        {e.url ? (
+                          <a href={e.url} rel="noreferrer nofollow">
+                            {e.title}
+                          </a>
+                        ) : (
+                          e.title
+                        )}
+                        {e.place && `, ${e.place}`}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            );
+          })}
+        </section>
+      )}
+      {groups.map(
+        (group) =>
+          group.galleries.length > 0 && (
+            <section key={group.id} aria-labelledby={group.id}>
+              <h2 id={group.id}>{group.title}</h2>
+              <ul className="plain-list">
+                {group.galleries.map((g) => (
+                  <li key={g.slug}>
+                    <Link href={`/g/${g.slug}`}>{g.name}</Link>
+                    <span className="hint">
+                      {g.city && `, ${g.city}`} · {g.works === 1 ? "1 work" : `${g.works} works`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ),
+      )}
     </main>
   );
 }

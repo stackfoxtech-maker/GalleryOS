@@ -4,22 +4,32 @@ import { redirect } from "next/navigation";
 import { api, getContext } from "../../../../lib/console";
 import { ActionForm } from "../../action-form";
 import { createArtist } from "../inventory/actions";
+import { money } from "../invoices/invoice";
+import { life, REPRESENTATION, type Profile } from "./artist";
 import { ArtistFields } from "./artist-fields";
 
 export const metadata: Metadata = { title: "Artists · Gallery OS" };
 
-/**
- * S-ART-01 artists list.
- * shortcut: no representation status, agreements or balances yet; they come with consignments and finance.
- */
-export default async function ArtistsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+interface Row extends Pick<Profile, "name" | "birth_year" | "death_year" | "representation"> {
+  id: string;
+  works: number;
+  consigned: number;
+  sold: number;
+  uncovered: number;
+  agreements: number;
+  due_minor: number | null;
+}
+
+/** S-ART-01 artists list. */
+export default async function ArtistsPage({ searchParams }: { searchParams: Promise<{ q?: string; representation?: string }> }) {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("inventory.work.read")) redirect("/app");
-  const { q } = await searchParams;
-  const artists = await api<{ id: string; name: string; birth_year: number | null; works: number }[]>(
-    `/v1/artists${q ? `?${new URLSearchParams({ q })}` : ""}`,
-    { tenant: gallery.id },
-  );
+  const { q = "", representation = "" } = await searchParams;
+  const chosen = representation in REPRESENTATION ? representation : "";
+  const filters = new URLSearchParams({ ...(q && { q }), ...(chosen && { representation: chosen }) });
+  const artists = await api<Row[]>(`/v1/artists?${filters}`, { tenant: gallery.id });
+  const pays = ["finance.payout.prepare", "finance.payout.release"].some((key) => gallery.permissions.includes(key));
+  const reads = gallery.permissions.includes("consignment.agreement.read");
 
   return (
     <>
@@ -29,6 +39,17 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           Search artists
         </label>
         <input id="q" name="q" type="search" defaultValue={q} placeholder="Artist name" />
+        <label htmlFor="show" className="visually-hidden">
+          Represented or shown
+        </label>
+        <select id="show" name="representation" defaultValue={chosen}>
+          <option value="">All artists</option>
+          {Object.entries(REPRESENTATION).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
         <button type="submit" className="button-quiet">
           Search
         </button>
@@ -38,7 +59,12 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           <thead>
             <tr>
               <th scope="col">Artist</th>
+              <th scope="col">Relationship</th>
               <th scope="col">Works</th>
+              <th scope="col">On consignment</th>
+              <th scope="col">Sold</th>
+              {reads && <th scope="col">Agreements in force</th>}
+              {pays && <th scope="col">To pay now</th>}
             </tr>
           </thead>
           <tbody>
@@ -46,21 +72,27 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
               <tr key={a.id}>
                 <td>
                   <Link href={`/app/artists/${a.id}`}>{a.name}</Link>
-                  {a.birth_year && <span className="hint"> · b. {a.birth_year}</span>}
+                  {life(a) && <span className="hint"> · {life(a)}</span>}
+                  {a.uncovered > 0 && <span className="error"> {a.uncovered === 1 ? "1 work" : `${a.uncovered} works`} without a signed agreement</span>}
                 </td>
-                <td>{a.works}</td>
+                <td data-label="Relationship: ">{REPRESENTATION[a.representation]}</td>
+                <td data-label="Works: ">{a.works}</td>
+                <td data-label="On consignment: ">{a.consigned}</td>
+                <td data-label="Sold: ">{a.sold}</td>
+                {reads && <td data-label="Agreements in force: ">{a.agreements}</td>}
+                {pays && <td data-label="To pay now: ">{!a.due_minor ? "—" : a.due_minor < 0 ? `Owes ${money(-a.due_minor)}` : money(a.due_minor)}</td>}
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <p className="hint">{q ? "No artists match." : "No artists yet."}</p>
+        <p className="hint">{q || chosen ? "No artists match." : "No artists yet."}</p>
       )}
       {gallery.permissions.includes("inventory.work.write") && (
         <section className="card" aria-labelledby="add-artist">
           <h2 id="add-artist">Add an artist</h2>
           <ActionForm action={createArtist}>
-            <ArtistFields />
+            <ArtistFields share={gallery.permissions.includes("consignment.agreement.write")} />
             <button type="submit">Add artist</button>
           </ActionForm>
         </section>

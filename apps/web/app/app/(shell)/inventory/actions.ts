@@ -103,7 +103,7 @@ export async function makeQr(id: string, _: FormState): Promise<FormState> {
 // --- images: the browser uploads to Cloudinary itself, between these two calls -------------------------
 
 /** What has pictures: its name in the API, and where its console page is. */
-const PAGES = { artworks: "inventory", exhibitions: "shows", posts: "posts" } as const;
+const PAGES = { artworks: "inventory", exhibitions: "shows", posts: "posts", artists: "artists" } as const;
 export type Pictured = keyof typeof PAGES;
 
 export async function presignImage(kind: Pictured, id: string) {
@@ -160,7 +160,35 @@ export async function recordDelivery(artworkId: string, _: FormState, form: Form
 
 // --- artists -----------------------------------------------------------------------------------------
 
-const artistBody = (form: FormData) => ({ name: field(form, "name"), birth_year: field(form, "birth_year"), bio: field(form, "bio") });
+const ARTIST_FIELDS = ["name", "birth_year", "death_year", "city", "bio", "website", "instagram", "representation", "notes"];
+
+function artistBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
+  const share = form.has("share") ? scaled(form, "share", 100, "The usual share") : undefined;
+  if (typeof share === "string") return { error: share };
+  return { body: { ...Object.fromEntries(ARTIST_FIELDS.map((name) => [name, field(form, name)])), art_treasure: field(form, "art_treasure") === "yes", artist_share_bps: share } };
+}
+
+/** Then back to the record, which shows who it is. */
+export async function setArtistContact(id: string, contactId: string | null, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send(`/v1/artists/${id}/contact`, "PUT", { contact_id: contactId, estate: field(form, "estate") === "yes" });
+  if (res.error) return { error: res.error };
+  revalidatePath(`/app/artists/${id}`);
+  redirect(`/app/artists/${id}`);
+}
+
+export async function addArtistEntry(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send(`/v1/artists/${id}/entries`, "POST", Object.fromEntries(["kind", "title", "place", "year", "url"].map((name) => [name, field(form, name)])));
+  if (res.error) return { error: res.error };
+  revalidatePath(`/app/artists/${id}`);
+  return { saved: "Added." };
+}
+
+export async function removeArtistEntry(id: string, entryId: string, _: FormState): Promise<FormState> {
+  const res = await send(`/v1/artists/${id}/entries/${entryId}`, "DELETE");
+  if (res.error) return { error: res.error };
+  revalidatePath(`/app/artists/${id}`);
+  return { saved: "Removed." };
+}
 
 /** §11.5: this artist is the one on that public page, or gets a page of their own again. */
 export async function joinArtist(id: string, _: FormState, form: FormData): Promise<FormState> {
@@ -172,14 +200,18 @@ export async function joinArtist(id: string, _: FormState, form: FormData): Prom
 }
 
 export async function createArtist(_: FormState, form: FormData): Promise<FormState> {
-  const res = await send<{ id: string }>("/v1/artists", "POST", artistBody(form));
+  const { body, error } = artistBody(form);
+  if (error) return { error };
+  const res = await send<{ id: string }>("/v1/artists", "POST", body);
   if (res.error) return { error: res.error };
   revalidatePath("/app/artists");
   return { saved: `Added ${field(form, "name")}.` };
 }
 
 export async function saveArtist(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const res = await send(`/v1/artists/${id}`, "PUT", artistBody(form));
+  const { body, error } = artistBody(form);
+  if (error) return { error };
+  const res = await send(`/v1/artists/${id}`, "PUT", body);
   if (res.error) return { error: res.error };
   revalidatePath(`/app/artists/${id}`);
   return { saved: "Saved." };

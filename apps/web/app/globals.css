@@ -905,6 +905,16 @@ form.row-actions > fieldset {
   }
 }
 
+/* artist */
+.portrait {
+  margin: 0;
+}
+.portrait img {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+}
+
 /* reports */
 .num {
   text-align: right;

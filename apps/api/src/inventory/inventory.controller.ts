@@ -3,7 +3,7 @@ import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
 import { calendarDay, int, oneOf, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
-import { ArtistsService, type ArtistInput } from "./artists.service.js";
+import { ArtistsService, ENTRY_KINDS, REPRESENTATIONS, type ArtistInput } from "./artists.service.js";
 import {
   AI_DECLARATIONS,
   ArtworksService,
@@ -24,12 +24,33 @@ type Body = Record<string, unknown> | undefined;
 const MAX_MM = 100_000; // 100 m
 const MAX_MINOR = 1e15;
 
+/** A web address, typed with or without its https://. */
+function address(field: string, value: unknown): string | null {
+  const typed = text(field, value, 500);
+  if (!typed) return null;
+  const url = URL.parse(/^[a-z][a-z0-9+.-]*:/i.test(typed) ? typed : `https://${typed}`);
+  if (!url || !/^https?:$/.test(url.protocol) || !url.hostname.includes(".") || url.username) invalid(`${field} must be a web address`);
+  return url!.href;
+}
+
 function artist(body: Body): ArtistInput {
-  return {
+  const instagram = text("instagram", body?.instagram, 200)?.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/[/?].*$/, "") || null;
+  if (instagram && !/^[A-Za-z0-9._]{1,30}$/.test(instagram)) invalid("instagram must be an Instagram name");
+  const input = {
     name: text("name", body?.name, 200, true)!,
     birth_year: int("birth_year", body?.birth_year, 1000, 2100),
+    death_year: int("death_year", body?.death_year, 1000, 2100),
+    city: text("city", body?.city, 100),
     bio: text("bio", body?.bio, 5000),
+    website: address("website", body?.website),
+    instagram,
+    representation: oneOf("representation", body?.representation, REPRESENTATIONS, "shown"),
+    art_treasure: body?.art_treasure === true,
+    notes: text("notes", body?.notes, 5000),
+    ...(body?.artist_share_bps !== undefined && { artist_share_bps: int("artist_share_bps", body.artist_share_bps, 0, 10_000) }),
   };
+  if (input.birth_year && input.death_year && input.death_year < input.birth_year) invalid("death_year is before birth_year");
+  return input;
 }
 
 export function artwork(body: Body): ArtworkInput {
@@ -96,11 +117,14 @@ export function imageFacts(body: Body): ImageFacts {
 @Controller("v1/artists")
 @UseGuards(AuthGuard)
 export class ArtistsController {
-  constructor(private readonly artists: ArtistsService) {}
+  constructor(
+    private readonly artists: ArtistsService,
+    private readonly media: ArtworksService,
+  ) {}
 
   @Get()
-  list(@CurrentActor() actor: Actor, @Query("q") q: unknown) {
-    return this.artists.list(actor, text("q", q, 100));
+  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("representation") representation: unknown) {
+    return this.artists.list(actor, text("q", q, 100), representation ? oneOf("representation", representation, REPRESENTATIONS) : null);
   }
 
   @Post()
@@ -121,6 +145,38 @@ export class ArtistsController {
   @Put(":id/identity")
   join(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
     return this.artists.join(actor, uuid("id", id), body?.identity_id ? uuid("identity_id", body.identity_id) : null);
+  }
+
+  @Put(":id/contact")
+  contact(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.artists.setContact(actor, uuid("id", id), body?.contact_id ? uuid("contact_id", body.contact_id) : null, body?.estate === true);
+  }
+
+  @Post(":id/entries")
+  addEntry(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.artists.addEntry(actor, uuid("id", id), {
+      kind: oneOf("kind", body?.kind, ENTRY_KINDS),
+      title: text("title", body?.title, 300, true)!,
+      place: text("place", body?.place, 200),
+      year: int("year", body?.year, 1000, 2100),
+      url: address("url", body?.url),
+    });
+  }
+
+  @Delete(":id/entries/:entry")
+  removeEntry(@CurrentActor() actor: Actor, @Param("id") id: string, @Param("entry") entry: string) {
+    return this.artists.removeEntry(actor, uuid("id", id), uuid("entry", entry));
+  }
+
+  @Post(":id/media/presign")
+  @HttpCode(200)
+  presign(@CurrentActor() actor: Actor, @Param("id") id: string) {
+    return this.media.presign(actor, "artist", uuid("id", id));
+  }
+
+  @Post(":id/media")
+  addImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.media.addImage(actor, "artist", uuid("id", id), image(body));
   }
 }
 
