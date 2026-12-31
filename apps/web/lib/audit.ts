@@ -56,6 +56,7 @@ const WORDS: Record<string, string> = {
   "session.end": "ended a session",
   "session.factor_add": "added an authenticator",
   "session.factor_remove": "removed an authenticator",
+  "tenant.alerts": "changed the email alerts of",
   "tenant.data_rules": "changed the scheduled copies or how long contacts are kept at",
   "export.create": "allowed an export",
   "export.download": "downloaded an export",

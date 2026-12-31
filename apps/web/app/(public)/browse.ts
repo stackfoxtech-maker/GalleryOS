@@ -20,6 +20,9 @@ export const SIZES: Record<string, string> = { small: "Small, under 40 cm", medi
 export const ORIENTATIONS: Record<string, string> = { portrait: "Portrait", landscape: "Landscape", square: "Square" };
 export const SORTS: Record<string, string> = { recommended: "Recommended", newest: "Newest", "price-up": "Price, low to high", "price-down": "Price, high to low", updated: "Recently updated" };
 
+/** How large the pictures are; the usual size has no name in the address. */
+export const VIEWS: Record<string, string> = { small: "Small", "": "Medium", large: "Large" };
+
 export type Query = Record<string, string | string[] | undefined>;
 
 /** The named parameters that hold something, once each and in this order, so one search has one address. */

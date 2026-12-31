@@ -5,7 +5,7 @@ import { words } from "../../../../../lib/audit";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { when } from "../../inbox/enquiry";
-import { endSession } from "./actions";
+import { endSession, setAlerts } from "./actions";
 
 export const metadata: Metadata = { title: "Security · Gallery OS" };
 
@@ -27,6 +27,7 @@ interface Entry {
   person: string | null;
 }
 interface Log {
+  alerts: string[];
   entries: Entry[];
   next: string | null;
   people: { id: string; display_name: string }[];
@@ -44,6 +45,13 @@ const TOPICS = {
   consignments: "Consignments and movements",
   payouts: "Payouts and bank details",
   settings: "Settings",
+};
+
+const ALERTS = {
+  bank: "Bank details approved, or online payments connected or disconnected",
+  access: "Someone invited, a role changed, or support let in",
+  exports: "Data, reports or tax files downloaded",
+  prices: "Prices changed",
 };
 
 const rupees = (v: unknown) => (typeof v === "number" ? `₹${(v / 100).toLocaleString("en-IN")}` : "none");
@@ -130,6 +138,23 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <p>
           <Link href="/app/settings/security/support">Access by Gallery OS support</Link>
         </p>
+      )}
+      {log && (
+        <>
+          <h2>Email alerts</h2>
+          <ActionForm action={setAlerts} className="card" key={log.alerts.join()}>
+            <fieldset className="field">
+              <legend>Email the owners about</legend>
+              {Object.entries(ALERTS).map(([kind, label]) => (
+                <label key={kind} className="check choice">
+                  <input type="checkbox" name="kinds" value={kind} defaultChecked={log.alerts.includes(kind)} /> {label}
+                </label>
+              ))}
+            </fieldset>
+            <p className="hint">What happens within five minutes comes in one email. A change to these alerts is always emailed.</p>
+            <button type="submit">Save</button>
+          </ActionForm>
+        </>
       )}
       {canRead && (
         <>

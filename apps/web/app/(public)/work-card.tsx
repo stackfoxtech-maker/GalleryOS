@@ -35,9 +35,9 @@ export const priceLine = (w: Pick<Work, "status" | "price">) => (w.status === "a
  * A list of works. Every work names its gallery (S-PUB-07), except on that gallery's own pages. A rail is one row that scrolls.
  * `below` replaces the Save button under each work.
  */
-export function WorkGrid<W extends Work>({ works, ownPage = false, rail = false, below }: { works: W[]; ownPage?: boolean; rail?: boolean; below?: (work: W) => ReactNode }) {
+export function WorkGrid<W extends Work>({ works, ownPage = false, rail = false, size, below }: { works: W[]; ownPage?: boolean; rail?: boolean; size?: string; below?: (work: W) => ReactNode }) {
   return (
-    <ul className={rail ? "works works-rail" : "works"}>
+    <ul className={rail ? "works works-rail" : size ? `works works-${size}` : "works"}>
       {works.map((w) => (
         <li key={w.slug}>
           <Link href={`/artwork/${w.slug}`} className="work-image">

@@ -10,7 +10,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, exportReady, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, secondFactorChanged, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, exportReady, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, secondFactorChanged, securityAlert, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -353,6 +353,17 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     if (!row) return null;
     const to = [...new Set([...(await staff(tx, "audit.log.read", null)), row.email].filter(Boolean))];
     return newDeviceEmail(row, to, config.publicWebUrl);
+  },
+
+  /** To the owners: everything of one kind since the entry that started it. */
+  async "security.alert"(tx, id) {
+    const { rows } = await tx.query(
+      `SELECT t.name AS gallery, alert_kind(f.action) AS kind, f.at, coalesce(u.display_name, 'Gallery OS') AS person, count(*)::int AS n
+         FROM audit_log f JOIN tenants t ON t.id = f.tenant_id JOIN audit_log l ON l.tenant_id = f.tenant_id AND l.at >= f.at AND alert_kind(l.action) = alert_kind(f.action)
+         LEFT JOIN users u ON u.id = l.actor_id WHERE f.id = $1 GROUP BY t.name, f.action, f.at, u.id, u.display_name ORDER BY n DESC, person`,
+      [id],
+    );
+    return rows[0] ? securityAlert(rows[0], rows, await staff(tx, "audit.log.read", null), config.publicWebUrl) : null;
   },
 
   /** To the contact's advisor, or everyone who can answer when they have none. */

@@ -1,0 +1,46 @@
+-- S-SET-06 "alert rules": what is logged can be heard of, and nobody turns that off unheard.
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SELECT plan(12);
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000000a1', 'owner@a.test');
+INSERT INTO tenants (id, name, slug) VALUES ('00000000-0000-0000-0000-00000000000a', 'Gallery A', 'gallery-a'), ('00000000-0000-0000-0000-00000000000b', 'Gallery B', 'gallery-b');
+GRANT USAGE ON SCHEMA extensions TO app;
+GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;
+SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000a', true), set_config('app.user_id', '00000000-0000-0000-0000-0000000000a1', true);
+CREATE FUNCTION pg_temp.did(what text) RETURNS void LANGUAGE sql AS $$
+    INSERT INTO audit_log (id, tenant_id, actor_id, action, entity, entity_id) VALUES (gen_random_uuid(), app_tenant(), app_user(), what, 'x', gen_random_uuid()) $$;
+CREATE FUNCTION pg_temp.waiting() RETURNS text LANGUAGE sql AS $$
+    SELECT coalesce(string_agg(data->>'kind', ',' ORDER BY data->>'kind'), '') FROM outbox WHERE type = 'security.alert' AND tenant_id = app_tenant() $$;
+SET LOCAL ROLE app;
+SELECT pg_temp.did(a) FROM unnest(ARRAY['artwork.price','member.update','export.download','artwork.update']) a;
+SELECT is(pg_temp.waiting(), '', 'without a choice only bank details raise an alert');
+SELECT pg_temp.did('payout.bank_details');
+SELECT is(pg_temp.waiting(), 'bank', 'and those do');
+SELECT pg_temp.did('integration.connect');
+SELECT is(pg_temp.waiting(), 'bank', 'what follows within minutes joins the same email');
+SELECT ok((SELECT next_attempt_at = now() + interval '5 minutes' FROM outbox WHERE type = 'security.alert'), 'which waits five minutes');
+RESET ROLE;
+UPDATE outbox SET next_attempt_at = now() + interval '20 seconds' WHERE type = 'security.alert';
+SET LOCAL ROLE app;
+SELECT pg_temp.did('payout.bank_details');
+SELECT is(pg_temp.waiting(), 'bank,bank', 'an email about to leave takes nothing more: the next one does');
+SELECT throws_ok($$INSERT INTO data_rules (tenant_id, alerts) VALUES (app_tenant(), '{everything}')$$, '23514', NULL, 'only the four kinds');
+INSERT INTO data_rules (tenant_id, alerts) VALUES (app_tenant(), '{prices,access}');
+SELECT pg_temp.did(a) FROM unnest(ARRAY['edition.price','support.allow','export.create']) a;
+SELECT is(pg_temp.waiting(), 'access,bank,bank,prices', 'the chosen kinds raise one');
+UPDATE data_rules SET alerts = '{}';
+SELECT pg_temp.did(a) FROM unnest(ARRAY['invitation.create','tenant.alerts']) a;
+SELECT is(pg_temp.waiting(), 'access,alerts,bank,bank,prices', 'turning all off is itself heard of');
+RESET ROLE;
+DELETE FROM outbox WHERE type = 'security.alert';
+SET LOCAL ROLE app;
+SELECT pg_temp.did(a) FROM unnest(ARRAY['invitation.create','payout.bank_details']) a;
+SELECT is(pg_temp.waiting(), '', 'with all off nothing else comes');
+SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000b', true);
+SELECT is((SELECT count(*)::int FROM data_rules), 0, 'another gallery sees no choices');
+SELECT pg_temp.did('integration.disconnect');
+SELECT is(pg_temp.waiting(), 'bank', 'and has its own');
+RESET ROLE;
+SELECT ok(NOT has_function_privilege('anon', 'raise_alert()', 'EXECUTE') AND NOT has_function_privilege('app', 'raise_alert()', 'EXECUTE'), 'nobody raises one by hand');
+SELECT * FROM finish();
+ROLLBACK;

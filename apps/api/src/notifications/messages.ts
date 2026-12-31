@@ -251,6 +251,32 @@ ${webUrl}/app/settings/security
   };
 }
 
+const ALERTS = {
+  bank: ["Bank or payment details changed", "payouts"],
+  access: ["Changes to who has access", "access"],
+  exports: ["Data was downloaded", "exports"],
+  prices: ["Prices were changed", "prices"],
+  alerts: ["The security alerts were changed", "settings"],
+} as const;
+/** No names of works or buyers and no amounts: those are behind the link. */
+export function securityAlert(a: { gallery: string; kind: keyof typeof ALERTS; at: Date }, by: { person: string; n: number }[], to: string[], webUrl: string): Email {
+  const [what, topic] = ALERTS[a.kind];
+  const at = a.at.toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  return {
+    to,
+    subject: `${what}: ${line(a.gallery)}`,
+    text: `${what} at ${line(a.gallery)}, from ${at}:
+
+${by.map((p) => `- ${line(p.person)}${p.n > 1 ? `, ${p.n} times` : ""}`).join("\n")}
+
+See exactly what was done:
+${webUrl}/app/settings/security?topic=${topic}
+
+If you did not expect this, sign out that person's devices on the same page. You can also choose there what we email you about.
+`,
+  };
+}
+
 export function agreementToSign(a: { reference: string; party_name: string; party_email: string; gallery: string }, link: string): Email {
   return {
     to: [a.party_email],

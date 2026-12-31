@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageOf, publicApi } from "../../../lib/public";
 import { STYLES, SUBJECTS } from "../../../lib/works";
-import { address, CATEGORIES, count, kept, ORIENTATIONS, PRICES, SIZES, SORTS, without, type Query } from "../browse";
+import { address, CATEGORIES, count, kept, ORIENTATIONS, PRICES, SIZES, SORTS, VIEWS, without, type Query } from "../browse";
 import { Pages, WorkGrid, type Work } from "../work-card";
 
 type Facet = { value: string; n: number }[];
@@ -20,7 +20,7 @@ const FILTERS = ["q", "category", "style", "subject", "price", "size", "orientat
 type Props = { searchParams: Promise<Query> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const { category, ...others } = kept(await searchParams, FILTERS);
+  const { category, ...others } = kept(await searchParams, [...FILTERS, "sort", "view"]);
   const name = category && CATEGORIES[category];
   // One indexed page per medium; the other combinations are the same works again.
   return { title: `${name ?? "Artworks"} · Gallery OS`, robots: Object.keys(others).length ? { index: false } : undefined };
@@ -53,10 +53,12 @@ function Choice({ name, label, any, value, facet, words }: { name: string; label
 export default async function ArtworksPage({ searchParams }: Props) {
   const query = await searchParams;
   const applied = kept(query, FILTERS);
-  const { sort } = kept(query, ["sort"]);
-  const all = { ...applied, ...(sort && { sort }) };
+  const { sort, view = "" } = kept(query, ["sort", "view"]);
+  const asked = { ...applied, ...(sort && { sort }) };
+  const size = view in VIEWS ? view : "";
+  const all = { ...asked, ...(size && { view: size }) };
   const page = pageOf(query.page);
-  const found = await publicApi<Results>(address("/artworks", { ...all, page: String(page) }));
+  const found = await publicApi<Results>(address("/artworks", { ...asked, page: String(page) }));
   if (!found) notFound();
   const chips = Object.entries(applied);
   const { category, style, subject, price, city } = found.facets;
@@ -66,6 +68,7 @@ export default async function ArtworksPage({ searchParams }: Props) {
       <form action="/artworks" className="card browse" key={address("", all)}>
         {applied.artist && <input type="hidden" name="artist" value={applied.artist} />}
         {applied.gallery && <input type="hidden" name="gallery" value={applied.gallery} />}
+        {size && <input type="hidden" name="view" value={size} />}
         <div className="grid-3">
           <div className="field">
             <label htmlFor="q">Words</label>
@@ -118,7 +121,19 @@ export default async function ArtworksPage({ searchParams }: Props) {
           </li>
         </ul>
       )}
-      {found.works.length > 0 && <WorkGrid works={found.works} />}
+      {found.works.length > 0 && (
+        <>
+          <nav aria-label="Picture size" className="row-actions picture-size">
+            <span className="hint">Pictures</span>
+            {Object.entries(VIEWS).map(([v, label]) => (
+              <Link key={v} href={address("/artworks", { ...asked, ...(v && { view: v }), ...(page > 1 && { page: String(page) }) })} aria-current={v === size || undefined}>
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <WorkGrid works={found.works} size={size} />
+        </>
+      )}
       {found.total === 0 && (
         <section aria-labelledby="none">
           <h2 id="none">No works match all of this</h2>

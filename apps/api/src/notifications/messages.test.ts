@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { enquiryEmail, holdEmail, invitationEmail } from "./messages.js";
+import { enquiryEmail, holdEmail, invitationEmail, securityAlert } from "./messages.js";
 
 test("an invitation names the gallery, role, address and last day in India", () => {
   const mail = invitationEmail(
@@ -33,4 +33,10 @@ test("hold emails say when, for whom and who is next", () => {
   assert.match(ended.text, /available again/);
   assert.match(ended.text, /Next on the waitlist: Ravi\./);
   assert.doesNotMatch(holdEmail({ ...hold, available: false, next: null }, true, ["o@g.test"], "https://web.test").text, /available again|waitlist/);
+});
+
+test("a security alert says who and how often, never what or how much", () => {
+  const mail = securityAlert({ gallery: "Rao", kind: "prices", at: new Date("2027-01-05T18:29:59Z") }, [{ person: "Ravi\r\nBcc: x@x.test", n: 3 }, { person: "Meera", n: 1 }], ["o@g.test"], "https://web.test");
+  assert.equal(mail.subject, "Prices were changed: Rao");
+  assert.ok(mail.text.includes("- Ravi Bcc: x@x.test, 3 times\n- Meera\n") && mail.text.includes("https://web.test/app/settings/security?topic=prices"));
 });

@@ -1220,6 +1220,12 @@ progress {
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: var(--s-6) var(--s-4);
 }
+.works-small {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.works-large {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
 .work-image {
   display: block;
   aspect-ratio: 1;
@@ -1235,6 +1241,15 @@ progress {
 }
 .works p {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+.picture-size {
+  margin-bottom: var(--s-4);
+}
+.picture-size a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
 }
 .works a:not(:hover) {
   text-decoration: none;
@@ -1287,6 +1302,12 @@ progress {
   }
   .works {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .works-small {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .works-large {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .works-rail {

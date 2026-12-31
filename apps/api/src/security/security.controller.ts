@@ -1,8 +1,8 @@
-import { Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { calendarDay, oneOf, uuid } from "../common/input.js";
+import { calendarDay, list, oneOf, uuid } from "../common/input.js";
 import type { Actor } from "../db/db.service.js";
-import { SecurityService, TOPICS, type AuditFilter, type Topic } from "./security.service.js";
+import { ALERTS, SecurityService, TOPICS, type AuditFilter, type Topic } from "./security.service.js";
 
 type Query = Record<string, unknown>;
 
@@ -35,6 +35,11 @@ export class SecurityController {
   @Header("Cache-Control", "no-store")
   log(@CurrentActor() actor: Actor, @Query() q: Query) {
     return this.security.log(actor, filter(q), q.before ? uuid("before", q.before) : null);
+  }
+
+  @Put("audit/alerts")
+  alerts(@CurrentActor() actor: Actor, @Body() body: { kinds?: unknown }) {
+    return this.security.setAlerts(actor, list("kinds", body?.kinds).map((k) => oneOf("kinds", k, ALERTS)));
   }
 
   @Get("audit.csv")

@@ -1,20 +1,21 @@
 ## What
-An artist who was entered twice can become one entry (S-ART-01, "merge suggestions").
+The last two gaps from the check of every Release 1 screen.
 
-- The artist list shows pairs that may be the same person: the same or nearly the same name, and no different birth years. Nothing merges by itself.
-- The merge page shows both entries and asks which one to keep. From an artist's record any other entry can be chosen by hand, for names that differ a lot.
-- Works, pictures, links, CV, files, draft agreements, printed codes and followers go to the kept entry. Its empty facts are filled in from the other one, notes are joined, and the other name is kept under "other names".
-- An entry with signed agreements, payouts or a bank account never goes into another one, because those papers name the person they were made with. If both have such papers, they cannot be merged.
-- The activity log says who merged what.
+**Email alerts for owners (S-SET-06 "alert rules").** On the Security page an owner chooses what all owners hear about by email:
+- bank details approved, or online payments connected or disconnected (on from the start)
+- somebody invited, a role changed, or support let in
+- data, reports or tax files downloaded
+- prices changed
+
+What happens within five minutes comes in one email. It says who and how often, with a link to the log, and no names of works, buyers or amounts. A change to the alerts themselves is logged and always emailed, so nobody can quietly turn them off; it also asks for a recent sign-in.
+
+**Picture size on the artworks page (S-PUB-02 "grid density").** Small, medium or large. The choice is in the address and stays with filters, sorting and pages.
 
 ## How
-`merge_artists` does it in one step inside the database. The API's own login still cannot delete an artist.
+A trigger on the activity log raises the alert, so whatever is logged can be heard of, whichever part of the system wrote it.
 
-## Limits
-- It cannot be undone; the page says so.
-- The public page of the entry that went away is no longer there if no other gallery uses it. Printed codes lead to the kept artist.
+Search engines now index only the plain artworks page and one page per medium; sorted copies were indexable before.
 
 ## Checks
-- 21 new database tests, 969 in total; 102 unit tests.
-- 55 end-to-end suites. Two of them first failed because midnight in India passed during the run (a month and a weekday changed between two steps); both passed when run again.
-- Looked at the list and both merge pages, wide and on a phone.
+- 12 new database tests, 981 in total; 103 unit tests; all 56 end-to-end suites passed.
+- Looked at both pages, wide and on a phone.

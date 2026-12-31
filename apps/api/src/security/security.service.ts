@@ -17,11 +17,13 @@ export const TOPICS = {
   inventory: ["artwork.%", "artist.%", "edition.%", "media.%", "import.%"],
   people: ["contact.%", "enquiry.%", "waitlist.%"],
   sales: ["hold.%", "invoice.%", "payment.%"],
-  payouts: ["payout.%"],
+  payouts: ["payout.%", "integration.%"],
   consignments: ["consignment.%", "challan.%", "movement.%"],
   settings: ["tenant.%", "location.%", "tax_%"],
 } as const;
 export type Topic = keyof typeof TOPICS;
+/** What owners can hear about by email; alert_kind() in the database says which entries belong to each. */
+export const ALERTS = ["bank", "access", "exports", "prices"] as const;
 
 export interface AuditFilter {
   topic: Topic | null;
@@ -35,7 +37,7 @@ const MAX_CSV = 10_000;
 
 /**
  * S-SET-06: who did what, and which devices are signed in.
- * shortcut: no alert rules beyond the new-device email, no IP allow list (R3).
+ * shortcut: no IP allow list (R3).
  */
 @Injectable()
 export class SecurityService {
@@ -69,7 +71,19 @@ export class SecurityService {
       await requirePermission(tx, "audit.log.read");
       const rows = await this.entries(tx, filter, before, PAGE + 1);
       const people = await tx.query("SELECT u.id, u.display_name FROM users u WHERE u.id IN (SELECT user_id FROM memberships) ORDER BY u.display_name, u.id");
-      return { entries: rows.slice(0, PAGE), next: rows.length > PAGE ? rows[PAGE - 1]!.id : null, people: people.rows };
+      const alerts = (await tx.query("SELECT alerts FROM data_rules")).rows[0]?.alerts ?? ["bank"];
+      return { alerts, entries: rows.slice(0, PAGE), next: rows.length > PAGE ? rows[PAGE - 1]!.id : null, people: people.rows };
+    });
+  }
+
+  /** The change is itself logged and always emailed, so nobody can quietly turn the alerts off. */
+  setAlerts(actor: Actor, alerts: string[]) {
+    requireFresh(actor);
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "audit.log.read");
+      await tx.query("INSERT INTO data_rules (tenant_id, alerts) VALUES (app_tenant(), $1) ON CONFLICT (tenant_id) DO UPDATE SET alerts = excluded.alerts", [alerts]);
+      await audit(tx, "tenant.alerts", "tenant", actor.tenantId!, { alerts });
+      return { alerts };
     });
   }
 
