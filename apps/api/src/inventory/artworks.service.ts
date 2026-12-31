@@ -55,6 +55,19 @@ export interface NewImage {
   credit: string | null;
 }
 
+export const IMAGE_ROLES = ["view", "detail", "back", "signature", "installation", "condition"] as const;
+export const IMAGE_RIGHTS = ["owned", "licensed", "artist_permission", "unknown"] as const;
+
+/** What is said about a picture. The last four are only for pictures of works; left out, they stay as they are. */
+export interface ImageFacts {
+  alt_text: string | null;
+  credit: string | null;
+  role?: (typeof IMAGE_ROLES)[number];
+  visibility?: "public" | "private";
+  rights_status?: (typeof IMAGE_RIGHTS)[number];
+  rights_expires_on?: string | null;
+}
+
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const ON_HOLD_IS_SET = new Problem(400, "invalid_request", "The request is not valid", "status on_hold is set by placing a hold");
 const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
@@ -104,7 +117,7 @@ async function visibility(tx: Tx) {
 /** S-INV-03 "publish needs title, artist, image, size, medium, availability and price or on request". */
 function missingToPublish(work: Record<string, unknown>, images: number): string[] {
   return [
-    !images && "an image",
+    !images && "an image visitors may see",
     !(work.height_mm && work.width_mm) && "height and width",
     !work.medium && "the medium",
     work.status === "draft" && "availability",
@@ -151,7 +164,7 @@ export class ArtworksService {
       if (!work) throw NOT_FOUND;
       const images = (
         await tx.query(
-          `SELECT id, storage_key, width_px, height_px, alt_text, credit FROM media
+          `SELECT id, storage_key, width_px, height_px, alt_text, credit, role, visibility, rights_status, rights_expires_on::text AS rights_expires_on, media_open(media) AS open FROM media
             WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image' ORDER BY sort_order, id`,
           [id],
         )
@@ -166,7 +179,7 @@ export class ArtworksService {
       const places = (
         await tx.query("SELECT p.name, p.here, count(*)::int AS copies FROM current_locations p JOIN editions e ON e.id = p.edition_id WHERE e.artwork_id = $1 GROUP BY p.name, p.here ORDER BY p.here DESC, p.name LIMIT 20", [id])
       ).rows;
-      return { ...show(work), images, places, missing_to_publish: missingToPublish(work, images.length), agreement };
+      return { ...show(work), images, places, missing_to_publish: missingToPublish(work, images.filter((m) => m.open).length), agreement };
     });
   }
 
@@ -392,7 +405,7 @@ export class ArtworksService {
     const work = (await tx.query("SELECT * FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
     if (!work) throw NOT_FOUND;
     if (publish) {
-      const images = (await tx.query("SELECT 1 FROM media WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image'", [id])).rowCount ?? 0;
+      const images = (await tx.query("SELECT 1 FROM media WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image' AND media_open(media)", [id])).rowCount ?? 0;
       const missing = missingToPublish(work, images);
       if (missing.length) throw new Problem(422, "not_ready", "This work cannot be published yet", `Add ${missing.join(", ")}`);
     }
@@ -411,21 +424,19 @@ export class ArtworksService {
     });
   }
 
-  /** Records an upload the browser made. Cloudinary's signature proves the upload; the id proves where it belongs. */
-  addImage(actor: Actor, subject: Pictured, subjectId: string, image: NewImage) {
-    const account = cloudinary();
-    if (!image.public_id.startsWith(`${actor.tenantId}/${subjectId}/`) || !verifyUpload(account, image.public_id, image.version, image.signature)) {
-      throw new Problem(400, "invalid_upload", "This upload could not be confirmed", "Upload the image again");
-    }
+  /** Records an upload the browser made. */
+  addImage(actor: Actor, subject: Pictured, subjectId: string, image: NewImage & ImageFacts) {
+    confirmUpload(actor, subjectId, image);
+    const role = (subject === "artwork" && image.role) || "view";
     return this.db.tx(actor, async (tx) => {
       await mayPicture(tx, subject, subjectId);
       const id = uuidv7();
       await tx.query(
-        `INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, width_px, height_px, alt_text, credit, sort_order)
-         SELECT $1, app_tenant(), $9, $2, 'image', $3, decode($4, 'hex'), $5, $6, $7, $8,
+        `INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, width_px, height_px, alt_text, credit, role, visibility, sort_order)
+         SELECT $1, app_tenant(), $9, $2, 'image', $3, decode($4, 'hex'), $5, $6, $7, $8, $10, $11,
                 coalesce(max(sort_order) + 1, 0) FROM media WHERE subject_type = $9 AND subject_id = $2
          ON CONFLICT (storage_key) DO NOTHING`,
-        [id, subjectId, image.public_id, image.sha256, image.width, image.height, image.alt_text, image.credit, subject],
+        [id, subjectId, image.public_id, image.sha256, image.width, image.height, image.alt_text, image.credit, subject, role, role === "condition" ? "private" : "public"],
       );
       // S-INV-03 duplicate warning by image hash.
       const duplicates = await tx.query(
@@ -438,27 +449,46 @@ export class ArtworksService {
     });
   }
 
-  updateImage(actor: Actor, id: string, alt: string | null, credit: string | null) {
+  updateImage(actor: Actor, id: string, facts: ImageFacts) {
     return this.db.tx(actor, async (tx) => {
-      await mayChangeImage(tx, id);
-      const { rowCount } = await tx.query("UPDATE media SET alt_text = $2, credit = $3 WHERE id = $1", [id, alt, credit]);
-      if (!rowCount) throw NOT_FOUND;
-      await audit(tx, "media.update", "media", id, { alt_text: alt, credit });
+      const { subject_type, ...was } = await mayChangeImage(tx, id);
+      const now: ImageFacts = { ...was, alt_text: facts.alt_text, credit: facts.credit };
+      if (subject_type === "artwork") {
+        Object.assign(now, Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== undefined)));
+        // S-INV-04 "condition images default to private": opening one takes a second, deliberate save.
+        if (now.role === "condition" && was.role !== "condition") now.visibility = "private";
+      }
+      await tx.query("UPDATE media SET alt_text = $2, credit = $3, role = $4, visibility = $5, rights_status = $6, rights_expires_on = $7 WHERE id = $1", [id, now.alt_text, now.credit, now.role, now.visibility, now.rights_status, now.rights_expires_on]);
+      await audit(tx, "media.update", "media", id, now);
+      return { id, visibility: now.visibility };
+    });
+  }
+
+  /** Another file in the same place: words, order and the links that use it as their cover stay. */
+  replaceImage(actor: Actor, id: string, image: NewImage) {
+    return this.db.tx(actor, async (tx) => {
+      const { subject_id } = await mayChangeImage(tx, id);
+      confirmUpload(actor, subject_id, image);
+      const { rowCount } = await tx.query(
+        `UPDATE media SET storage_key = $2, sha256 = decode($3, 'hex'), width_px = $4, height_px = $5
+          WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM media o WHERE o.storage_key = $2)`,
+        [id, image.public_id, image.sha256, image.width, image.height],
+      );
+      if (!rowCount) throw new Problem(409, "upload_used", "This upload is already in use", "Upload the image again");
+      await audit(tx, "media.replace", "media", id, { storage_key: image.public_id });
       return { id };
     });
   }
 
-  /** The first image is the primary one: on the list, the public page and the share card. */
-  makePrimary(actor: Actor, id: string) {
+  /** The first picture that is not private is the main one: on the public page and the share card. */
+  moveImage(actor: Actor, id: string, to: "first" | "earlier" | "later") {
     return this.db.tx(actor, async (tx) => {
-      await mayChangeImage(tx, id);
-      const { rowCount } = await tx.query(
-        `UPDATE media SET sort_order = (SELECT min(o.sort_order) - 1 FROM media o
-                                         WHERE o.subject_type = media.subject_type AND o.subject_id = media.subject_id)
-          WHERE id = $1`,
-        [id],
-      );
-      if (!rowCount) throw NOT_FOUND;
+      const { subject_type, subject_id } = await mayChangeImage(tx, id);
+      const ids = (await tx.query<{ id: string }>("SELECT id FROM media WHERE subject_type = $1 AND subject_id = $2 ORDER BY sort_order, id FOR UPDATE", [subject_type, subject_id])).rows.map((m) => m.id);
+      const at = ids.indexOf(id);
+      ids.splice(at, 1);
+      ids.splice(to === "first" ? 0 : Math.max(0, at + (to === "later" ? 1 : -1)), 0, id);
+      await tx.query("UPDATE media SET sort_order = x.n FROM unnest($1::uuid[]) WITH ORDINALITY x(id, n) WHERE media.id = x.id", [ids]);
       await audit(tx, "media.reorder", "media", id);
       return { id };
     });
@@ -500,8 +530,18 @@ async function mayPicture(tx: Tx, subject: Pictured, subjectId: string): Promise
   if (!(await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId])).rowCount) throw NOT_FOUND;
 }
 
-async function mayChangeImage(tx: Tx, id: string): Promise<void> {
-  const image = (await tx.query("SELECT subject_type, subject_id FROM media WHERE id = $1", [id])).rows[0];
-  if (image?.subject_type === "post") return editPost(tx, image.subject_id);
-  await requirePermission(tx, "inventory.media.write");
+/** The picture as it is, for whoever may change it. */
+async function mayChangeImage(tx: Tx, id: string): Promise<{ subject_type: string; subject_id: string } & Required<ImageFacts>> {
+  const image = (await tx.query("SELECT subject_type, subject_id, alt_text, credit, role, visibility, rights_status, rights_expires_on::text AS rights_expires_on FROM media WHERE id = $1", [id])).rows[0];
+  if (image?.subject_type === "post") await editPost(tx, image.subject_id);
+  else await requirePermission(tx, "inventory.media.write");
+  if (!image) throw NOT_FOUND;
+  return image;
+}
+
+/** Cloudinary's signature proves the upload; the id proves where it belongs. */
+function confirmUpload(actor: Actor, subjectId: string, image: NewImage): void {
+  if (!image.public_id.startsWith(`${actor.tenantId}/${subjectId}/`) || !verifyUpload(cloudinary(), image.public_id, image.version, image.signature)) {
+    throw new Problem(400, "invalid_upload", "This upload could not be confirmed", "Upload the image again");
+  }
 }

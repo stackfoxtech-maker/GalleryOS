@@ -194,7 +194,7 @@ export class PublicationsService {
               a.retail_price_minor, a.currency, a.price_visibility, m.storage_key AS picture, m.credit,
               CASE WHEN x.kind IS NOT NULL AND (a.edition_size > 1 OR x.kind <> 'numbered') THEN edition_label(x.kind, x.copy_no, a.edition_size) END AS copy
          FROM unnest($1::uuid[], $2::text[], $3::int[]) WITH ORDINALITY x(id, kind, copy_no, n) JOIN artworks a ON a.id = x.id JOIN artists r ON r.id = a.artist_id
-         LEFT JOIN LATERAL (SELECT storage_key, credit FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' ORDER BY sort_order, id LIMIT 1) m ON true
+         LEFT JOIN LATERAL (SELECT storage_key, credit FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' AND media_open(media) ORDER BY sort_order, id LIMIT 1) m ON true
         WHERE a.status NOT IN ('returned','archived') AND (x.kind IS DISTINCT FROM 'numbered' OR x.copy_no <= a.edition_size)
           AND (x.kind IS NULL OR x.kind = 'numbered' OR EXISTS (SELECT 1 FROM editions e WHERE e.artwork_id = a.id AND e.kind = x.kind AND e.copy_no = x.copy_no))
         ORDER BY x.n`,

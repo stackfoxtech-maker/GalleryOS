@@ -400,7 +400,8 @@ td {
 .inline select {
   width: auto;
 }
-.row-actions {
+.row-actions,
+form.row-actions > fieldset {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-2);

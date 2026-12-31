@@ -1,7 +1,7 @@
--- Role grants from the bible's ง6.5 permission matrix (gallery roles).
+-- Role grants from the bible's ยง6.5 permission matrix (gallery roles).
 -- Y = allow, D = draft only, A = needs approval, S = allowed within a narrower scope.
 -- A grant uses the role's default scope. An S on a role whose default scope is 'all' becomes 'own';
--- ง6.5 does not say which narrower scope it means, so review these rows when each module is built.
+-- ยง6.5 does not say which narrower scope it means, so review these rows when each module is built.
 INSERT INTO role_permissions (role_id, permission_key, mode, scope)
 SELECT r.id, m.permission_key,
        CASE m.cell WHEN 'D' THEN 'draft' WHEN 'A' THEN 'approval' ELSE 'allow' END,

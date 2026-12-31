@@ -9,7 +9,7 @@ import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
 import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
-import { Images, type Image } from "./images";
+import { Images, type WorkImage } from "./images";
 
 export const metadata: Metadata = { title: "Work · Gallery OS" };
 
@@ -29,7 +29,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
   const can = (key: string) => gallery.permissions.includes(key);
   const asks = (action: string) => gallery.may_request.includes(action);
   const tenant = { tenant: gallery.id };
-  let work: Artwork & { images: Image[]; missing_to_publish: string[]; places: { name: string; here: boolean; copies: number }[]; agreement?: { id: string; reference: string; party_name: string; ends_on: string | null } | null };
+  let work: Artwork & { images: WorkImage[]; missing_to_publish: string[]; places: { name: string; here: boolean; copies: number }[]; agreement?: { id: string; reference: string; party_name: string; ends_on: string | null } | null };
   try {
     work = await api(`/v1/artworks/${encodeURIComponent(id)}`, tenant);
   } catch (e) {
@@ -96,6 +96,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
       {(can("inventory.work.publish") || (asks("publish") && !work.published_at)) && work.status !== "archived" && (
         <section className="card stack" aria-labelledby="publishing">
           <h2 id="publishing">Public page</h2>
+          {work.published_at && !work.images.some((m) => m.open) && <p className="error">Visitors see no picture of this work. Add one, or let everyone see one below.</p>}
           {work.published_at ? (
             <ActionForm action={setPublished.bind(null, work.id, false)}>
               <button type="submit" className="button-quiet">

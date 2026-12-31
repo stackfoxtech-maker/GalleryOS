@@ -114,18 +114,30 @@ export async function addImage(kind: Pictured, id: string, upload: Record<string
 }
 
 export async function saveImage(kind: Pictured, id: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
-  const res = await send(`/v1/media/${mediaId}`, "PUT", { alt_text: field(form, "alt_text"), credit: field(form, "credit") });
+  const res = await send<{ visibility: string }>(`/v1/media/${mediaId}`, "PUT", {
+    alt_text: field(form, "alt_text"),
+    credit: field(form, "credit"),
+    ...(kind === "artworks" && { role: field(form, "role"), visibility: field(form, "visibility"), rights_status: field(form, "rights_status"), rights_expires_on: field(form, "rights_expires_on") }),
+  });
   if (res.error) return { error: res.error };
   revalidatePath(`/app/${PAGES[kind]}/${id}`);
+  if (field(form, "visibility") === "public" && res.data?.visibility === "private") return { saved: "Saved, for your team only: pictures of the condition start private. Choose Everyone and save again to show it." };
   return { saved: "Saved." };
 }
 
+export async function replaceImage(kind: Pictured, id: string, mediaId: string, upload: Record<string, unknown>) {
+  const res = await send(`/v1/media/${mediaId}/file`, "PUT", upload);
+  revalidatePath(`/app/${PAGES[kind]}/${id}`);
+  return res;
+}
+
 export async function imageAction(kind: Pictured, id: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
-  const remove = form.get("do") === "remove";
-  const res = await send(remove ? `/v1/media/${mediaId}` : `/v1/media/${mediaId}/primary`, remove ? "DELETE" : "POST");
+  const what = field(form, "do");
+  const remove = what === "remove";
+  const res = remove ? await send(`/v1/media/${mediaId}`, "DELETE") : await send(`/v1/media/${mediaId}/move`, "POST", { to: what });
   if (res.error) return { error: res.error };
   revalidatePath(`/app/${PAGES[kind]}/${id}`);
-  return { saved: remove ? "Removed." : "Now the main image." };
+  return { saved: remove ? "Removed." : "Moved." };
 }
 
 async function moved(artworkId: string, path: string, form: FormData, extra: Record<string, string>, saved: string): Promise<FormState> {

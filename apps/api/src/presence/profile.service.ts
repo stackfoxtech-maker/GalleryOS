@@ -67,7 +67,7 @@ const OWN_WORKS = `(SELECT a.id, a.tenant_id, a.slug, a.title, a.year_made, a.me
     CASE WHEN a.price_visibility = 'public' AND a.status = 'available' THEN a.retail_price_minor END AS price_minor,
     r.name AS artist_name, i.slug AS artist_slug, p.name AS gallery_name, p.slug AS gallery_slug, p.city, p.verification_level, m.storage_key AS image_key, m.alt_text AS image_alt
   FROM artworks a JOIN gallery_profiles p ON p.tenant_id = a.tenant_id JOIN artists r ON r.id = a.artist_id JOIN artist_identities i ON i.id = r.identity_id
-  LEFT JOIN LATERAL (SELECT storage_key, alt_text FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' ORDER BY sort_order, id LIMIT 1) m ON true
+  LEFT JOIN LATERAL (SELECT storage_key, alt_text FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' AND media_open(media) ORDER BY sort_order, id LIMIT 1) m ON true
   WHERE a.published_at IS NOT NULL AND a.status NOT IN ('draft','archived','returned')) w`;
 
 /** S-MKT-04 the gallery edits what the public sees, sends it for review, and previews the page. */

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { int, oneOf, text, uuid } from "../common/input.js";
+import { calendarDay, int, oneOf, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { ArtistsService, type ArtistInput } from "./artists.service.js";
@@ -9,11 +9,14 @@ import {
   ArtworksService,
   CATEGORIES,
   EXPORT_RESTRICTIONS,
+  IMAGE_RIGHTS,
+  IMAGE_ROLES,
   OWNERSHIPS,
   PRICE_VISIBILITIES,
   STATUSES,
   type ArtworkInput,
   type BulkChange,
+  type ImageFacts,
   type NewImage,
 } from "./artworks.service.js";
 
@@ -67,6 +70,19 @@ export function image(body: Body): NewImage {
     sha256,
     alt_text: text("alt_text", body?.alt_text, 500),
     credit: text("credit", body?.credit, 300),
+  };
+}
+
+/** What is said about a picture; what the form does not send stays as it is. */
+export function imageFacts(body: Body): ImageFacts {
+  const ends = body?.rights_expires_on;
+  return {
+    alt_text: text("alt_text", body?.alt_text, 500),
+    credit: text("credit", body?.credit, 300),
+    role: body?.role === undefined ? undefined : oneOf("role", body.role, IMAGE_ROLES),
+    visibility: body?.visibility === undefined ? undefined : oneOf("visibility", body.visibility, ["public", "private"] as const),
+    rights_status: body?.rights_status === undefined ? undefined : oneOf("rights_status", body.rights_status, IMAGE_RIGHTS),
+    rights_expires_on: ends === undefined ? undefined : ends ? calendarDay("rights_expires_on", ends) : null,
   };
 }
 
@@ -183,18 +199,23 @@ export class ArtworksController {
 
   @Post("artworks/:id/media")
   addImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    return this.works.addImage(actor, "artwork", uuid("id", id), image(body));
+    return this.works.addImage(actor, "artwork", uuid("id", id), { ...image(body), role: imageFacts(body).role });
   }
 
   @Put("media/:id")
   updateImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    return this.works.updateImage(actor, uuid("id", id), text("alt_text", body?.alt_text, 500), text("credit", body?.credit, 300));
+    return this.works.updateImage(actor, uuid("id", id), imageFacts(body));
   }
 
-  @Post("media/:id/primary")
+  @Put("media/:id/file")
+  replaceImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.works.replaceImage(actor, uuid("id", id), image(body));
+  }
+
+  @Post("media/:id/move")
   @HttpCode(200)
-  primary(@CurrentActor() actor: Actor, @Param("id") id: string) {
-    return this.works.makePrimary(actor, uuid("id", id));
+  moveImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.works.moveImage(actor, uuid("id", id), oneOf("to", body?.to, ["first", "earlier", "later"] as const));
   }
 
   @Delete("media/:id")

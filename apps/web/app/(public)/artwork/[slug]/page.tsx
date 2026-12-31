@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
+import { IMAGE_ROLES } from "../../../../lib/images";
 import type { PublicLink } from "../../../../lib/links";
 import { LABELS, type Label } from "../../../../lib/moderation";
 import { jsonLd as script } from "../../../../lib/public";
@@ -32,7 +33,7 @@ interface PublicWork {
   artist: { name: string; birth_year: number | null; bio: string | null; slug: string | null };
   /** No slug while the gallery has no public profile. */
   gallery: { name: string; slug: string | null; verified: boolean };
-  images: { width: number | null; height: number | null; alt: string | null; credit: string | null; thumb: string | null; large: string | null }[];
+  images: { width: number | null; height: number | null; role: string; alt: string | null; credit: string | null; thumb: string | null; large: string | null }[];
   links: PublicLink[];
 }
 
@@ -91,7 +92,7 @@ export default async function ArtworkPage({
   }
   const [main, ...more] = work.images;
   const dims = size(work);
-  const alt = (i: PublicWork["images"][number]) => i.alt || `${work.title} by ${work.artist.name}`;
+  const alt = (i: PublicWork["images"][number]) => i.alt || `${work.title} by ${work.artist.name}${i.role === "view" ? "" : `: ${IMAGE_ROLES[i.role]?.toLowerCase()}`}`;
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "VisualArtwork",
