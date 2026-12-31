@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
-import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { AuthGuard, CurrentActor, VisitorGuard } from "../auth/auth.guard.js";
 import { MOVES, MovementsService } from "./movements.service.js";
 import { calendarDay, int, oneOf, pastDay, several, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
+import { BOT } from "../linkhub/short-links.service.js";
 import { ArtistsService, ENTRY_KINDS, REPRESENTATIONS, type ArtistInput } from "./artists.service.js";
 import {
   AI_DECLARATIONS,
@@ -319,5 +320,14 @@ export class PublicArtworksController {
   get(@Param("slug") slug: string) {
     if (!/^[a-z0-9-]{1,60}$/.test(slug)) invalid("not a work address");
     return this.works.publicWork(slug);
+  }
+
+  /** The visitor's browser opened the page (event artwork_viewed). */
+  @Post(":slug/viewed")
+  @HttpCode(204)
+  @UseGuards(VisitorGuard)
+  async viewed(@CurrentActor() actor: Actor, @Param("slug") slug: string, @Headers("user-agent") userAgent = "") {
+    if (!/^[a-z0-9-]{1,60}$/.test(slug)) invalid("not a work address");
+    if (!BOT.test(userAgent)) await this.works.viewed(actor, slug);
   }
 }

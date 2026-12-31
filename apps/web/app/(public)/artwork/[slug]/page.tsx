@@ -14,6 +14,7 @@ import { SaveButton } from "../../save-button";
 import { ShareButton } from "../../share-button";
 import { priceLine, WorkGrid, type Availability, type Work } from "../../work-card";
 import { EnquiryForm } from "./enquiry-form";
+import { Seen } from "./seen";
 import { Viewer } from "./viewer";
 
 interface PublicWork {
@@ -121,6 +122,7 @@ export default async function ArtworkPage({
 
   return (
     <main id="main" className="artwork" tabIndex={-1}>
+      <Seen slug={work.slug} />
       <script type="application/ld+json" dangerouslySetInnerHTML={script(jsonLd)} />
       <div className="artwork-media">
         <Viewer pictures={work.images.map((i) => ({ ...i, alt: alt(i) }))} />

@@ -1580,3 +1580,49 @@ button[aria-pressed="true"] {
 .row-actions > a.hint {
   align-self: center;
 }
+/* dashboard */
+.dash {
+  display: grid;
+  gap: 0 var(--s-6);
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .dash:has(> :nth-child(2)) {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+.dash h3 {
+  margin-bottom: 0;
+  font-size: var(--text-16);
+}
+.choose {
+  margin: var(--s-4) 0;
+}
+.choose fieldset {
+  margin: var(--s-4) 0;
+}
+.choose ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0 var(--s-4);
+  margin: 0;
+}
+.figures + .dash {
+  margin-top: var(--s-6);
+}
+.dash .card > section + section {
+  margin-top: var(--s-8);
+}
+.dash .columns li:nth-child(even) .month {
+  display: none; /* half the page is too narrow for twelve names */
+}
+@media (max-width: 767px) {
+  .figures {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--s-3);
+  }
+  .figures dd:not(.hint) {
+    font-size: var(--text-20);
+    overflow-wrap: anywhere;
+  }
+}

@@ -83,7 +83,8 @@ export class SecurityService {
     });
   }
 
-  private async entries(tx: Tx, f: AuditFilter, before: string | null, limit: number) {
+  /** The newest `limit` entries. */
+  async entries(tx: Tx, f: AuditFilter, before: string | null, limit: number) {
     const { rows } = await tx.query(
       `SELECT l.id, l.at, l.action, l.entity, l.entity_id, l.diff,
               coalesce(u.display_name, CASE WHEN l.action IN ('consignment.sign','consignment.decline') THEN g.party_name END) AS person, -- they sign by link, without an account

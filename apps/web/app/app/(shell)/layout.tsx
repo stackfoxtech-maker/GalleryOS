@@ -8,6 +8,7 @@ import { leaveGallery } from "../../admin/support/actions";
 import { signOut, switchGallery } from "../actions";
 import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
+import { REPORT_READERS } from "./reports/report";
 
 /**
  * The rail, in bible order. An item with a permission shows only to people who have it, or may ask for it (or any of several); the API still checks
@@ -31,7 +32,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/payouts", label: "Payouts", permission: ["finance.payout.prepare", "finance.payout.release"] },
   { href: "/app/profile", label: "Public profile", permission: "presence.profile.write" },
   { href: "/app/posts", label: "Posts", permission: "posts" },
-  { href: "/app/reports", label: "Reports", permission: "finance.report.read" },
+  { href: "/app/reports", label: "Reports", permission: REPORT_READERS },
   { href: "/app/tax", label: "Tax and exports", permission: "finance.ledger.read" },
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
   { href: "/app/settings/finance", label: "Tax and invoicing", permission: "finance.tax.configure" },

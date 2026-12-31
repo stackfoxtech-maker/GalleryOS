@@ -599,6 +599,10 @@ export class ArtworksService {
 
   // --- public ----------------------------------------------------------------------------------------
 
+  async viewed(actor: Actor, slug: string) {
+    await this.db.tx(actor, (tx) => tx.query("SELECT artwork_viewed($1)", [slug]));
+  }
+
   /** S-PUB-03 for visitors, by slug or (from a short link) by id. Unpublished is 404, archived 410. */
   async publicWork(slug: string | null, id: string | null = null) {
     const { work, links } = await this.db.tx({}, async (tx) => {

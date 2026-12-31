@@ -4,6 +4,7 @@ import { calendarDay, int, oneOf, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { today } from "../finance/tax.js";
+import { DashboardService, FIGURES, type FigureKey } from "./dashboard.service.js";
 import { REPORTS, ReportsService, type Filter } from "./reports.service.js";
 
 type Q = Record<string, unknown>;
@@ -41,5 +42,20 @@ export class ReportsController {
   @Header("Content-Type", "text/csv; charset=utf-8")
   csv(@CurrentActor() actor: Actor, @Param("key") key: string, @Query() q: Q) {
     return this.reports.csv(actor, oneOf("key", key, REPORTS), filter(q), int("table", q.table === undefined ? 0 : Number(q.table), 0, 9)!);
+  }
+}
+
+/** S-DSH-02. */
+@Controller("v1/dashboard")
+@UseGuards(AuthGuard)
+export class DashboardController {
+  constructor(private readonly dashboard: DashboardService) {}
+
+  /** `show` is the figures the person chose, in their order; without it, those of their role. */
+  @Get()
+  @Header("Cache-Control", "no-store")
+  get(@CurrentActor() actor: Actor, @Query() q: Q) {
+    const show = typeof q.show === "string" ? q.show.split(",").filter((k): k is FigureKey => Object.hasOwn(FIGURES, k)) : [];
+    return this.dashboard.get(actor, filter({ ...q, location_id: undefined }), show);
   }
 }

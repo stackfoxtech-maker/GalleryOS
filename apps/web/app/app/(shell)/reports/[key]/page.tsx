@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { day } from "../../invoices/invoice";
 import { Columns } from "../columns";
-import { periods, show, type Kind, type Report } from "../report";
+import { periods, REPORT_READERS, show, type Kind, type Report } from "../report";
 
 export const metadata: Metadata = { title: "Report · Gallery OS" };
 
@@ -13,7 +13,7 @@ const NUMERIC: Kind[] = ["money", "count", "hours", "percent"];
 /** S-RPT-01: one report. Every row opens its record, and every table downloads as CSV. */
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<{ from?: string; to?: string; location_id?: string }> }) {
   const { gallery } = await getContext();
-  if (!gallery?.permissions.includes("finance.report.read")) redirect("/app");
+  if (!gallery?.permissions.some((p) => REPORT_READERS.includes(p))) redirect("/app");
   const [{ key }, q] = [await params, await searchParams];
   const path = `/app/reports/${encodeURIComponent(key)}`;
   const chosen = new URLSearchParams(Object.entries({ from: q.from, to: q.to, location_id: q.location_id }).filter((e): e is [string, string] => typeof e[1] === "string" && Boolean(e[1])));

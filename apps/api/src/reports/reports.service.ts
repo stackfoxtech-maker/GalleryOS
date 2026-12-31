@@ -8,16 +8,18 @@ import { today } from "../finance/tax.js";
 import { SOLD } from "../sales/availability.js";
 import { ENOUGH, group, sum, tableCsv, trend, type Cell, type Kind, type Table, type Trend } from "./shape.js";
 
-export const REPORTS = ["sales", "receivables", "consignments", "artists", "stock", "enquiries"] as const;
+export const REPORTS = ["sales", "payments", "receivables", "consignments", "artists", "stock", "enquiries", "views"] as const;
 export type ReportKey = (typeof REPORTS)[number];
 
 const ABOUT: Record<ReportKey, { title: string; about: string; dated: boolean; located: boolean }> = {
   sales: { title: "Sales", about: "What was sold, by month, artist and medium", dated: true, located: true },
+  payments: { title: "Money received", about: "What buyers paid, by month and way of paying, less refunds", dated: true, located: true },
   receivables: { title: "Money owed by buyers", about: "Unpaid invoices and how late they are", dated: false, located: true },
   consignments: { title: "Money owed to artists", about: "Shares of sold consigned works that are not paid out yet", dated: false, located: true },
   artists: { title: "Artists", about: "Works, sales and enquiries of each artist", dated: true, located: true },
   stock: { title: "Age of the inventory", about: "How long unsold works have been here, and their value", dated: false, located: true },
   enquiries: { title: "Answers to enquiries", about: "How many enquiries came in and how fast they were answered", dated: true, located: false },
+  views: { title: "Works viewed", about: "How often the public page of each work was opened, and what came of it", dated: true, located: false },
 };
 
 export interface Filter {
@@ -50,6 +52,7 @@ const DOCUMENTS = `invoices i JOIN contacts o ON o.id = i.contact_id JOIN contac
 const ENQUIRIES = `enquiries e LEFT JOIN contacts o ON o.id = e.contact_id LEFT JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)`;
 const cols = (...of: [string, Kind][]) => of.map(([label, kind]) => ({ label, kind }));
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+const PAID_BY: Record<string, string> = { upi: "UPI", bank_transfer: "Bank transfer", card: "Card", netbanking: "Net banking", wallet: "Wallet", cheque: "Cheque", cash: "Cash" };
 const NO_ARTIST = "Not a work in the inventory";
 
 /**
@@ -63,9 +66,9 @@ export class ReportsService {
 
   list(actor: Actor) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "finance.report.read");
       const found = [];
       for (const key of REPORTS) if (await this.allowed(tx, key)) found.push({ key, ...ABOUT[key] });
+      if (!found.length) await requirePermission(tx, "finance.report.read"); // refuses
       return { reports: found };
     });
   }
@@ -93,15 +96,17 @@ export class ReportsService {
   // --- who -------------------------------------------------------------------------------------------------------
 
   /** Each report also needs what its records need, so an accountant gets the finance ones only. */
-  private async allowed(tx: Tx, key: ReportKey): Promise<boolean> {
+  async allowed(tx: Tx, key: ReportKey): Promise<boolean> {
+    if (key === "views" && (await hasPermission(tx, "presence.profile.write"))) return true; // marketing, who see no money
+    if (!(await hasPermission(tx, "finance.report.read"))) return false;
     if (key === "consignments") return (await hasPermission(tx, "finance.ledger.read")) || (await beyondTeam(tx, "consignment.agreement.read")); // §6.6
     if (key === "enquiries") return hasPermission(tx, "crm.contact.read");
-    if (key === "stock" || key === "artists") return hasPermission(tx, "inventory.work.read");
+    if (key === "stock" || key === "artists" || key === "views") return hasPermission(tx, "inventory.work.read");
     return true;
   }
 
-  private async report(tx: Tx, key: ReportKey, filter: Filter): Promise<Body & { scope: Scope }> {
-    await requirePermission(tx, "finance.report.read");
+  /** One report, inside the caller's transaction. */
+  async report(tx: Tx, key: ReportKey, filter: Filter): Promise<Body & { scope: Scope }> {
     if (!(await this.allowed(tx, key))) throw new Problem(403, "forbidden", "You do not have access to this");
     const scope: Scope = { ...filter, own: await ownOnly(tx, "finance.report.read") };
     if (!ABOUT[key].located) scope.location_id = null;
@@ -155,6 +160,50 @@ export class ReportsService {
         },
       ],
       notes: ["A sale counts on the day its invoice was issued. A credit note comes off on its own day."],
+    };
+  }
+
+  private async payments(tx: Tx, s: Scope): Promise<Body> {
+    // The day is the ledger's: a payment noted late, for a month already locked, counts in the first open one.
+    const { rows } = await tx.query<{ id: string; number: string; day: string; invoice: string; buyer: string; method: string; amount: number }>(
+      `SELECT x.id, x.number, l.entry_on::text AS day, i.number AS invoice, i.buyer_name AS buyer, x.method, x.amount
+         FROM (SELECT p.id, p.id AS source_id, 'payment' AS source, p.invoice_id, p.receipt_number AS number, p.method, p.amount_minor AS amount FROM payments p WHERE p.status IN ('captured','refunded')
+               UNION ALL SELECT p.id, r.id, 'refund', p.invoice_id, 'Refund of ' || p.receipt_number, r.method, -r.amount_minor FROM refunds r JOIN payments p ON p.id = r.payment_id) x
+         JOIN ledger_entries l ON l.source = x.source AND l.source_id = x.source_id AND l.account = 'receivable'
+         JOIN ${DOCUMENTS} ON i.id = x.invoice_id WHERE l.entry_on BETWEEN $3 AND $4 ORDER BY l.entry_on DESC, x.source_id DESC`,
+      [s.own, s.location_id, s.from, s.to],
+    );
+    const ledger = (
+      await tx.query<{ n: number }>(
+        `SELECT coalesce(sum(l.debit_minor - l.credit_minor), 0)::bigint AS n
+           FROM ledger_entries l LEFT JOIN refunds r ON l.source = 'refund' AND r.id = l.source_id JOIN payments p ON p.id = coalesce(r.payment_id, l.source_id)
+           JOIN ${DOCUMENTS} ON i.id = p.invoice_id WHERE l.source IN ('payment','refund') AND l.account IN ('cash','bank','gateway') AND l.entry_on BETWEEN $3 AND $4`,
+        [s.own, s.location_id, s.from, s.to],
+      )
+    ).rows[0]!.n;
+    const total = sum(rows, (r) => r.amount);
+    const back = -sum(rows.filter((r) => r.amount < 0), (r) => r.amount);
+    return {
+      figures: [
+        { label: "Received, less refunds", value: total, kind: "money" },
+        { label: "Payments", value: rows.filter((r) => r.amount > 0).length, kind: "count" },
+        ...(back ? [{ label: "Given back", value: back, kind: "money" as const }] : []),
+      ],
+      ledger: { label: "Received, less refunds", minor: ledger, matches: ledger === total },
+      trend: trend("Money received by month", "money", s.from, s.to, rows.map((r) => ({ day: r.day, value: r.amount }))),
+      tables: [
+        {
+          title: "By way of paying",
+          columns: cols(["Paid by", "text"], ["Payments", "count"], ["Received", "money"]),
+          rows: [...group(rows, (r) => PAID_BY[r.method] ?? r.method)].map(([name, of]) => ({ cells: [name, of.filter((r) => r.amount > 0).length, sum(of, (r) => r.amount)] as Cell[] })).sort((a, b) => Number(b.cells[2]) - Number(a.cells[2])),
+        },
+        {
+          title: "Payments and refunds",
+          columns: cols(["Receipt", "text"], ["Date", "day"], ["Buyer", "text"], ["Invoice", "text"], ["Paid by", "text"], ["Amount", "money"]),
+          rows: rows.map((r) => ({ href: `/app/payments/${r.id}`, cells: [r.number, r.day, r.buyer, r.invoice, PAID_BY[r.method] ?? r.method, r.amount] })),
+        },
+      ],
+      notes: ["A payment written down after its month was locked counts in the first month that is still open."],
     };
   }
 
@@ -364,6 +413,39 @@ export class ReportsService {
         by("By stage", "Stage", (r) => capital(r.stage.replace("_", " "))),
       ],
       notes: [`An enquiry is answered when someone marks it so in the inbox. Medians and shares are left out below ${ENOUGH}.`],
+    };
+  }
+
+  /** ANL-001, §16.11 listing performance. */
+  private async views(tx: Tx, s: Scope): Promise<Body> {
+    const contacts = await hasPermission(tx, "crm.contact.read");
+    const { rows } = await tx.query<{ day: string; id: string; title: string; artist: string; views: number }>(
+      `SELECT v.day::text AS day, a.id, a.title, r.name AS artist, v.views FROM artwork_views v JOIN artworks a ON a.id = v.artwork_id JOIN artists r ON r.id = a.artist_id WHERE v.day BETWEEN $1 AND $2`,
+      [s.from, s.to],
+    );
+    const asked = new Map(
+      contacts
+        ? (await tx.query<{ id: string; n: number }>(`SELECT artwork_id AS id, count(*)::int AS n FROM enquiries WHERE artwork_id IS NOT NULL AND ${DAY("created_at")} BETWEEN $1 AND $2 GROUP BY 1`, [s.from, s.to])).rows.map((r) => [r.id, r.n])
+        : [],
+    );
+    const works = [...group(rows, (r) => r.id)].map(([id, of]) => ({ id, title: of[0]!.title, artist: of[0]!.artist, views: sum(of, (r) => r.views), asked: asked.get(id) ?? 0 })).sort((a, b) => b.views - a.views || a.title.localeCompare(b.title));
+    const total = sum(works, (w) => w.views);
+    return {
+      figures: [
+        { label: "Views", value: total, kind: "count" },
+        { label: "Works viewed", value: works.length, kind: "count" },
+        ...(contacts ? [{ label: "Enquiries about them", value: sum(works, (w) => w.asked), kind: "count" as const }] : []),
+      ],
+      ledger: null,
+      trend: trend("Views by month", "count", s.from, s.to, rows.map((r) => ({ day: r.day, value: r.views }))),
+      tables: [
+        {
+          title: "By work",
+          columns: cols(["Work", "text"], ["Artist", "text"], ["Views", "count"], ...(contacts ? [["Enquiries", "count"] as [string, Kind]] : [])),
+          rows: works.map((w) => ({ href: `/app/inventory/${w.id}`, cells: [w.title, w.artist, w.views, ...(contacts ? [w.asked] : [])] })),
+        },
+      ],
+      notes: ["A page opened again in the same browser tab on the same day counts once. Your own staff, when signed in, and search engines are not counted. Nobody is identified."],
     };
   }
 

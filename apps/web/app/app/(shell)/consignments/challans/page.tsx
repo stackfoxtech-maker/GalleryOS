@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Challans · Gallery OS" };
 const TABS = { out: "Out of the gallery", in: "Here for others", closed: "Closed" } as const;
 const EMPTY = { out: "Nothing is out on a challan.", in: "No works of others are here on a challan.", closed: "Challans whose works are all back, sold or returned appear here." };
 
-type Row = Pick<Challan, "id" | "direction" | "number" | "reason" | "status" | "issued_on" | "due_back_on" | "party_name"> & { works: number; awaited: number; overdue: boolean };
+export type ChallanRow = Pick<Challan, "id" | "direction" | "number" | "reason" | "status" | "issued_on" | "due_back_on" | "party_name"> & { works: number; awaited: number; overdue: boolean };
 
 /** S-CSG-03. */
 export default async function ChallansPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -18,7 +18,7 @@ export default async function ChallansPage({ searchParams }: { searchParams: Pro
   if (!gallery?.permissions.includes("consignment.challan.read")) redirect("/app");
   const asked = (await searchParams).tab;
   const tab = asked && asked in TABS ? (asked as keyof typeof TABS) : "out";
-  const { challans } = await api<{ challans: Row[] }>(`/v1/challans?tab=${tab}`, { tenant: gallery.id });
+  const { challans } = await api<{ challans: ChallanRow[] }>(`/v1/challans?tab=${tab}`, { tenant: gallery.id });
 
   return (
     <>

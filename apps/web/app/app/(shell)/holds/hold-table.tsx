@@ -19,6 +19,9 @@ export interface Hold {
   artwork: { id: string; title: string; inventory_no: string };
 }
 
+/** Within a day, as on the dashboard. */
+export const endingSoon = (h: Hold) => Date.parse(h.until) - Date.now() < 86_400_000;
+
 export interface Waiting {
   id: string;
   created_at: string;

@@ -1,5 +1,8 @@
 import { day, money } from "../invoices/invoice";
 
+/** Who has any report at all: marketing has only the views of works. */
+export const REPORT_READERS = ["finance.report.read", "presence.profile.write"];
+
 export type Kind = "text" | "day" | "money" | "count" | "hours" | "percent";
 export type Cell = string | number | null;
 
