@@ -37,6 +37,11 @@ To try an invoice, add a legal name, an address and a GSTIN under Settings and a
 the draft lists whatever is still missing.
 Emails need `SMTP_URL` and `EMAIL_FROM` in `apps/api/.env`; the values in `.env.example` send to Mailpit.
 
+## Deploy
+
+Merges to `main` deploy to staging from CI: migrations, then the API, then the web app. Setup and rollback are
+in [docs/runbooks/deploy.md](docs/runbooks/deploy.md).
+
 ## Contributing
 
 Work in your fork on a `feat/…`, `fix/…` or `chore/…` branch and open a pull request into `main`. CI must pass.

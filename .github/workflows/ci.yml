@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never a deploy that has begun
 
 jobs:
   apps:
@@ -39,3 +39,54 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec supabase db start
       - run: pnpm exec supabase test db
+
+  # Merges to main deploy to staging: database first, then the API, then the web app, so new code never runs
+  # against an old schema. Secrets live in the "staging" GitHub environment (docs/runbooks/deploy.md).
+  migrate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [apps, database]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec supabase db push --remote="$SUPABASE_DB_URL" --yes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
+  api:
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging-api
+    steps:
+      - uses: actions/checkout@v5
+      - run: npx -y @railway/cli@5.91.2 up --ci --service api --environment staging
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  web:
+    needs: api
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency: deploy-staging-web
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: npx -y vercel@59.5.0 pull --yes --environment=production --token "$VERCEL_TOKEN"
+      - run: npx -y vercel@59.5.0 build --prod --token "$VERCEL_TOKEN"
+      - run: npx -y vercel@59.5.0 deploy --prebuilt --prod --token "$VERCEL_TOKEN"

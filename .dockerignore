@@ -1,0 +1,10 @@
+# Keep secrets, builds and dependencies out of image builds.
+**/node_modules
+**/dist
+**/.next
+**/.env
+**/.env.*
+!**/.env.example
+.git
+supabase
+docs
