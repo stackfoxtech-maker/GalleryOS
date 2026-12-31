@@ -7,6 +7,7 @@ export const REPRESENTATION = { represented: "Represented", shown: "Shown", form
 
 export interface Profile {
   name: string;
+  also_known: string | null;
   birth_year: number | null;
   death_year: number | null;
   city: string | null;

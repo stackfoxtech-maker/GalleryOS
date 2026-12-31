@@ -35,3 +35,11 @@ export const address = (path: string, params: Record<string, string>) => {
 export const without = (params: Record<string, string>, name: string) => Object.fromEntries(Object.entries(params).filter(([n]) => n !== name));
 
 export const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
+
+/** A public name that is close to what someone typed. */
+export interface Suggestion {
+  kind: "artist" | "gallery" | "show" | "work";
+  name: string;
+  slug: string;
+}
+export const SUGGESTED: Record<Suggestion["kind"], string> = { artist: "/artist/", gallery: "/g/", show: "/show/", work: "/artwork/" };

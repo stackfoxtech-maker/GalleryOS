@@ -28,6 +28,7 @@ export function ArtistFields({ artist, share }: { artist?: Profile & { listed_tr
   return (
     <>
       <Text name="name" label="Name" value={artist?.name} max={200} />
+      <Text name="also_known" label="Other names and spellings" value={artist?.also_known} max={300} hint="Helps people find the artist: आशा राव, A. Rao. Separate with commas. Usual ways to write a name in English and Hindi are found anyway." />
       <Text name="birth_year" label="Year of birth" value={artist?.birth_year} max={4} year />
       <Text name="death_year" label="Year of death (if they have died)" value={artist?.death_year} max={4} year />
       <Text name="city" label="City they live and work in" value={artist?.city} max={100} />

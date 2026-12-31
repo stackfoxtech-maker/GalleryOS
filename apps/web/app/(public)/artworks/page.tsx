@@ -11,6 +11,8 @@ interface Results {
   total: number;
   more: boolean;
   facets: { category: Facet; price: Facet; city: Facet };
+  /** When nothing matches: the filters to leave out, and what each would give. */
+  relax: { filter: string; n: number }[];
 }
 
 const FILTERS = ["q", "category", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified"] as const;
@@ -117,17 +119,27 @@ export default async function ArtworksPage({ searchParams }: Props) {
       {found.total === 0 && (
         <section aria-labelledby="none">
           <h2 id="none">No works match all of this</h2>
-          {chips.length > 0 ? (
+          {found.relax.length > 0 && (
             <>
               <p>Try without one of these:</p>
               <ul className="plain-list">
-                {chips.map(([name, value]) => (
-                  <li key={name}>
-                    <Link href={address("/artworks", without(all, name))}>Remove {chip(name, value)}</Link>
+                {found.relax.map(({ filter, n }) => (
+                  <li key={filter}>
+                    <Link href={address("/artworks", without(all, filter))}>Remove {chip(filter, applied[filter] ?? "")}</Link> <span className="hint">{count(n, "work", "works")}</span>
                   </li>
                 ))}
               </ul>
             </>
+          )}
+          {chips.length > 0 ? (
+            <p>
+              {applied.q && (
+                <>
+                  <Link href={address("/search", { q: applied.q })}>Search artists, galleries and shows for “{applied.q}”</Link>, or{" "}
+                </>
+              )}
+              <Link href="/artworks">see all works</Link>.
+            </p>
           ) : (
             <p>Galleries have not listed works yet.</p>
           )}

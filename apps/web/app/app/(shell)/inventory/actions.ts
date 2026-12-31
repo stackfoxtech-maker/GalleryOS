@@ -160,7 +160,7 @@ export async function recordDelivery(artworkId: string, _: FormState, form: Form
 
 // --- artists -----------------------------------------------------------------------------------------
 
-const ARTIST_FIELDS = ["name", "birth_year", "death_year", "city", "bio", "website", "instagram", "representation", "notes"];
+const ARTIST_FIELDS = ["name", "also_known", "birth_year", "death_year", "city", "bio", "website", "instagram", "representation", "notes"];
 
 function artistBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
   const share = form.has("share") ? scaled(form, "share", 100, "The usual share") : undefined;

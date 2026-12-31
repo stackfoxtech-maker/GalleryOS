@@ -68,6 +68,7 @@ function profile(body: Json): ProfileInput {
     website: website(body?.website),
     whatsapp: phone("whatsapp", body?.whatsapp),
     instagram: handle,
+    also_known: text("also_known", body?.also_known, 300),
     specialisms: list("specialisms", body?.specialisms),
     by_appointment: body?.by_appointment === true,
     places: objects("places", body?.places, 10).map(place),

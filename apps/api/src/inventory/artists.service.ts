@@ -15,6 +15,8 @@ export const ENTRY_KINDS = ["solo_show", "group_show", "award", "residency", "ed
 
 export interface ArtistInput {
   name: string;
+  /** Other spellings and names people search for. */
+  also_known: string | null;
   birth_year: number | null;
   death_year: number | null;
   city: string | null;
@@ -36,7 +38,7 @@ export interface ArtistEntry {
   url: string | null;
 }
 
-const COLUMNS = ["name", "birth_year", "death_year", "city", "bio", "website", "instagram", "representation", "art_treasure", "notes"] as const;
+const COLUMNS = ["name", "also_known", "birth_year", "death_year", "city", "bio", "website", "instagram", "representation", "art_treasure", "notes"] as const;
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const SHARE = "The usual share is set by those who may write agreements";
 /** Statements and balances: as on the payouts screen. */

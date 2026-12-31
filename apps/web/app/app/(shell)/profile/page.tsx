@@ -22,6 +22,7 @@ interface Profile {
   website: string | null;
   whatsapp: string | null;
   instagram: string | null;
+  also_known: string | null;
   specialisms: string[];
   by_appointment: boolean;
   places: (Place & { id: string })[];
@@ -158,6 +159,13 @@ export default async function ProfilePage() {
           <div className="field">
             <label htmlFor="about">About the gallery</label>
             <textarea id="about" name="about" rows={6} maxLength={5000} defaultValue={p.about ?? ""} />
+          </div>
+          <div className="field">
+            <label htmlFor="also_known">Other names and spellings</label>
+            <input id="also_known" name="also_known" defaultValue={p.also_known ?? ""} maxLength={300} aria-describedby="also-hint" />
+            <p id="also-hint" className="hint">
+              An older or shorter name people search for. Separate with commas.
+            </p>
           </div>
           <div className="field">
             <label htmlFor="specialisms">What you show</label>

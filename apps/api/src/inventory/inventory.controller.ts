@@ -38,6 +38,7 @@ function artist(body: Body): ArtistInput {
   if (instagram && !/^[A-Za-z0-9._]{1,30}$/.test(instagram)) invalid("instagram must be an Instagram name");
   const input = {
     name: text("name", body?.name, 200, true)!,
+    also_known: text("also_known", body?.also_known, 300),
     birth_year: int("birth_year", body?.birth_year, 1000, 2100),
     death_year: int("death_year", body?.death_year, 1000, 2100),
     city: text("city", body?.city, 100),

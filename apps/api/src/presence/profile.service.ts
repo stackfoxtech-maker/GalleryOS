@@ -21,6 +21,8 @@ export interface ProfileInput {
   website: string | null;
   whatsapp: string | null;
   instagram: string | null;
+  /** Other spellings and names people search for. */
+  also_known: string | null;
   specialisms: string[];
   by_appointment: boolean;
   places: (Omit<Place, "id"> & { id: string | null })[];
@@ -35,7 +37,7 @@ interface Pending {
   places?: Record<string, { address: string | null; city: string | null }>;
 }
 
-const EDIT = `id, slug, name, city, state, verification_level, about, phone, email, website, whatsapp, instagram, specialisms, by_appointment,
+const EDIT = `id, slug, name, city, state, verification_level, about, phone, email, website, whatsapp, instagram, also_known, specialisms, by_appointment,
   places, highlights, cover_key, cover_alt, logo_key, pending, submitted_at, review_note, version`;
 
 /** The profile as it will be once what waits for review is accepted: what the editor and the preview show. */
@@ -104,12 +106,12 @@ export class ProfileService {
       const waits = stored.pending !== null || profile.state === "pending_review";
       const { rowCount } = await tx.query(
         `UPDATE gallery_profiles SET name = $2, city = $3, places = $4, pending = $5, about = $6, phone = $7, email = $8, website = $9,
-                whatsapp = $10, instagram = $11, specialisms = $12, by_appointment = $13, highlights = $14, cover_alt = $15,
+                whatsapp = $10, instagram = $11, specialisms = $12, by_appointment = $13, highlights = $14, cover_alt = $15, also_known = $17,
                 submitted_at = CASE WHEN $16 THEN coalesce(submitted_at, now()) END, version = version + 1, updated_at = now()
           WHERE tenant_id = app_tenant() AND version = $1`,
         [
           version, stored.name, stored.city, JSON.stringify(stored.places), stored.pending && JSON.stringify(stored.pending), input.about, input.phone, input.email,
-          input.website, input.whatsapp, input.instagram, input.specialisms, input.by_appointment, input.highlights, input.cover_alt, waits,
+          input.website, input.whatsapp, input.instagram, input.specialisms, input.by_appointment, input.highlights, input.cover_alt, waits, input.also_known,
         ],
       );
       if (!rowCount) throw new Problem(409, "stale_version", "Someone else changed the profile", "Reload to see their changes, then edit again");

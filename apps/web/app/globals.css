@@ -1341,6 +1341,32 @@ form.row-actions > fieldset {
   flex: 0 1 380px;
   max-width: 480px;
 }
+.search-box > div {
+  position: relative;
+  flex: 1;
+}
+.search-box [role="listbox"] {
+  position: absolute;
+  z-index: 11;
+  inset: calc(100% + var(--s-1)) 0 auto;
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--s-1) 0;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.search-box [role="option"] {
+  padding: var(--s-2) var(--s-3);
+  cursor: pointer;
+}
+.search-box [role="option"]:hover,
+.search-box [role="option"][aria-selected="true"] {
+  background: var(--bg);
+  box-shadow: inset 3px 0 var(--accent);
+}
 .public > .search-box {
   margin-bottom: var(--s-6);
 }

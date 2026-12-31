@@ -30,7 +30,8 @@ export function status(s: ShowItem): string {
   return s.days_left! <= 14 ? `Open, ${s.days_left} ${s.days_left === 1 ? "day" : "days"} left` : "Open now";
 }
 
-export function ShowList({ shows, rail = false, ownPage = false }: { shows: ShowItem[]; rail?: boolean; ownPage?: boolean }) {
+/** `calendar` adds a link to each show's calendar file. */
+export function ShowList({ shows, rail = false, ownPage = false, calendar = false }: { shows: ShowItem[]; rail?: boolean; ownPage?: boolean; calendar?: boolean }) {
   return (
     <ul className={rail ? "works works-rail" : "works"}>
       {shows.map((s) => (
@@ -64,6 +65,14 @@ export function ShowList({ shows, rail = false, ownPage = false }: { shows: Show
               <>
                 <br />
                 <span className="hint">Opening {openingTime({ ...s, opening_at: s.opening_at })}</span>
+              </>
+            )}
+            {calendar && (
+              <>
+                <br />
+                <a href={`/show/${s.slug}/calendar.ics`}>
+                  Add to calendar<span className="visually-hidden">: {s.title}</span>
+                </a>
               </>
             )}
           </p>

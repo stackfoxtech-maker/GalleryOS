@@ -8,10 +8,11 @@ import { openStatus } from "../presence/hours.js";
 import type { Place } from "../presence/public.service.js";
 import { due, FIRST, HERO_MAX, MODULES, order, type Layout, type ModuleId, type Ref, type Slide } from "./layout.js";
 import { rail } from "./rails.js";
-import { categoryOf, cityOf } from "./words.js";
+import { blocked, categoryOf, cityOf } from "./words.js";
 
 const PAGE = 24;
 const ANY = { q: null, category: null, price: null, size: null, orientation: null, city: null, artist: null, gallery: null, available: false, verified: false, page: 1 };
+const FILTERS = ["q", "category", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified"] as const;
 
 /** H11 and the browse filter, in paise; only rupee prices fall in a band. */
 export const PRICE_BANDS = { "under-25k": [0, 25_000_00], "25k-1l": [25_000_00, 100_000_00], "1l-5l": [100_000_00, 500_000_00], "over-5l": [500_000_00, null] } as const;
@@ -48,6 +49,9 @@ export interface GalleryFilter {
   page: number;
 }
 
+/** Works, artists, galleries and shows whose names sound like the search, in Hindi or another spelling (DSC-002). */
+const SOUNDS = (param: string) => `sounds LIKE ALL (sound_words(${param}))`;
+
 /** `%` and `_` are what people typed, not wildcards. */
 const like = (q: string) => `%${q.replace(/[\\%_]/g, "\\$&")}%`;
 
@@ -69,7 +73,7 @@ function where(f: WorkFilter, except?: "category" | "price" | "city") {
   if (f.q) {
     const category = categoryOf(f.q);
     const q = p(like(f.q));
-    parts.push(`(title ILIKE ${q} OR artist_name ILIKE ${q} OR medium ILIKE ${q} OR gallery_name ILIKE ${q}${category ? ` OR category = ${p(category)}` : ""})`);
+    parts.push(`(title ILIKE ${q} OR artist_name ILIKE ${q} OR medium ILIKE ${q} OR gallery_name ILIKE ${q} OR ${SOUNDS(p(f.q))}${category ? ` OR category = ${p(category)}` : ""})`);
   }
   if (f.category && except !== "category") parts.push(`category = ${p(f.category)}`);
   if (f.city && except !== "city") parts.push(`lower(city) = lower(${p(cityOf(f.city))})`);
@@ -126,8 +130,19 @@ export class DiscoveryService {
       const { sql, params } = where(f);
       const { rows } = await tx.query(`SELECT ${CARD} FROM listed_works WHERE ${sql} ORDER BY ${ORDER[f.sort]} LIMIT ${PAGE} OFFSET $${params.length + 1}`, [...params, (f.page - 1) * PAGE]);
       const total = (await tx.query(`SELECT count(*)::int AS n FROM listed_works WHERE ${sql}`, params)).rows[0].n as number;
-      return { works: rows.map(card), total, more: total > f.page * PAGE, facets: await this.facets(tx, f) };
+      return { works: rows.map(card), total, more: total > f.page * PAGE, facets: await this.facets(tx, f), relax: total ? [] : await this.relax(tx, f) };
     });
+  }
+
+  /** DSC-019: which single filter to leave out, and how many works that gives; the most first. */
+  private async relax(tx: Tx, f: WorkFilter) {
+    const out: { filter: string; n: number }[] = [];
+    for (const filter of FILTERS.filter((name) => f[name])) {
+      const { sql, params } = where({ ...f, [filter]: ANY[filter] });
+      const n = (await tx.query(`SELECT count(*)::int AS n FROM listed_works WHERE ${sql}`, params)).rows[0].n as number;
+      if (n) out.push({ filter, n });
+    }
+    return out.sort((a, b) => b.n - a.n);
   }
 
   /** How many works each choice would leave. */
@@ -151,11 +166,11 @@ export class DiscoveryService {
   private async findGalleries(tx: Tx, f: GalleryFilter) {
     const { rows } = await tx.query(
       `SELECT ${GALLERY} FROM listed_galleries g
-        WHERE ($1::text IS NULL OR name ILIKE $1 OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1)) AND ($2::text IS NULL OR lower(city) = lower($2))
+        WHERE ($1::text IS NULL OR name ILIKE $1 OR ${SOUNDS("$6")} OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1)) AND ($2::text IS NULL OR lower(city) = lower($2))
           AND ($3::text IS NULL OR $3 = ANY (specialisms)) AND (NOT $4 OR verification_level >= 2)
           AND (NOT $5 OR EXISTS (SELECT 1 FROM jsonb_array_elements(places) l WHERE l->'access' ? 'step_free'))
         ORDER BY ${f.sort === "name" ? "lower(name)" : "quality_score DESC, lower(name)"}, id LIMIT 2000`,
-      [f.q && like(f.q), f.city && cityOf(f.city), f.specialism, f.verified, f.step_free],
+      [f.q && like(f.q), f.city && cityOf(f.city), f.specialism, f.verified, f.step_free, f.q],
     );
     // "Open now" depends on each place's own clock and holidays, so it is decided here.
     // shortcut: every match is read for each page; store the next change of state when a city passes 2,000 galleries.
@@ -261,17 +276,43 @@ export class DiscoveryService {
     return this.db.tx({}, async (tx) => {
       const { sql, params } = where({ ...ANY, q, sort: "recommended" });
       const works = (await tx.query(`SELECT ${CARD} FROM listed_works WHERE ${sql} ORDER BY ${ORDER.recommended} LIMIT 9`, params)).rows;
-      const artists = (await tx.query("SELECT slug, min(name) AS name, sum(works)::int AS works, string_agg(DISTINCT gallery_name, ', ') AS galleries FROM listed_artists WHERE name ILIKE $1 GROUP BY slug ORDER BY 3 DESC, 2 LIMIT 20", [like(q)])).rows;
+      const artists = (await tx.query(`SELECT slug, min(name) AS name, sum(works)::int AS works, string_agg(DISTINCT gallery_name, ', ') AS galleries FROM listed_artists WHERE name ILIKE $1 OR ${SOUNDS("$2")} GROUP BY slug ORDER BY 3 DESC, 2 LIMIT 20`, [like(q), q])).rows;
       const galleries = (
-        await tx.query(`SELECT ${GALLERY} FROM listed_galleries g WHERE name ILIKE $1 OR lower(city) = lower($2) OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1) ORDER BY quality_score DESC, id LIMIT 20`, [like(q), cityOf(q)])
+        await tx.query(`SELECT ${GALLERY} FROM listed_galleries g WHERE name ILIKE $1 OR lower(city) = lower($2) OR ${SOUNDS("$3")} OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1) ORDER BY quality_score DESC, id LIMIT 20`, [like(q), cityOf(q), q])
       ).rows.map(galleryCard);
-      const shows = await showsWhere(tx, "s.title ILIKE $1 OR s.curator ILIKE $1", [like(q)], 20);
-      const nothing = !shows.length && !works.length && !artists.length && !galleries.length;
-      return { works: works.slice(0, 8).map(card), more_works: works.length > 8, artists, galleries, shows, close: nothing ? (await tx.query("SELECT kind, name, slug FROM public_suggest($1)", [q])).rows : [] };
+      const shows = await showsWhere(tx, `s.title ILIKE $1 OR s.curator ILIKE $1 OR s.${SOUNDS("$2")}`, [like(q), q], 20);
+      // Posts behind a label are left out: a list of words has no cover to open.
+      const posts = (
+        await tx.query(
+          `SELECT p.id, p.gallery_name AS gallery, CASE WHEN length(p.body) > 160 THEN left(p.body, 157) || '…' ELSE p.body END AS text, p.publish_at AS at FROM listed_posts p
+            WHERE p.publish_at <= now() AND NOT p.restricted AND NOT p.ai_labelled AND p.label IS NULL AND p.body <> ''
+              AND (p.body ILIKE $1 OR EXISTS (SELECT 1 FROM listed_post_works w WHERE w.post_id = p.id AND (w.title ILIKE $1 OR w.artist_name ILIKE $1))) ORDER BY p.publish_at DESC, p.id LIMIT 20`,
+          [like(q)],
+        )
+      ).rows;
+      const nothing = !posts.length && !shows.length && !works.length && !artists.length && !galleries.length;
+      return { works: works.slice(0, 8).map(card), more_works: works.length > 8, artists, galleries, shows, posts, ...(nothing ? { close: await this.close(tx, q), broader: await this.broader(tx, q) } : { close: [], broader: [] }) };
     });
   }
 
+  private async close(tx: Tx, q: string) {
+    return blocked(q) ? [] : (await tx.query("SELECT kind, name, slug FROM public_suggest($1)", [q])).rows;
+  }
+
+  /** DSC-019: the words of a search that find works by themselves. */
+  private async broader(tx: Tx, q: string) {
+    const words = [...new Set(q.split(/\s+/).filter((w) => w.length > 2))].slice(0, 6);
+    if (words.length < 2) return [];
+    const out: { q: string; n: number }[] = [];
+    for (const word of words) {
+      const { sql, params } = where({ ...ANY, q: word, sort: "recommended" });
+      const n = (await tx.query(`SELECT count(*)::int AS n FROM listed_works WHERE ${sql}`, params)).rows[0].n as number;
+      if (n) out.push({ q: word, n });
+    }
+    return out;
+  }
+
   suggest(q: string) {
-    return this.db.tx({}, async (tx) => (await tx.query("SELECT kind, name, slug FROM public_suggest($1)", [q])).rows);
+    return this.db.tx({}, async (tx) => this.close(tx, q));
   }
 }

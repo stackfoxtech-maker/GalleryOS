@@ -27,7 +27,10 @@ export default async function ShowsPage({ searchParams }: { searchParams: Promis
   const found = await publicApi<Calendar>(address("/shows", { ...applied, page: String(page) }));
   if (!found) notFound();
   const past = applied.past === "1";
-  const on = found.groups.some((g) => g.key !== "upcoming" && g.key !== "today");
+  // By the clock at each venue. An opening at noon is "today".
+  const evening = (s: ShowItem) => Number(new Date(s.opening_at!).toLocaleString("en-GB", { hour: "numeric", hour12: false, timeZone: s.timezone })) >= 16;
+  const heading = (g: Calendar["groups"][number]) => (g.key === "on" ? `Open on ${showDay(applied.on!)}` : g.key === "today" && g.shows.every(evening) ? "Opening tonight" : HEADINGS[g.key]);
+  const on = found.groups.some((g) => g.key !== "upcoming");
   return (
     <main id="main" className="public" tabIndex={-1}>
       <h1>Shows</h1>
@@ -63,8 +66,8 @@ export default async function ShowsPage({ searchParams }: { searchParams: Promis
       {!past && !applied.on && !on && found.groups.length > 0 && <p>No show is open today{applied.city && ` in ${applied.city}`}. These come next.</p>}
       {found.groups.map((g) => (
         <section key={g.key} aria-labelledby={g.key}>
-          <h2 id={g.key}>{g.key === "on" ? `Open on ${showDay(applied.on!)}` : HEADINGS[g.key]}</h2>
-          <ShowList shows={g.shows} />
+          <h2 id={g.key}>{heading(g)}</h2>
+          <ShowList shows={g.shows} calendar={g.key === "today" || g.key === "upcoming"} />
         </section>
       ))}
       {(found.groups.length === 0 || !found.groups[0]!.shows.length) && (

@@ -27,7 +27,7 @@ function places(form: FormData) {
 }
 
 export async function saveProfile(_: FormState, form: FormData): Promise<FormState> {
-  const text = Object.fromEntries(["version", "name", "city", "about", "phone", "email", "website", "whatsapp", "instagram", "cover_alt"].map((n) => [n, field(form, n)]));
+  const text = Object.fromEntries(["version", "name", "also_known", "city", "about", "phone", "email", "website", "whatsapp", "instagram", "cover_alt"].map((n) => [n, field(form, n)]));
   const res = await send<{ waits: boolean }>("/v1/gallery-profile", "PUT", {
     ...text,
     specialisms: field(form, "specialisms").split(",").map((s) => s.trim()).filter(Boolean),

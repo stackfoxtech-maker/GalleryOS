@@ -23,3 +23,7 @@ export function categoryOf(q: string): string | null {
 }
 
 export const cityOf = (q: string): string => CITY[q.trim().toLowerCase()] ?? q.trim();
+
+/** S-PUB-13: nothing is suggested for these. shortcut: a few words here; an editable list when an editor needs more. "Nude" is a subject of art. */
+const BLOCKED = ["porn", "porno", "pornography", "xxx", "sex", "escort", "rape", "पोर्न", "सेक्स"];
+export const blocked = (q: string): boolean => q.toLowerCase().split(/\s+/).some((w) => BLOCKED.includes(w));
