@@ -43,3 +43,33 @@ export function suspicious(body: string, accountAgeDays: number): boolean {
 
 /** The gallery addresses a comment mentions as @address, each once. */
 export const mentions = (body: string): string[] => [...new Set([...body.matchAll(/(?:^|[\s(])@([a-z0-9][a-z0-9-]{1,78}[a-z0-9])/g)].map((m) => m[1]!))].slice(0, 10);
+
+/**
+ * What people write to us about, with the time we have to answer (§34). `reason` sends the page they name to the moderators too.
+ * shortcut: 36 hours for a formal copyright notice is not in the bible; a lawyer should confirm it with the other clocks.
+ */
+export const GRIEVANCES = {
+  intimate: { minutes: 120, reason: "intimate", page: true, label: "Intimate pictures shared without consent, or a child in a sexual way" },
+  unlawful: { minutes: 180, reason: "illegal", page: true, label: "Content that is against the law" },
+  order: { minutes: 180, reason: "illegal", page: false, label: "A court or government order" },
+  copyright: { minutes: 2160, reason: "copyright", page: true, label: "Copyright: take down my work or picture" },
+  privacy: { minutes: 10_080, reason: null, page: false, label: "My personal data" },
+  gallery: { minutes: 10_080, reason: null, page: false, label: "A gallery, a purchase or a payment" },
+  other: { minutes: 10_080, reason: null, page: false, label: "Something else" },
+} as const;
+export type GrievanceKind = keyof typeof GRIEVANCES;
+export const GRIEVANCE_KINDS = Object.keys(GRIEVANCES) as GrievanceKind[];
+
+const PATHS: Record<string, Target> = { p: "post", artwork: "artwork", show: "show", g: "gallery" };
+
+/** The content behind an address of this site, or null when it is somewhere else. */
+export function pageTarget(address: string, site: string): { type: Target; key: string } | null {
+  if (!URL.canParse(address, site)) return null;
+  const url = new URL(address, site);
+  if (url.host !== new URL(site).host) return null;
+  const comment = /^#c-([0-9a-f-]{36})$/.exec(url.hash);
+  if (comment) return { type: "comment", key: comment[1]! };
+  const [, kind, key] = url.pathname.split("/");
+  const type = kind && Object.hasOwn(PATHS, kind) ? PATHS[kind]! : null;
+  return type && key ? { type, key } : null;
+}

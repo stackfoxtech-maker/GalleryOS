@@ -76,6 +76,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
           <span>{gallery.name}</span>
         )}
         <span className="spacer" />
+        <Link href="/help">Help</Link>
         <Link href="/app/new" className="button button-quiet">
           Add gallery
         </Link>

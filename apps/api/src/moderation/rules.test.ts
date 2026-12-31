@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowed, mentions, REASONS, suspicious } from "./rules.js";
+import { allowed, GRIEVANCES, mentions, pageTarget, REASONS, suspicious } from "./rules.js";
 
 test("legal clocks are the shortest and come first", () => {
   assert.equal(REASONS.intimate.minutes, 120);
@@ -25,4 +25,17 @@ test("mentions are gallery addresses, once each, and never emails", () => {
 test("only posts and works can be labelled or left out of lists", () => {
   assert.deepEqual(allowed("comment"), ["remove", "dismiss"]);
   assert.ok(allowed("artwork").includes("label"));
+});
+
+test("a complaint has the clock of the reason it is moderated for, or a shorter one", () => {
+  for (const g of Object.values(GRIEVANCES)) if (g.reason) assert.ok(g.minutes <= REASONS[g.reason].minutes, g.label);
+});
+
+test("an address names content on this site only", () => {
+  const site = "https://gallery.example";
+  assert.deepEqual(pageTarget("https://gallery.example/artwork/blue-1?via=x", site), { type: "artwork", key: "blue-1" });
+  assert.deepEqual(pageTarget("/g/studio-one/works", site), { type: "gallery", key: "studio-one" });
+  const id = "01a2ca7f-0a62-71fc-99c1-9171b35aef6d";
+  assert.deepEqual(pageTarget(`${site}/p/${id}#c-${id}`, site), { type: "comment", key: id });
+  for (const other of ["https://evil.example/artwork/blue-1", "https://gallery.example/", "https://gallery.example/about/x", "javascript:alert(1)", "https://[", "/constructor/x"]) assert.equal(pageTarget(other, site), null, other);
 });

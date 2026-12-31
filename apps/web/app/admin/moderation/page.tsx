@@ -11,6 +11,7 @@ interface Case {
   title: string;
   text: string | null;
   reason: string;
+  source: "report" | "screen" | "grievance";
   legal: boolean;
   due_at: string;
   outcome: string | null;
@@ -67,7 +68,7 @@ export default async function ModerationPage({ searchParams }: { searchParams: P
                     <span className={Date.parse(c.due_at) < Date.now() ? "error" : undefined}>{left(c.due_at)}</span>
                   </td>
                 )}
-                <td>{[c.reports && `${c.reports} ${c.reports === 1 ? "report" : "reports"}`, c.before && `${c.before} earlier ${c.before === 1 ? "decision" : "decisions"} against them`].filter(Boolean).join(", ") || "Automatic check"}</td>
+                <td>{[c.reports && `${c.reports} ${c.reports === 1 ? "report" : "reports"}`, c.before && `${c.before} earlier ${c.before === 1 ? "decision" : "decisions"} against them`].filter(Boolean).join(", ") || (c.source === "grievance" ? "Complaint" : "Automatic check")}</td>
               </tr>
             ))}
           </tbody>

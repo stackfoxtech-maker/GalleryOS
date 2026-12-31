@@ -329,6 +329,9 @@ section.stack,
 section.card {
   margin-bottom: var(--s-6);
 }
+table + section.card {
+  margin-top: var(--s-6);
+}
 fieldset.plain {
   border: 0;
   padding: 0;
@@ -950,6 +953,9 @@ td {
 .site-footer {
   border-top: 1px solid var(--line);
   padding: var(--s-6);
+}
+.site-footer nav + nav {
+  margin-top: var(--s-4);
 }
 .site-footer ul {
   list-style: none;

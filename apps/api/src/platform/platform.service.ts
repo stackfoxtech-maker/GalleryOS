@@ -59,6 +59,7 @@ export class PlatformService {
       roles,
       waiting: (await tx.query("SELECT (SELECT count(*) FROM gallery_profiles WHERE submitted_at IS NOT NULL) + (SELECT count(*) FROM verification_requests WHERE status IN ('waiting','in_review')) AS n")).rows[0].n,
       moderation: (await tx.query("SELECT count(*) AS n FROM moderation_cases WHERE status IN ('open','appealed')")).rows[0].n,
+      grievances: (await tx.query("SELECT count(*) AS n FROM grievances WHERE status <> 'resolved'")).rows[0].n,
       claims: (await tx.query("SELECT (SELECT count(*) FROM listing_claims WHERE status = 'waiting') + (SELECT count(*) FROM removal_requests WHERE closed_at IS NULL) AS n")).rows[0].n,
     }));
   }

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CATEGORIES } from "./browse";
 import { SearchBox } from "./search-box";
 
-/** The frame of every page a visitor sees: H1 and H17 of §9.1. shortcut: help and legal links join with their pages. */
+/** The frame of every page a visitor sees: H1 and H17 of §9.1. */
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <>
@@ -41,6 +41,22 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
             </li>
             <li>
               <Link href="/auth?next=/app/new">List your gallery</Link>
+            </li>
+          </ul>
+        </nav>
+        <nav aria-label="Help and policies">
+          <ul>
+            <li>
+              <Link href="/help">Help</Link>
+            </li>
+            <li>
+              <Link href="/help/complaint">Complaints and takedowns</Link>
+            </li>
+            <li>
+              <Link href="/legal">Grievance officer, terms and policies</Link>
+            </li>
+            <li>
+              <Link href="/legal/privacy">Privacy</Link>
             </li>
           </ul>
         </nav>

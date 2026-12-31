@@ -5,8 +5,8 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { reasonLabel } from "../moderation/rules.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -56,6 +56,11 @@ async function agreementAnswer(tx: Tx, id: string): Promise<Email | null> {
   if (!row || !["signed", "declined"].includes(row.status)) return null;
   const to = await staff(tx, "consignment.agreement.write", row.sent_by);
   return to.length ? agreementAnswered(row, to, `${config.publicWebUrl}/app/consignments/${row.id}`) : null;
+}
+
+async function ticket(tx: Tx, id: string) {
+  const row = (await tx.query("SELECT * FROM grievance_mail($1)", [id])).rows[0];
+  return row && { ...row, kind: GRIEVANCES[row.kind as GrievanceKind].label };
 }
 
 /** What each event sends; null when there is no longer anything to say. */
@@ -195,6 +200,20 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
   async "moderation.reported"(tx, id) {
     const row = (await tx.query("SELECT * FROM report_mail($1)", [id])).rows[0];
     return row ? reportAnswered(row, [row.email]) : null;
+  },
+
+  /** "Every ticket gets an acknowledgement" (S-PUB-23). */
+  async "grievance.received"(tx, id) {
+    const row = await ticket(tx, id);
+    return row?.email ? grievanceReceived(row, [row.email], config.publicWebUrl) : null;
+  },
+  async "grievance.answered"(tx, id) {
+    const row = await ticket(tx, id);
+    return row?.email && row.answer ? grievanceAnswered(row, [row.email], config.publicWebUrl) : null;
+  },
+  async "grievance.urgent"(tx, id) {
+    const row = await ticket(tx, id);
+    return row && row.status !== "resolved" && row.team.length ? grievanceUrgent(row, row.team, config.publicWebUrl) : null;
   },
 
   /** To the owners and the person who signed in. */

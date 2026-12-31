@@ -12,7 +12,8 @@ interface Case {
   type: string;
   title: string;
   reason: string;
-  source: "report" | "screen";
+  source: "report" | "screen" | "grievance";
+  tickets: { id: string; number: string; at: string }[];
   text: string | null;
   url: string;
   images: string[];
@@ -176,10 +177,15 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </section>
       )}
 
-      {c.reports.length > 0 && (
+      {c.reports.length + c.tickets.length > 0 && (
         <section aria-labelledby="reports">
           <h2 id="reports">Reports</h2>
           <ul className="timeline">
+            {c.tickets.map((t) => (
+              <li key={t.id}>
+                <Link href={`/admin/grievances/${t.id}`}>Complaint {t.number}</Link> <span className="hint">{when(t.at)}</span>
+              </li>
+            ))}
             {c.reports.map((r, i) => (
               <li key={i}>
                 <strong>{r.name}</strong>: {r.reason} <span className="hint">{when(r.at)}</span>
@@ -209,7 +215,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         <h2 id="log">Log</h2>
         <ul className="timeline">
           <li>
-            {c.source === "screen" ? "Held by the automatic check" : "First reported"} <span className="hint">{when(c.created_at)}</span>
+            {{ screen: "Held by the automatic check", report: "First reported", grievance: "Complaint received" }[c.source]} <span className="hint">{when(c.created_at)}</span>
           </li>
           {c.history.map((h, i) => (
             <li key={i}>

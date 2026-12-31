@@ -18,3 +18,14 @@ export const TARGETS = { post: "post", comment: "comment", artwork: "artwork", s
 export type Target = keyof typeof TARGETS;
 
 export const OUTCOMES: Record<string, string> = { remove: "Taken down", restrict: "Left out of lists, search and feeds", label: "Labelled", dismiss: "Nothing wrong" };
+
+/** What a complaint can be about, with the time to answer (the API's GRIEVANCES in moderation/rules.ts). */
+export const GRIEVANCES: Record<string, { label: string; time: string }> = {
+  copyright: { label: "Copyright: take down my work or picture", time: "36 hours" },
+  gallery: { label: "A gallery, a purchase or a payment", time: "7 days" },
+  privacy: { label: "My personal data", time: "7 days" },
+  intimate: { label: "Intimate pictures shared without consent, or a child in a sexual way", time: "2 hours" },
+  unlawful: { label: "Content that is against the law", time: "3 hours" },
+  order: { label: "A court or government order", time: "3 hours" },
+  other: { label: "Something else", time: "7 days" },
+};

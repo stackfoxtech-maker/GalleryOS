@@ -59,6 +59,7 @@ export class ModerationService {
           [id, c.target_type, c.target_id, c.tenant_id, c.author_id],
         )
       ).rows;
+      const tickets = (await tx.query("SELECT id, number, created_at AS at FROM grievances WHERE case_id = $1 ORDER BY created_at", [id])).rows;
       const history = (await tx.query("SELECT action, at, diff->>'note' AS note, platform_name(actor_id) AS by FROM audit_log WHERE tenant_id IS NULL AND entity = 'moderation_case' AND entity_id = $1 ORDER BY at", [id])).rows;
       const { title, text, url } = c.snapshot;
       const now = c.now && { text: c.now.text as string | null, images: images(c.now.images), public: c.now.public as boolean };
@@ -77,6 +78,7 @@ export class ModerationService {
         before: c.before,
         limit,
         reports: reports.map((r) => ({ ...r, reason: reasonLabel(r.reason) })),
+        tickets,
         others: others.map(named),
         history,
         allowed: allowed(c.target_type),

@@ -311,8 +311,10 @@ ${webUrl}/app
   };
 }
 
+const moment = (at: Date) => at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+
 export function caseUrgent(c: { case_id: string; title: string; severity: number; status: string; due_at: Date }, to: string[], webUrl: string): Email {
-  const due = c.due_at.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  const due = moment(c.due_at);
   return {
     to,
     subject: `${c.severity === 1 ? "Legal deadline" : "Deadline"} ${due}: ${line(c.title, 60)}`,
@@ -363,6 +365,55 @@ export function reportAnswered(r: { title: string; outcome: string }, to: string
     text: `Thank you for your report about "${line(r.title)}".
 
 ${r.outcome === "dismiss" ? "We looked at it and found nothing against our rules, so it stays as it is." : "We looked at it and acted on it."}
+`,
+  };
+}
+
+interface Ticket {
+  id: string;
+  number: string;
+  kind: string;
+  due_at: Date;
+  status: string;
+  answer: string | null;
+  review: string | null;
+  review_note: string | null;
+}
+
+export function grievanceReceived(g: Ticket, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `We have your message: ${g.number}`,
+    text: `We have your message about: ${g.kind}
+
+Your ticket number is ${g.number}. Anyone who has it can read our answer, so keep it to yourself.
+We will answer by ${moment(g.due_at)} (India time). To see where it is:
+${webUrl}/help/ticket?number=${g.number}
+`,
+  };
+}
+
+export function grievanceAnswered(g: Ticket, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Our answer to ${g.number}`,
+    text: `${g.review ? g.review_note : g.answer}
+
+${g.review ? "This is our answer to your appeal, by someone who did not give the first answer." : "If you do not agree, you can appeal within 30 days. Someone else will look at it:"}
+${webUrl}/help/ticket?number=${g.number}
+`,
+  };
+}
+
+export function grievanceUrgent(g: Ticket, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Deadline ${moment(g.due_at)}: ${g.number}`,
+    text: `${g.status === "appealed" ? "An appeal" : "A complaint"} must be answered by ${moment(g.due_at)} (India time).
+
+${g.kind}
+
+${webUrl}/admin/grievances/${g.id}
 `,
   };
 }
