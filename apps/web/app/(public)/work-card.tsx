@@ -29,10 +29,10 @@ export const price = (p: { minor: number; currency: string }) =>
 /** The API sends no price unless the gallery shows it. */
 export const priceLine = (w: Pick<Work, "status" | "price">) => (w.status === "available" ? (w.price ? price(w.price) : "Price on request") : AVAILABILITY[w.status]);
 
-/** A list of works. Every work names its gallery (S-PUB-07), except on that gallery's own pages. */
-export function WorkGrid({ works, ownPage = false }: { works: Work[]; ownPage?: boolean }) {
+/** A list of works. Every work names its gallery (S-PUB-07), except on that gallery's own pages. A rail is one row that scrolls. */
+export function WorkGrid({ works, ownPage = false, rail = false }: { works: Work[]; ownPage?: boolean; rail?: boolean }) {
   return (
-    <ul className="works">
+    <ul className={rail ? "works works-rail" : "works"}>
       {works.map((w) => (
         <li key={w.slug}>
           <Link href={`/artwork/${w.slug}`} className="work-image">

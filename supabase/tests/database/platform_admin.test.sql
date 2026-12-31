@@ -61,9 +61,9 @@ RESET ROLE;
 UPDATE tenants SET status = 'suspended' WHERE id = '00000000-0000-0000-0000-00000000000a';
 SELECT is(tenant_locked('00000000-0000-0000-0000-00000000000a'), true, 'a suspended gallery is');
 
-UPDATE verification_documents SET delete_after = current_date - 1;
+UPDATE verification_documents SET delete_after = current_date - 1 WHERE tenant_id = '00000000-0000-0000-0000-00000000000a';
 SELECT tidy_verification();
-SELECT is((SELECT data_enc FROM verification_documents), NULL, 'a document past its retention date is wiped');
+SELECT is((SELECT data_enc FROM verification_documents WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'), NULL, 'a document past its retention date is wiped');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CATEGORIES } from "./browse";
+import { SearchBox } from "./search-box";
 
-/** The frame of every page a visitor sees. */
+/** The frame of every page a visitor sees: H1 and H17 of §9.1. shortcut: shows, feed, help and legal links join with their pages. */
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <>
@@ -12,10 +14,32 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
         <Link href="/" className="brand">
           Gallery OS
         </Link>
+        <nav aria-label="Main" className="row-actions">
+          <Link href="/artworks">Artworks</Link>
+          <Link href="/galleries">Galleries</Link>
+        </nav>
         <span className="spacer" />
+        <SearchBox />
         <Link href="/auth">Sign in</Link>
       </header>
       {children}
+      <footer className="site-footer">
+        <nav aria-label="Browse by medium">
+          <ul>
+            {Object.entries(CATEGORIES).map(([value, name]) => (
+              <li key={value}>
+                <Link href={`/artworks?category=${value}`}>{name}</Link>
+              </li>
+            ))}
+            <li>
+              <Link href="/galleries">All galleries</Link>
+            </li>
+            <li>
+              <Link href="/auth?next=/app/new">List your gallery</Link>
+            </li>
+          </ul>
+        </nav>
+      </footer>
     </>
   );
 }
