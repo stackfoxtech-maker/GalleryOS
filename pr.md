@@ -1,10 +1,11 @@
-Interns prepare works as drafts for somebody else to finish (S-INV-03 "INT(draft)", §6.5 "D").
+The page behind a printed code or tag (S-PUB-18) now shows pictures of the work being made.
 
-The role table always said interns may draft works, pictures and links, but every such request was refused.
+- A picture of a work can be marked **Being made**, next to "A detail", "The back" and the others.
+- The story page shows those pictures under **How it was made** (यह कैसे बनी), after the voice note and videos. They load only when the visitor scrolls to them, so the first view stays as fast as before.
+- Pictures that only the team sees stay off the page, and the main picture is not repeated.
 
-- An intern can add works and artists, with pictures and links, also from the Create menu and offline.
-- Such a work is always a draft, without a price. Somebody else sets the availability and price, and publishes it. They find it under "Works still in draft" on the dashboard, as before.
-- The intern can change it while it is a draft that is not public. After that they can read it, and the API refuses changes.
-- Publishing, bulk changes, archiving and editing artists stay closed to interns.
+One migration: `media.role` accepts `process`.
 
-**Tests:** 102 unit tests, all 53 end-to-end suites (one new), and the pages looked at wide and on a phone. No migration.
+**Checked:** 102 unit tests, 926 database tests, all 53 end-to-end suites. The link suite now checks order, descriptions, and that a private picture does not appear.
+
+**Not checked:** how it looks with real photos; that needs the Cloudinary account.

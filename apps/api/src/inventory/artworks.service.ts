@@ -67,7 +67,7 @@ export interface NewImage {
   credit: string | null;
 }
 
-export const IMAGE_ROLES = ["view", "detail", "back", "signature", "installation", "condition"] as const;
+export const IMAGE_ROLES = ["view", "detail", "back", "signature", "installation", "process", "condition"] as const;
 export const IMAGE_RIGHTS = ["owned", "licensed", "artist_permission", "unknown"] as const;
 
 /** What is said about a picture. The last four are only for pictures of works; left out, they stay as they are. */

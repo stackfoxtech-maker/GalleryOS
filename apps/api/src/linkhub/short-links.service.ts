@@ -159,7 +159,8 @@ export class ShortLinksService {
         gallery: (await tx.query("SELECT slug, phone FROM listed_galleries WHERE tenant_id = $1", [row.tenant_id])).rows[0],
       };
     });
-    const key: string | undefined = work?.images?.[0]?.key;
+    const images: { key: string; role: string; alt: string | null }[] = work?.images ?? [];
+    const key = images[0]?.key;
     return {
       ...(work && !work.gone && {
         artwork: {
@@ -174,6 +175,7 @@ export class ShortLinksService {
           price: work.price,
           links,
           image: key && config.cloudinary ? imageUrl(config.cloudinary, key, "large") : null,
+          process: images.slice(1).flatMap((i) => (i.role === "process" && config.cloudinary ? [{ url: imageUrl(config.cloudinary, i.key, "large"), alt: i.alt }] : [])),
         },
       }),
       code,

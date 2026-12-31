@@ -5,6 +5,7 @@ export const IMAGE_ROLES: Record<string, string> = {
   back: "The back",
   signature: "The signature",
   installation: "Installed in a room",
+  process: "Being made",
   condition: "Its condition",
 };
 export const IMAGE_RIGHTS: Record<string, string> = {

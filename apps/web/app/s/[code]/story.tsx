@@ -26,6 +26,8 @@ export interface Story {
     status: string;
     price: { minor: number; currency: string } | null;
     image: string | null;
+    /** Pictures of the work being made. */
+    process: { url: string; alt: string | null }[];
     links: PublicLink[];
   };
 }
@@ -33,7 +35,7 @@ export type Lang = "en" | "hi";
 
 const TEXT: Record<
   Lang,
-  { status: Record<string, string>; onRequest: string; ask: string; artist: string; about: string; thanks: string; askGallery: string; gallery: string; page: string; call: string; media: Words; tags: Record<Verdict, string> }
+  { status: Record<string, string>; onRequest: string; ask: string; artist: string; about: string; process: string; thanks: string; askGallery: string; gallery: string; page: string; call: string; media: Words; tags: Record<Verdict, string> }
 > = {
   en: {
     status: { on_hold: "On hold", reserved: "Reserved", sold: "Sold", on_loan: "On loan", not_for_sale: "Not for sale" },
@@ -41,6 +43,7 @@ const TEXT: Record<
     ask: "Ask about this work or save it",
     artist: "More from {artist}",
     about: "About the work",
+    process: "How it was made",
     thanks: "Thank you for scanning",
     askGallery: "This has no page yet. The gallery can tell you more.",
     gallery: "See the gallery",
@@ -62,6 +65,7 @@ const TEXT: Record<
     ask: "इस कृति के बारे में पूछें या सहेजें",
     artist: "{artist} की और कृतियाँ",
     about: "कृति के बारे में",
+    process: "यह कैसे बनी",
     thanks: "स्कैन करने के लिए धन्यवाद",
     askGallery: "इसका पेज अभी नहीं है। गैलरी आपको और बता सकती है।",
     gallery: "गैलरी देखें",
@@ -118,6 +122,14 @@ export function StoryView({ story, first }: { story: Story; first: Lang }) {
           {inLanguage(w.links, lang).map((l) => (
             <MediaLink key={l.id} link={l} words={t.media} code={story.code} />
           ))}
+          {w.process.length > 0 && (
+            <section aria-labelledby="process">
+              <h2 id="process">{t.process}</h2>
+              {w.process.map((p, i) => (
+                <img key={p.url} src={p.url} alt={p.alt || `${t.process}, ${i + 1}`} loading="lazy" className="story-image" />
+              ))}
+            </section>
+          )}
           {w.about && (
             <section aria-labelledby="about">
               <h2 id="about">{t.about}</h2>
