@@ -275,6 +275,9 @@ export default async function ShowPage({ params, searchParams }: { params: Promi
         </section>
       )}
 
+      <p>
+        <Link href={`/app/shows/${show.id}/links`}>Videos and links</Link>: films, talks, posts and press, for the public page
+      </p>
       <Images kind="exhibitions" id={show.id} images={show.images} edit={live && gallery.permissions.includes("inventory.media.write")} />
 
       {edit && (

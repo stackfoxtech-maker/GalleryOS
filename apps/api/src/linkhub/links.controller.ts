@@ -1,10 +1,10 @@
 import { Body, Controller, Delete, Get, Header, Headers, HttpCode, Param, Post, Put, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
 import { oneOf, text, uuid } from "../common/input.js";
-import { invalid } from "../common/problem.js";
+import { invalid, Problem } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { normalizeCode } from "./code.js";
-import { LANGUAGES, LinksService, RIGHTS, ROLES, VISIBILITIES, type LinkDetails } from "./links.service.js";
+import { ABOUT, LANGUAGES, LinksService, RIGHTS, ROLES, VISIBILITIES, type About, type LinkDetails } from "./links.service.js";
 import { BOT } from "./short-links.service.js";
 
 type Json = Record<string, unknown> | undefined;
@@ -28,37 +28,42 @@ function details(body: Json): LinkDetails {
   };
 }
 
-/** S-LNK-01 (bible: /v1/artworks/{id}/links). */
+function about(value: string): About {
+  if (!Object.hasOwn(ABOUT, value)) throw new Problem(404, "not_found", "Not found");
+  return value as About;
+}
+
+/** S-LNK-01 (bible: /v1/artworks/{id}/links); the same for /v1/artists and /v1/exhibitions. */
 @Controller("v1")
 @UseGuards(AuthGuard)
 export class LinksController {
   constructor(private readonly links: LinksService) {}
 
-  @Get("artworks/:id/links")
+  @Get(":about/:id/links")
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Param("id") id: string) {
-    return this.links.list(actor, uuid("id", id));
+  list(@CurrentActor() actor: Actor, @Param("about") of: string, @Param("id") id: string) {
+    return this.links.list(actor, about(of), uuid("id", id));
   }
 
-  @Post("artworks/:id/links/presign")
+  @Post(":about/:id/links/presign")
   @HttpCode(200)
-  presign(@CurrentActor() actor: Actor, @Param("id") id: string) {
-    return this.links.presign(actor, uuid("id", id));
+  presign(@CurrentActor() actor: Actor, @Param("about") of: string, @Param("id") id: string) {
+    return this.links.presign(actor, about(of), uuid("id", id));
   }
 
   /** An address in `url`, or the proof of an upload in `file`. */
-  @Post("artworks/:id/links")
-  add(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Json) {
-    const work = uuid("id", id);
+  @Post(":about/:id/links")
+  add(@CurrentActor() actor: Actor, @Param("about") of: string, @Param("id") value: string, @Body() body: Json) {
+    const [kind, id] = [about(of), uuid("id", value)];
     const file = body?.file as Json;
-    if (!file) return this.links.addAddress(actor, work, text("url", body?.url, 2000, true)!, details(body));
+    if (!file) return this.links.addAddress(actor, kind, id, text("url", body?.url, 2000, true)!, details(body));
     const upload = {
       kind: oneOf("file.kind", file.kind, ["video", "audio"] as const),
       public_id: text("file.public_id", file.public_id, 300, true)!,
       version: String(file.version ?? ""),
       signature: text("file.signature", file.signature, 100, true)!,
     };
-    return this.links.addFile(actor, work, upload, details(body));
+    return this.links.addFile(actor, kind, id, upload, details(body));
   }
 
   @Put("links/:id")

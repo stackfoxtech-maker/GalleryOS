@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import type { About } from "../../../../../../lib/links";
 import { sendToCloudinary } from "../../../../upload";
 import { addFile, presignFile } from "./actions";
 import { LinkFields, type Cover } from "./fields";
@@ -13,7 +14,7 @@ const MB = 100;
  * offers to record one.
  * shortcut: one request of up to 100 MB; send it in parts when people upload over bad connections and need to resume.
  */
-export function FileUpload({ work, covers }: { work: string; covers: Cover[] }) {
+export function FileUpload({ kind: about, id, covers }: { kind: About; id: string; covers: Cover[] }) {
   const router = useRouter();
   const [status, setStatus] = useState<{ error?: string; note?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -31,10 +32,10 @@ export function FileUpload({ work, covers }: { work: string; covers: Cover[] }) 
     setBusy(true);
     setStatus({ note: "Uploading…" });
     try {
-      const signed = await presignFile(work);
+      const signed = await presignFile(about, id);
       if (!signed.data) throw new Error(signed.error);
       const { public_id, version, signature } = await sendToCloudinary(file, signed.data);
-      const saved = await addFile(work, { kind, public_id, version, signature }, data);
+      const saved = await addFile(about, id, { kind, public_id, version, signature }, data);
       if (saved.error) throw new Error(saved.error);
       form.reset();
       setStatus({ note: "Added." });
@@ -53,7 +54,7 @@ export function FileUpload({ work, covers }: { work: string; covers: Cover[] }) 
           <label htmlFor="media">Video or voice note, up to {MB} MB</label>
           <input id="media" name="media" type="file" accept="video/*,audio/*" required />
         </div>
-        <LinkFields at="file" covers={covers} file />
+        <LinkFields kind={about} at="file" covers={covers} file />
         <button type="submit">Upload</button>
       </fieldset>
       <p aria-live="polite" className={status.error ? "error" : "hint"}>

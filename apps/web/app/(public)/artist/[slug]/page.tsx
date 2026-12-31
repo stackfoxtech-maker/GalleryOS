@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ENTRY_LABELS } from "../../../../lib/artists";
+import type { PublicLink } from "../../../../lib/links";
 import { jsonLd, pageOf, paragraphs, publicApi } from "../../../../lib/public";
+import { MediaLink } from "../../../media-link";
 import { FollowButton } from "../../follow";
 import { showDates, type ShowItem } from "../../show-card";
 import { Pages, WorkGrid, type Work } from "../../work-card";
@@ -18,6 +20,9 @@ interface Artist {
   instagram: string | null;
   portrait: { image: string | null; alt: string | null; credit: string | null } | null;
   entries: { kind: keyof typeof ENTRY_LABELS; year: number | null; title: string; place: string | null; url: string | null }[];
+  links: PublicLink[];
+  /** How many works can be bought now. */
+  available: number;
   bio: { text: string; gallery: string } | null;
   galleries: { slug: string; name: string; city: string | null; works: number; represented: boolean }[];
   shows: ShowItem[];
@@ -36,7 +41,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 /**
  * S-PUB-07 artist profile: one page across every gallery that shows them.
- * shortcut: no videos or waitlist of their own yet; artists claim and edit their page in R2.
+ * shortcut: "tell me" is a message to a gallery; a waitlist for an artist with alerts of its own comes in R2, as does claiming the page.
  */
 export default async function ArtistPage({ params, searchParams }: Props) {
   const page = pageOf((await searchParams).page);
@@ -83,11 +88,33 @@ export default async function ArtistPage({ params, searchParams }: Props) {
           <p className="hint">Text from {artist.bio.gallery}</p>
         </section>
       )}
-      <section aria-labelledby="works">
+      <section aria-labelledby="works" className="stack">
         <h2 id="works">Works</h2>
+        {artist.available === 0 && (
+          <div className="card stack">
+            <p>
+              <strong>No work by {artist.name} is available now.</strong> Follow to see new ones in your feed, or ask a gallery to tell you when there is one:
+            </p>
+            <ul className="plain-list">
+              {artist.galleries.map((g) => (
+                <li key={g.slug}>
+                  <Link href={`/g/${g.slug}/visit?artist=${artist.slug}#message`}>Ask {g.name}</Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <WorkGrid works={artist.works} />
         <Pages page={page} more={artist.more} href={`/artist/${artist.slug}`} />
       </section>
+      {artist.links.length > 0 && (
+        <section aria-labelledby="media" className="measure">
+          <h2 id="media">Videos and links</h2>
+          {artist.links.map((l) => (
+            <MediaLink key={l.id} link={l} />
+          ))}
+        </section>
+      )}
       {artist.shows.length > 0 && (
         <section aria-labelledby="shows">
           <h2 id="shows">Exhibitions</h2>

@@ -1,4 +1,4 @@
-import { RIGHTS, ROLES, VISIBILITIES } from "../../../../../../lib/links";
+import { RIGHTS, ROLES, seenBy, type About } from "../../../../../../lib/links";
 
 export interface Saved {
   role: string;
@@ -33,7 +33,7 @@ function Select({ id, name, label, value, options, empty }: { id: string; name: 
 }
 
 /** What is asked about every link; `at` keeps the ids on a page apart. `file`: the gallery's own video or voice note. */
-export function LinkFields({ at, link, covers, file = false }: { at: string; link?: Saved; covers: Cover[]; file?: boolean }) {
+export function LinkFields({ kind, at, link, covers, file = false }: { kind: About; at: string; link?: Saved; covers: Cover[]; file?: boolean }) {
   return (
     <>
       <div className="field">
@@ -42,7 +42,7 @@ export function LinkFields({ at, link, covers, file = false }: { at: string; lin
       </div>
       <div className="grid-3 grid-wide">
         <Select id={`${at}-role`} name="role" label="What it is" value={link?.role} options={Object.entries(ROLES).map(([v, r]) => [v, r.label])} />
-        <Select id={`${at}-visibility`} name="visibility" label="Who sees it" value={link?.visibility} options={Object.entries(VISIBILITIES)} empty="As usual for this kind" />
+        <Select id={`${at}-visibility`} name="visibility" label="Who sees it" value={link?.visibility} options={Object.entries(seenBy(kind))} empty="As usual for this kind" />
         <Select id={`${at}-rights`} name="rights_basis" label="Whose it is" value={link?.rights_basis} options={Object.entries(RIGHTS).filter(([v]) => !file || v !== "third_party_link")} />
         <Select id={`${at}-language`} name="language" label="Language" value={link?.language} options={[["en", "English"], ["hi", "Hindi"]]} empty="None or both" />
         <Select id={`${at}-cover`} name="cover_media_id" label="Cover" value={link?.cover_media_id} options={covers.map((c) => [c.id, c.name])} empty="The main image" />

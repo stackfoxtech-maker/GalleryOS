@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Problem } from "../common/problem.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { cityOf } from "../discovery/words.js";
+import { profileLinks } from "../linkhub/links.service.js";
 import { CARD, card, picture } from "../presence/cards.js";
 import { openStatus } from "../presence/hours.js";
 import type { Pin } from "../presence/pin.js";
@@ -81,6 +82,7 @@ export class PublicShowsService {
         works_shown: s.works_shown,
         works_from: s.works_from,
         works: works.map(card),
+        links: await profileLinks(tx, "show", slug),
         images: images.map((m) => ({ large: picture(m.image_key, "large"), alt: m.image_alt, credit: m.credit, width: m.width_px, height: m.height_px })),
       };
     });

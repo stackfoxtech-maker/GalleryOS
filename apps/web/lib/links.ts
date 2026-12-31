@@ -1,4 +1,4 @@
-/** Videos, posts, press and voice notes about a work (bible §20). */
+/** Videos, posts, press and voice notes about a work, an artist or a show (bible §20). */
 export interface PublicLink {
   id: string;
   provider: string;
@@ -53,3 +53,16 @@ export const ROLES: Record<string, { label: string; usual: "public" | "story" | 
 };
 export const VISIBILITIES: Record<string, string> = { public: "Public page and story page", story: "Story page only", private: "Only the gallery" };
 export const RIGHTS: Record<string, string> = { own: "It is ours", artist_permitted: "The artist permitted it", third_party_link: "Somebody else's: link to it only" };
+
+/** What links can be about: its page in the console, and whether it has a story page too. */
+export const ABOUT = {
+  artworks: { page: "/app/inventory", list: "Inventory", story: true, where: "on the work's public page and after scanning its label", when: "once the work is public" },
+  artists: { page: "/app/artists", list: "Artists", story: false, where: "on the artist's public page, below the works", when: "once your gallery and a work by the artist are public" },
+  exhibitions: { page: "/app/shows", list: "Shows", story: false, where: "on the show's public page. Installation views, making-of videos and 3D stay hidden until its works are shown", when: "once the show is public" },
+} as const;
+export type About = keyof typeof ABOUT;
+export const usual = (kind: About, role: string) => {
+  const seen = ROLES[role]?.usual;
+  return seen === "story" && !ABOUT[kind].story ? "public" : seen;
+};
+export const seenBy = (kind: About): Record<string, string> => (ABOUT[kind].story ? VISIBILITIES : { public: "Everyone, on the public page", private: VISIBILITIES.private! });

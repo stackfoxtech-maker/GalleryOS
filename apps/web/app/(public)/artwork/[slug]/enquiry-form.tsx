@@ -11,12 +11,14 @@ interface Props {
   via?: string;
   /** The work is taken, so they can ask to hear when it is free again. */
   waitlist?: boolean;
+  /** To start with. */
+  message?: string;
   /** Email of the visitor's live session; they then skip the code. */
   signedInAs: string | null;
 }
 
 /** Submitting by hand keeps what was typed when React would reset the form; without JavaScript it still posts. */
-export function EnquiryForm({ about, gallery, via, waitlist = false, signedInAs }: Props) {
+export function EnquiryForm({ about, gallery, via, waitlist = false, message, signedInAs }: Props) {
   const [state, dispatch, pending] = useActionState(enquire, { step: "details" } as EnquiryState);
   const v = state.values;
   if (state.step === "sent") {
@@ -61,7 +63,7 @@ export function EnquiryForm({ about, gallery, via, waitlist = false, signedInAs 
           </div>
           <div className="field">
             <label htmlFor="enq-message">Message</label>
-            <textarea id="enq-message" name="message" rows={4} maxLength={2000} required defaultValue={v?.message} />
+            <textarea id="enq-message" name="message" rows={4} maxLength={2000} required defaultValue={v?.message ?? message} />
           </div>
           {waitlist && (
             <div className="choices field">

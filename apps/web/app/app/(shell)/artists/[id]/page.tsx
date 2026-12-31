@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Artist · Gallery OS" };
 
 /**
  * S-ART-02 artist record.
- * shortcut: sections on one page, not tabs; videos and links support only works; follow-ups are on the contact.
+ * shortcut: sections on one page, not tabs; follow-ups are on the contact.
  */
 export default async function ArtistPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -190,6 +190,9 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
       <section className="stack" aria-labelledby="cv">
         <h2 id="cv">CV and press</h2>
         <p className="hint">Shown on the artist’s public page.</p>
+        <p>
+          <Link href={`/app/artists/${artist.id}/links`}>Videos and links</Link>: films, interviews, posts and articles, for the same page
+        </p>
         {Object.entries(ENTRY_LABELS).map(([kind, label]) => {
           const entries = artist.entries.filter((e) => e.kind === kind);
           return (

@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Problem } from "../common/problem.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { showsWhere } from "../exhibitions/public-shows.service.js";
+import { profileLinks } from "../linkhub/links.service.js";
 import { CARD, card, picture } from "./cards.js";
 import { openStatus, type Opening } from "./hours.js";
 import type { Pin } from "./pin.js";
@@ -111,6 +112,9 @@ export class PublicService {
         instagram: first("instagram"),
         portrait: portrait ? { image: picture(portrait.portrait_key, "large"), alt: portrait.portrait_alt, credit: portrait.portrait_credit } : null,
         entries,
+        links: await profileLinks(tx, "artist", slug),
+        /** None: visitors can ask to hear when there is one. */
+        available: (await tx.query("SELECT count(*)::int AS n FROM listed_works WHERE artist_slug = $1 AND status = 'available'", [slug])).rows[0].n as number,
         bio: bio ? { text: bio.bio, gallery: bio.gallery_name } : null,
         galleries: records.map((r) => ({ slug: r.gallery_slug, name: r.gallery_name, city: r.gallery_city, works: r.works, represented: r.represented })),
         shows: await showsWhere(tx, "EXISTS (SELECT 1 FROM listed_show_works w WHERE w.show_id = s.id AND w.artist_slug = $1)", [slug], 50),

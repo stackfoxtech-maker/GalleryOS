@@ -301,7 +301,10 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
 
   /** To the person who added a link that stopped working. */
   async "link.broken"(tx, id) {
-    const row = (await tx.query("SELECT l.title, l.url, l.health, l.added_by, a.id AS work_id, a.title AS work FROM media_links l JOIN artworks a ON a.id = l.subject_id WHERE l.id = $1 AND l.health <> 'ok'", [id])).rows[0];
+    const row = (await tx.query(`SELECT l.title, l.url, l.health, l.added_by, coalesce(a.title, r.name, s.title) AS about,
+                CASE l.subject_type WHEN 'artwork' THEN 'inventory/' WHEN 'artist' THEN 'artists/' ELSE 'shows/' END || l.subject_id AS page
+           FROM media_links l LEFT JOIN artworks a ON l.subject_type = 'artwork' AND a.id = l.subject_id LEFT JOIN artists r ON l.subject_type = 'artist' AND r.id = l.subject_id
+           LEFT JOIN exhibitions s ON l.subject_type = 'show' AND s.id = l.subject_id WHERE l.id = $1 AND l.health <> 'ok'`, [id])).rows[0];
     const to = row ? await staff(tx, "inventory.link.write", row.added_by) : [];
     return to.length ? linkBroken(row, to, config.publicWebUrl) : null;
   },

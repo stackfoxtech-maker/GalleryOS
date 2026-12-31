@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { jsonLd, paragraphs } from "../../../../lib/public";
+import { MediaLink } from "../../../media-link";
 import { directions } from "../../g/[slug]/gallery";
 import { FollowButton } from "../../follow";
 import { openingTime, showDates, showDay, status } from "../../show-card";
@@ -24,7 +25,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * S-PUB-09 show page. The API sends no works before the preview day, so none can leak into the page.
- * shortcut: no videos, related events, RSVP or catalogue; they are R2.
+ * shortcut: no related events, RSVP or catalogue; they are R2.
  */
 export default async function ShowPage({ params }: Props) {
   const s = await loadShow((await params).slug);
@@ -107,6 +108,14 @@ export default async function ShowPage({ params }: Props) {
               </figure>
             ))}
           </div>
+        </section>
+      )}
+      {s.links.length > 0 && (
+        <section aria-labelledby="media" className="measure">
+          <h2 id="media">Videos and links</h2>
+          {s.links.map((l) => (
+            <MediaLink key={l.id} link={l} />
+          ))}
         </section>
       )}
       {s.credits && (
