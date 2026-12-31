@@ -1,7 +1,8 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../lib/console";
 
-/** Calls the API in the current gallery, for server actions; a refusal becomes a message by the form. */
+/** Calls the API in the current gallery, for server actions; a refusal becomes a message by the form. Steps that need a fresh sign-in ask for it, then return to the page. */
 export async function send<T>(path: string, method: string, body?: unknown): Promise<{ data?: T; error?: string }> {
   const { gallery } = await getContext();
   if (!gallery) redirect("/app/new");
@@ -9,6 +10,10 @@ export async function send<T>(path: string, method: string, body?: unknown): Pro
     return { data: await api<T>(path, { tenant: gallery.id, method, body }) };
   } catch (e) {
     if (!(e instanceof ApiError) || e.status >= 500) throw e;
+    if (e.problem?.code === "step_up_required") {
+      const from = (await headers()).get("referer");
+      redirect(`/auth?confirm=1&next=${encodeURIComponent(from ? new URL(from).pathname : "/app")}`);
+    }
     return { error: e.status === 400 ? e.message : [e.problem?.title, e.problem?.detail].filter(Boolean).join(". ") };
   }
 }

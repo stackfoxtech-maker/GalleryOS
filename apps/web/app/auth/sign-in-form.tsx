@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { signIn, type SignInState } from "./actions";
 
-export function SignInForm({ next }: { next: string }) {
+export function SignInForm({ next, email }: { next: string; email: string | null }) {
   const [state, action, pending] = useActionState(signIn, { step: "email" } as SignInState);
   const onCode = state.step === "code";
 
@@ -39,7 +39,7 @@ export function SignInForm({ next }: { next: string }) {
             name="email"
             type="email"
             autoComplete="email"
-            defaultValue={state.email}
+            defaultValue={state.email ?? email ?? undefined}
             required
             autoFocus
             aria-invalid={Boolean(state.error)}

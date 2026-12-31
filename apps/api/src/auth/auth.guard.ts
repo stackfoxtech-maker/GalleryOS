@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable, createParamDecorator } from "@nestjs/common";
 import type { Request } from "express";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { config } from "../config.js";
 import type { Actor } from "../db/db.service.js";
 import { Problem } from "../common/problem.js";
@@ -24,14 +24,19 @@ export class UserGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
     if (!token) throw new Problem(401, "unauthorized", "Sign in again");
-    let userId: string | undefined;
+    let claims: JWTPayload & { session_id?: string; amr?: { timestamp: number }[] };
     try {
-      ({ sub: userId } = (await jwtVerify(token, keys, { issuer, audience: "authenticated" })).payload);
+      claims = (await jwtVerify(token, keys, { issuer, audience: "authenticated" })).payload;
     } catch {
       throw new Problem(401, "unauthorized", "Sign in again");
     }
-    if (!userId) throw new Problem(401, "unauthorized", "Sign in again");
-    req.actor = { userId, tenantId: tenantHeader(req) };
+    if (!claims.sub || !claims.session_id) throw new Problem(401, "unauthorized", "Sign in again");
+    req.actor = {
+      userId: claims.sub,
+      tenantId: tenantHeader(req),
+      sessionId: claims.session_id,
+      signedInAt: Math.max(0, ...(claims.amr ?? []).map((a) => a.timestamp)),
+    };
     return true;
   }
 }

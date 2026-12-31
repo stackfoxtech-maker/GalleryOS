@@ -29,6 +29,13 @@ export function uploadForm(account: CloudinaryAccount, publicId: string, now = D
   };
 }
 
+/** The untouched original, for as long as an export lasts. */
+export function downloadUrl(account: CloudinaryAccount, publicId: string, expires: Date, now = Date.now()): string {
+  const params = { expires_at: Math.floor(expires.getTime() / 1000), public_id: publicId, timestamp: Math.floor(now / 1000), type: "authenticated" };
+  const query = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), signature: signParams(params, account.apiSecret), api_key: account.apiKey });
+  return `https://api.cloudinary.com/v1_1/${account.cloudName}/image/download?${query}`;
+}
+
 /** Cloudinary signs its upload answer over public_id and version, so the browser cannot claim an upload it did not make. */
 export function verifyUpload(account: CloudinaryAccount, publicId: string, version: string, signature: string): boolean {
   const expected = Buffer.from(signParams({ public_id: publicId, version }, account.apiSecret));

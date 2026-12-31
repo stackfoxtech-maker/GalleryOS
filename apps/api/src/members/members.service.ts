@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { requirePermission } from "../access/access.js";
+import { requireFresh } from "../auth/fresh.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
@@ -60,9 +61,7 @@ async function assertOwnerRemains(tx: Tx): Promise<void> {
 /**
  * S-SET-02 users, roles and access. A role change applies on the next request: every request reads
  * permissions from the database.
- * shortcut: one built-in role per person, no custom roles (R2), no session list or revocation, and no step-up
- * sign-in before granting finance or export roles; step-up and sessions come with the owner second factor
- * in the permissions PR.
+ * shortcut: one built-in role per person, no custom roles (R2).
  */
 @Injectable()
 export class MembersService {
@@ -100,6 +99,7 @@ export class MembersService {
   invite(actor: Actor, input: NewInvitation) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "settings.access.manage");
+      requireFresh(actor);
       const role = await roleId(tx, input.role);
       const member = await tx.query(
         `SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE lower(u.email) = $1 AND ${LIVE}`,
@@ -162,6 +162,7 @@ export class MembersService {
       const { rowCount } = await tx.query("SELECT 1 FROM memberships WHERE id = $1 AND status <> 'ended'", [id]);
       if (!rowCount) throw NOT_FOUND;
       if (change.role) {
+        requireFresh(actor);
         const role = await roleId(tx, change.role);
         await tx.query("DELETE FROM member_roles WHERE membership_id = $1", [id]);
         await tx.query("INSERT INTO member_roles (tenant_id, membership_id, role_id) VALUES (app_tenant(), $1, $2)", [id, role]);

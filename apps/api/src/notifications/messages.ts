@@ -115,3 +115,16 @@ ${webUrl}/app/approvals
 `,
   };
 }
+
+export function newDeviceEmail(s: { person: string; device: string; gallery: string; at: Date }, to: string[], webUrl: string): Email {
+  const at = s.at.toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  return {
+    to,
+    subject: `New device signed in to ${line(s.gallery)}`,
+    text: `${line(s.person)} signed in on a device we have not seen them use before: ${s.device}, ${at}.
+
+If this was expected, there is nothing to do. If not, end the session here:
+${webUrl}/app/settings/security
+`,
+  };
+}

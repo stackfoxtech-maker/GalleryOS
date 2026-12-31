@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { ACCESS_COOKIE, needsRefresh, sendCode, sessionCookies, verifyCode, type Session } from "../../../lib/auth";
 
 export interface EnquiryValues {
@@ -64,7 +64,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     const wrong = (error: string): EnquiryState => ({ step: "code", values, sentTo, error });
     const digits = String(code).replace(/\s/g, "");
     if (!/^\d{6}$/.test(digits)) return wrong("Enter the 6-digit code from the email.");
-    const res = await verifyCode(values.email, digits);
+    const res = await verifyCode(values.email, digits, (await headers()).get("user-agent")?.slice(0, 500) ?? "");
     if (res.status === 429) return wrong("Too many tries. Wait a minute, then try again.");
     if (!res.ok) return wrong("That code is wrong or has expired.");
     const session = (await res.json()) as Session;

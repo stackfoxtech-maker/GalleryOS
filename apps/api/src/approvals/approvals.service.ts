@@ -1,9 +1,11 @@
 import { Injectable } from "@nestjs/common";
+import { requireFresh } from "../auth/fresh.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
+import { ExportsService } from "../exports/exports.service.js";
 import { ArtworksService } from "../inventory/artworks.service.js";
 import { InvoicesService } from "../sales/invoices.service.js";
 import { PaymentsService, type Money } from "../sales/payments.service.js";
@@ -21,8 +23,7 @@ const rupees = (minor: number) => new Intl.NumberFormat("en-IN", { style: "curre
 
 /**
  * S-DSH-05: someone asks, someone else decides, and approving does it, in the approver's name and in one transaction.
- * shortcut: no fresh sign-in for a gallery's only approver yet (§6.8 comes with S-SET-06), and requests close when
- * someone next looks at the list rather than on the minute.
+ * shortcut: requests close when someone next looks at the list rather than on the minute.
  */
 @Injectable()
 export class ApprovalsService {
@@ -31,6 +32,7 @@ export class ApprovalsService {
     private readonly invoices: InvoicesService,
     private readonly payments: PaymentsService,
     private readonly artworks: ArtworksService,
+    private readonly exports: ExportsService,
   ) {}
 
   /** What the person can decide, and what they asked for themselves. */
@@ -76,11 +78,12 @@ export class ApprovalsService {
       if (self && (await approvers(tx, action)).some((a) => a.id !== actor.userId)) {
         throw new Problem(403, "self_approval", "Someone else has to decide this", "You asked for it, and another person can approve it");
       }
+      if (self && approve) requireFresh(actor); // the single-approver rule, §6.7
       await tx.query("UPDATE approvals SET status = $2, decided_by = app_user(), decided_at = now(), decision_note = $3, single_approver = $4 WHERE id = $1", [
         id, approve ? "approved" : "rejected", note, self,
       ]);
       await audit(tx, approve ? "approval.approve" : "approval.reject", "approval", id, { note, single_approver: self });
-      if (approve) await this.run(tx, actor, action, row.entity_id, row.payload, row.reason);
+      if (approve) await this.run(tx, actor, action, row.entity_id, row.payload, row.reason, id);
       if (!self) await emit(tx, "approval.decided", id, {});
       return { id, status: approve ? "approved" : "rejected" };
     });
@@ -129,6 +132,13 @@ export class ApprovalsService {
         const p = await this.payments.find(tx, entityId);
         return `Refund ${rupees(payload.amount as number)} of ${p.receipt_number}, ${p.buyer_name}`;
       }
+      case "inventory_export":
+      case "contact_export": {
+        const me = (await tx.query("SELECT id, display_name FROM users WHERE id = app_user()")).rows[0];
+        if (me.id !== entityId) throw NOT_FOUND;
+        const [kind, what] = action === "contact_export" ? (["contacts", "contacts"] as const) : (["inventory", "works"] as const);
+        return `Let ${me.display_name} download a list of ${await this.exports.size(tx, kind)} ${what}`;
+      }
       default: {
         const w = (await tx.query("SELECT title, inventory_no, retail_price_minor FROM artworks WHERE id = $1", [entityId])).rows[0];
         if (!w) throw NOT_FOUND;
@@ -141,7 +151,7 @@ export class ApprovalsService {
   }
 
   /** Each of these checks the approver's own permission again. A refusal undoes the approval too. */
-  private async run(tx: Tx, actor: Actor, action: Action, id: string, payload: Record<string, unknown>, reason: string): Promise<unknown> {
+  private async run(tx: Tx, actor: Actor, action: Action, id: string, payload: Record<string, unknown>, reason: string, approvalId: string): Promise<unknown> {
     switch (action) {
       case "credit_note":
         return this.invoices.creditIn(tx, id, reason);
@@ -155,6 +165,10 @@ export class ApprovalsService {
         return this.artworks.setPublishedIn(tx, id, true);
       case "archive":
         return this.artworks.setArchivedIn(tx, id, true);
+      case "inventory_export":
+        return this.exports.allowIn(tx, "inventory", id, approvalId);
+      case "contact_export":
+        return this.exports.allowIn(tx, "contacts", id, approvalId);
     }
   }
 }

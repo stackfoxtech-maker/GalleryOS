@@ -4,7 +4,7 @@ import { Poller } from "../common/poller.js";
 import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
-import { approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -82,6 +82,16 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
       )
     ).rows[0];
     return row?.email ? approvalAnswer(row, [row.email], config.publicWebUrl) : null;
+  },
+
+  /** To the owners and the person who signed in. */
+  async "session.new_device"(tx, id) {
+    const row = (
+      await tx.query("SELECT l.at, l.diff->>'device' AS device, u.display_name AS person, u.email, t.name AS gallery FROM audit_log l JOIN users u ON u.id = l.actor_id JOIN tenants t ON t.id = l.tenant_id WHERE l.entity_id = $1 AND l.action = 'session.start' AND l.tenant_id = app_tenant()", [id])
+    ).rows[0];
+    if (!row) return null;
+    const to = [...new Set([...(await staff(tx, "audit.log.read", null)), row.email].filter(Boolean))];
+    return newDeviceEmail(row, to, config.publicWebUrl);
   },
 
   /** To the contact's advisor, or everyone who can answer when they have none. */

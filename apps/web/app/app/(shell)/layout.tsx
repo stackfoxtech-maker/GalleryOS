@@ -12,7 +12,7 @@ import { OfflineBanner } from "./offline-banner";
  */
 const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app", label: "Dashboard" },
-  { href: "/app/approvals", label: "Approvals", permission: ["approvals.decide", "credit_note", "refund", "discount", "price", "publish", "archive"] },
+  { href: "/app/approvals", label: "Approvals", permission: ["approvals.decide", "credit_note", "refund", "discount", "price", "publish", "archive", "inventory_export", "contact_export"] },
   { href: "/app/inventory", label: "Inventory", permission: "inventory.work.read" },
   { href: "/app/artists", label: "Artists", permission: "inventory.work.read" },
   { href: "/app/contacts", label: "Contacts", permission: "crm.contact.read" },
@@ -23,6 +23,8 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
   { href: "/app/settings/finance", label: "Tax and invoicing", permission: "finance.tax.configure" },
   { href: "/app/settings/access", label: "Users and access", permission: "settings.access.manage" },
+  { href: "/app/settings/data", label: "Import and export", permission: ["inventory.import.run", "data.export.full", "inventory_export", "contact_export"] },
+  { href: "/app/settings/security", label: "Security" },
 ];
 
 /**

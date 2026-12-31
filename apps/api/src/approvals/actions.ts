@@ -23,6 +23,9 @@ export const ACTIONS = {
   price: { entity: "artwork", needs: "inventory.price.write" },
   publish: { entity: "artwork", needs: "inventory.work.publish" },
   archive: { entity: "artwork", needs: "inventory.work.archive" },
+  // About the person who asks: they get the file.
+  inventory_export: { entity: "user", needs: "inventory.export.run" },
+  contact_export: { entity: "user", needs: "crm.contact.export" },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof ACTIONS;

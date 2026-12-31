@@ -12,14 +12,14 @@ export interface Session {
   expires_in: number;
 }
 
-function call(path: string, body: unknown, token?: string) {
+function call(path: string, body: unknown, more: Record<string, string> = {}) {
   return fetch(`${process.env.SUPABASE_URL}/auth/v1${path}`, {
     method: "POST",
     cache: "no-store",
     headers: {
       apikey: process.env.SUPABASE_PUBLISHABLE_KEY ?? "",
       "content-type": "application/json",
-      ...(token && { authorization: `Bearer ${token}` }),
+      ...more,
     },
     body: JSON.stringify(body),
   });
@@ -27,9 +27,11 @@ function call(path: string, body: unknown, token?: string) {
 
 /** Sends a one-time code. Creates the account if needed, so the answer never says whether one exists. */
 export const sendCode = (email: string) => call("/otp", { email, create_user: true });
-export const verifyCode = (email: string, token: string) => call("/verify", { type: "email", email, token });
+/** `device` is the browser's user agent: Supabase keeps it with the session, for the list of signed-in devices. */
+export const verifyCode = (email: string, token: string, device: string) => call("/verify", { type: "email", email, token }, { "user-agent": device });
 export const refreshSession = (refreshToken: string) => call("/token?grant_type=refresh_token", { refresh_token: refreshToken });
-export const signOutSession = (accessToken: string) => call("/logout", {}, accessToken);
+/** Ends this session only; other devices stay signed in. */
+export const signOutSession = (accessToken: string) => call("/logout?scope=local", {}, { authorization: `Bearer ${accessToken}` });
 
 const base = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/" } as const;
 

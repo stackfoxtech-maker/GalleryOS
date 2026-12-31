@@ -37,7 +37,18 @@ export class ApiError extends Error {
 }
 
 /** Calls the API as the signed-in user, inside `tenant` when given. Sends people to sign in when the session is gone. */
-export async function api<T>(path: string, init: { tenant?: string; method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: Init = {}): Promise<T> {
+  const res = await apiFetch(path, init);
+  return (res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text()) as T;
+}
+
+interface Init {
+  tenant?: string;
+  method?: string;
+  body?: unknown;
+}
+
+async function apiFetch(path: string, init: Init): Promise<Response> {
   const token = (await cookies()).get(ACCESS_COOKIE)?.value;
   if (!token) redirect("/auth");
   const res = await fetch(`${process.env.API_URL}${path}`, {
@@ -52,7 +63,27 @@ export async function api<T>(path: string, init: { tenant?: string; method?: str
   });
   if (res.status === 401) redirect("/auth");
   if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
-  return (res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text()) as T;
+  return res;
+}
+
+/** For a route that hands one of the API's files to the browser. `back` is where a fresh sign-in returns to. */
+export async function apiFile(path: string, back: string, fileName?: string): Promise<Response> {
+  const { gallery } = await getContext();
+  let res: Response;
+  try {
+    res = await apiFetch(path, { tenant: gallery?.id });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status >= 500) throw e;
+    if (e.problem?.code === "step_up_required") redirect(`/auth?confirm=1&next=${encodeURIComponent(back)}`);
+    return new Response(e.message, { status: e.status });
+  }
+  return new Response(res.body, {
+    headers: {
+      "content-type": res.headers.get("content-type") ?? "application/octet-stream",
+      "content-disposition": fileName ? `attachment; filename="${fileName}"` : (res.headers.get("content-disposition") ?? "attachment"),
+      "cache-control": "no-store",
+    },
+  });
 }
 
 /**

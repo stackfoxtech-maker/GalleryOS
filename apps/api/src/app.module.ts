@@ -9,6 +9,8 @@ import { ContactsService } from "./crm/contacts.service.js";
 import { EnquiriesController } from "./crm/enquiries.controller.js";
 import { EnquiriesService } from "./crm/enquiries.service.js";
 import { Db } from "./db/db.service.js";
+import { ExportsController } from "./exports/exports.controller.js";
+import { ExportsService } from "./exports/exports.service.js";
 import { HealthController } from "./health/health.controller.js";
 import { ArtistsService } from "./inventory/artists.service.js";
 import { ArtworksService } from "./inventory/artworks.service.js";
@@ -31,6 +33,8 @@ import { InvoicesController } from "./sales/invoices.controller.js";
 import { InvoicesService } from "./sales/invoices.service.js";
 import { PaymentsController } from "./sales/payments.controller.js";
 import { PaymentsService } from "./sales/payments.service.js";
+import { SecurityController } from "./security/security.controller.js";
+import { SecurityService } from "./security/security.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
 import { TaxSettingsController } from "./settings/tax-settings.controller.js";
@@ -59,7 +63,9 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ApprovalsController,
     EditionsController,
     ImportsController,
+    SecurityController,
+    ExportsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService],
 })
 export class AppModule {}

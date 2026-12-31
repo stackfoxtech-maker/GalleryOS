@@ -1,0 +1,205 @@
+import { Injectable } from "@nestjs/common";
+import { hasPermission, ownOnly, requirePermission } from "../access/access.js";
+import { requireFresh } from "../auth/fresh.js";
+import { toCsv } from "../common/csv.js";
+import { Problem } from "../common/problem.js";
+import { open } from "../common/secret-box.js";
+import { zip } from "../common/zip.js";
+import { config } from "../config.js";
+import { VISIBLE } from "../crm/contacts.service.js";
+import { audit } from "../db/audit.js";
+import { Db, type Actor, type Tx } from "../db/db.service.js";
+import { uuidv7 } from "../db/uuid.js";
+import { downloadUrl } from "../inventory/cloudinary.js";
+
+export type ExportKind = "full" | "inventory" | "contacts";
+export const EXPORT_KINDS = ["full", "inventory", "contacts"] as const;
+const NEEDS: Record<ExportKind, string> = { full: "data.export.full", inventory: "inventory.export.run", contacts: "crm.contact.export" };
+/** What a person must still be able to read when they download an export that someone approved. */
+const READS: Record<ExportKind, string> = { full: "data.export.full", inventory: "inventory.work.read", contacts: "crm.contact.read" };
+/** Working data, not records. Every other table with a gallery's rows is exported, also ones added later. */
+const NOT_RECORDS = ["outbox", "idempotency_keys", "imports"];
+
+type Row = Record<string, unknown>;
+interface Sheet {
+  head: string[];
+  rows: unknown[][];
+}
+
+const rupees = (minor: unknown) => (typeof minor === "number" ? (minor / 100).toFixed(2) : null);
+const cm = (mm: unknown) => (typeof mm === "number" ? mm / 10 : null);
+const csv = (s: Sheet) => toCsv([s.head, ...s.rows]);
+const NOT_FOUND = new Problem(404, "not_found", "Not found");
+
+const README = `This is everything Gallery OS holds for your gallery.
+
+For people
+  inventory.csv, contacts.csv, invoices.csv   open in any spreadsheet program
+  images.csv                                  a link to each original image; the links stop working when this export expires
+
+For another system
+  data/<table>.csv    every record, one file for each kind; ids link them to each other
+  data.json           the same records in one file, with amounts in paise (columns ending in _minor)
+
+In the CSV files amounts are in rupees (or the currency beside them), sizes in millimetres unless the column says cm, and times in UTC.
+people.csv lists the staff that ids such as created_by refer to. Tax ids (PAN) are included, so keep this file safe.
+`;
+
+/**
+ * S-SET-07: take data out. Asking needs a fresh sign-in or somebody's approval (§6.7); the link works for a day and
+ * only for that person.
+ * shortcut: built while it downloads and held in memory, so no copy is stored; make it a job that writes to private
+ * storage when a gallery's export takes longer than a request may. No scheduled copies or retention settings yet.
+ */
+@Injectable()
+export class ExportsService {
+  constructor(private readonly db: Db) {}
+
+  list(actor: Actor) {
+    return this.db.tx(actor, async (tx) => {
+      const { rows } = await tx.query(
+        `SELECT e.id, e.kind, e.created_at, e.expires_at, e.expires_at <= now() AS expired, e.downloads, e.row_counts, u.display_name AS by, e.requested_by = app_user() AS mine
+           FROM exports e JOIN users u ON u.id = e.requested_by WHERE e.requested_by = app_user() OR $1 ORDER BY e.id DESC LIMIT 50`,
+        [await hasPermission(tx, "data.export.full")],
+      );
+      return { exports: rows };
+    });
+  }
+
+  create(actor: Actor, kind: ExportKind) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, NEEDS[kind]);
+      requireFresh(actor);
+      return this.allowIn(tx, kind, actor.userId!, null);
+    });
+  }
+
+  /** For `userId` to download. The acting person must be allowed to export this themselves. */
+  async allowIn(tx: Tx, kind: ExportKind, userId: string, approvalId: string | null) {
+    await requirePermission(tx, NEEDS[kind]);
+    const id = uuidv7();
+    await tx.query("INSERT INTO exports (id, tenant_id, kind, requested_by, approval_id) VALUES ($1, app_tenant(), $2, $3, $4)", [id, kind, userId, approvalId]);
+    await audit(tx, "export.create", "export", id, { kind, for: userId });
+    return { id };
+  }
+
+  /** How many rows an export of this kind would hold for the acting person: what an approver is asked about. */
+  async size(tx: Tx, kind: "inventory" | "contacts"): Promise<number> {
+    return (await (kind === "inventory" ? this.inventory(tx) : this.contacts(tx))).rows.length;
+  }
+
+  download(actor: Actor, id: string): Promise<{ name: string; type: string; body: Buffer }> {
+    return this.db.tx(actor, async (tx) => {
+      const e = (await tx.query<{ kind: ExportKind; expires_at: Date }>("SELECT kind, expires_at FROM exports WHERE id = $1 AND requested_by = app_user()", [id])).rows[0];
+      if (!e) throw NOT_FOUND;
+      if (e.expires_at <= new Date()) throw new Problem(410, "expired", "This export has expired", "Ask for a new one");
+      await requirePermission(tx, READS[e.kind]);
+      const { name, today } = (await tx.query("SELECT slug AS name, to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS today FROM tenants WHERE id = app_tenant()")).rows[0];
+      let counts: Record<string, number>;
+      let body: Buffer;
+      if (e.kind === "full") {
+        const files = await this.everything(tx, actor.tenantId!, e.expires_at);
+        counts = files.counts;
+        body = zip(files.files);
+      } else {
+        const sheet = await (e.kind === "inventory" ? this.inventory(tx) : this.contacts(tx));
+        counts = { [e.kind]: sheet.rows.length };
+        body = Buffer.from(csv(sheet));
+      }
+      await tx.query("UPDATE exports SET downloads = downloads + 1, downloaded_at = now(), row_counts = $2 WHERE id = $1", [id, JSON.stringify(counts)]);
+      await audit(tx, "export.download", "export", id, { kind: e.kind, rows: counts });
+      return { name: `${name}-${e.kind}-${today}.${e.kind === "full" ? "zip" : "csv"}`, type: e.kind === "full" ? "application/zip" : "text/csv; charset=utf-8", body };
+    });
+  }
+
+  // --- the sheets for people ---------------------------------------------------------------------------------
+
+  /** Column names that an import recognises, so the file can go into another gallery. */
+  private async inventory(tx: Tx): Promise<Sheet> {
+    const [price, cost] = [await hasPermission(tx, "inventory.price.read"), await hasPermission(tx, "inventory.cost.read")];
+    const { rows } = await tx.query(
+      `SELECT a.*, r.name AS artist FROM artworks a JOIN artists r ON r.id = a.artist_id ORDER BY a.inventory_no`,
+    );
+    return {
+      head: [
+        "Inventory number", "Artist", "Title", "Year", "Medium", "Category", "Height (cm)", "Width (cm)", "Depth (cm)", "Edition size", "Availability", "Ownership",
+        ...(price ? ["Price"] : []), ...(cost ? ["Cost price"] : []), "Currency", "Description", "On the public site",
+      ],
+      rows: rows.map((a) => [
+        a.inventory_no, a.artist, a.title, a.year_made, a.medium, a.category, cm(a.height_mm), cm(a.width_mm), cm(a.depth_mm), a.edition_size, a.status.replaceAll("_", " "),
+        a.ownership.replaceAll("_", " "), ...(price ? [rupees(a.retail_price_minor)] : []), ...(cost ? [rupees(a.cost_price_minor)] : []), a.currency, a.about, a.published_at ? "yes" : "no",
+      ]),
+    };
+  }
+
+  private async contacts(tx: Tx): Promise<Sheet> {
+    const { rows } = await tx.query(
+      `SELECT c.*, u.display_name AS advisor FROM contacts c LEFT JOIN users u ON u.id = c.advisor_id WHERE c.merged_into IS NULL AND ${VISIBLE("$1")} ORDER BY c.full_name, c.id`,
+      [await ownOnly(tx, "crm.contact.read")],
+    );
+    return {
+      head: ["Name", "Email", "Phone", "Type", "Tags", "Interests", "Budget", "Advisor", "Added"],
+      rows: rows.map((c) => [c.full_name, c.email, c.phone, c.types.join("; "), c.tags.join("; "), c.interests.join("; "), c.budget_band, c.advisor, c.created_at]),
+    };
+  }
+
+  private async invoices(tx: Tx): Promise<Sheet> {
+    const { rows } = await tx.query(
+      `SELECT i.*, (SELECT sum(p.amount_minor) FROM payments p WHERE p.invoice_id = i.id AND p.status = 'captured') AS received,
+              (SELECT sum(r.amount_minor) FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.invoice_id = i.id) AS refunded
+         FROM invoices i ORDER BY i.issued_at NULLS LAST, i.id`,
+    );
+    return {
+      head: ["Number", "Kind", "Status", "Issued", "Due", "Buyer", "Buyer GSTIN", "Place of supply", "Before tax", "CGST", "SGST", "IGST", "Total", "Received", "Refunded", "Currency"],
+      rows: rows.map((i) => [
+        i.number, i.kind.replaceAll("_", " "), i.status, i.issued_at, i.due_on, i.buyer_name, i.buyer_gstin, i.place_of_supply,
+        ...[i.taxable_minor, i.cgst_minor, i.sgst_minor, i.igst_minor, i.total_minor, Number(i.received ?? 0), Number(i.refunded ?? 0)].map(rupees), i.currency,
+      ]),
+    };
+  }
+
+  // --- everything --------------------------------------------------------------------------------------------
+
+  private async everything(tx: Tx, tenantId: string, expires: Date) {
+    const { rows: tables } = await tx.query<{ name: string; columns: string[] }>(
+      `SELECT c.table_name AS name, array_agg(c.column_name::text ORDER BY c.ordinal_position) AS columns
+         FROM information_schema.columns c JOIN pg_class k ON k.oid = format('public.%I', c.table_name)::regclass AND k.relkind = 'r'
+        WHERE c.table_schema = 'public' AND has_table_privilege(k.oid, 'SELECT') AND NOT c.table_name = ANY ($1)
+          AND (c.table_name = 'tenants' OR EXISTS (SELECT 1 FROM information_schema.columns t WHERE t.table_schema = 'public' AND t.table_name = c.table_name AND t.column_name = 'tenant_id'))
+        GROUP BY c.table_name ORDER BY 1`,
+      [NOT_RECORDS],
+    );
+    const data: Record<string, Row[]> = {};
+    const files: Record<string, string> = { "README.txt": README };
+    for (const { name, columns } of tables) {
+      // Names come from the catalogue. The gallery is named here too, not only by row security: shared roles are not records.
+      const rows = (await tx.query<{ r: Row }>(`SELECT to_jsonb(t) AS r FROM "${name}" t WHERE ${name === "tenants" ? "id" : "tenant_id"} = app_tenant()`)).rows.map(({ r }) => {
+        for (const c of columns) {
+          if (!c.endsWith("_enc")) continue;
+          r[c.slice(0, -4)] = r[c] ? open(config.fieldKey, tenantId, Buffer.from(String(r[c]).slice(2), "hex")) : null;
+          delete r[c];
+        }
+        return r;
+      });
+      data[name] = rows;
+      const shown = columns.map((c) => (c.endsWith("_enc") ? c.slice(0, -4) : c)).filter((c) => c !== "tenant_id");
+      files[`data/${name}.csv`] = csv({
+        head: shown.map((c) => c.replace(/_minor$/, "")),
+        rows: rows.map((r) => shown.map((c) => (c.endsWith("_minor") ? rupees(r[c]) : r[c]))),
+      });
+    }
+    const people = (await tx.query("SELECT id, display_name, email, phone FROM users WHERE id IN (SELECT user_id FROM memberships)")).rows;
+    data.people = people;
+    files["people.csv"] = csv({ head: ["Id", "Name", "Email", "Phone"], rows: people.map((p) => [p.id, p.display_name, p.email, p.phone]) });
+    files["inventory.csv"] = csv(await this.inventory(tx));
+    files["contacts.csv"] = csv(await this.contacts(tx));
+    files["invoices.csv"] = csv(await this.invoices(tx));
+    const images = (await tx.query("SELECT m.storage_key, m.alt_text, m.credit, a.inventory_no, a.title FROM media m JOIN artworks a ON a.id = m.subject_id AND m.subject_type = 'artwork' ORDER BY a.inventory_no, m.sort_order")).rows;
+    files["images.csv"] = csv({
+      head: ["Inventory number", "Title", "Description", "Credit", "Link"],
+      rows: images.map((m) => [m.inventory_no, m.title, m.alt_text, m.credit, config.cloudinary && downloadUrl(config.cloudinary, m.storage_key, expires)]),
+    });
+    files["data.json"] = JSON.stringify(data);
+    return { files, counts: Object.fromEntries(Object.entries(data).flatMap(([name, rows]) => (rows.length ? [[name, rows.length]] : []))) };
+  }
+}

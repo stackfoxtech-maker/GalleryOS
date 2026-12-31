@@ -212,6 +212,7 @@ export class ArtworksService {
     // Cost is written only by people who may also see it.
     const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
     await this.checkHolds(tx, id, version, input);
+    const from = (await tx.query("SELECT retail_price_minor FROM artworks WHERE id = $1", [id])).rows[0]?.retail_price_minor;
     const { rows } = await tx.query(
       `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
               medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
@@ -220,7 +221,7 @@ export class ArtworksService {
               cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
               price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
               export_restriction = coalesce($25, export_restriction), version = version + 1, updated_at = now()
-        WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version`,
+        WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING retail_price_minor`,
       [
         id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
         input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
@@ -240,6 +241,7 @@ export class ArtworksService {
     }
     await syncAvailability(tx, id); // a new edition size may free a copy or use up the last one
     await audit(tx, "artwork.update", "artwork", id, input);
+    if (rows[0].retail_price_minor !== from) await audit(tx, "artwork.price", "artwork", id, { from, to: rows[0].retail_price_minor });
     return { id };
   }
 
@@ -325,9 +327,13 @@ export class ArtworksService {
   /** A new price on its own: how a manager's approved request is carried out (§6.7). */
   async setPriceIn(tx: Tx, id: string, price: number) {
     await requirePermission(tx, "inventory.price.write");
-    const { rowCount } = await tx.query("UPDATE artworks SET retail_price_minor = $2, version = version + 1, updated_at = now() WHERE id = $1 AND status <> 'archived'", [id, price]);
-    if (!rowCount) throw NOT_FOUND;
-    await audit(tx, "artwork.price", "artwork", id, { retail_price_minor: price });
+    const { rows } = await tx.query(
+      `UPDATE artworks a SET retail_price_minor = $2, version = version + 1, updated_at = now()
+         FROM (SELECT id, retail_price_minor FROM artworks WHERE id = $1 FOR UPDATE) old WHERE a.id = old.id AND a.status <> 'archived' RETURNING old.retail_price_minor AS was`,
+      [id, price],
+    );
+    if (!rows[0]) throw NOT_FOUND;
+    await audit(tx, "artwork.price", "artwork", id, { from: rows[0].was, to: price });
     return { id };
   }
 

@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Approvals · Gallery OS" };
 export interface Approval {
   id: string;
   action: Action;
-  entity: "invoice" | "payment" | "artwork";
+  entity: "invoice" | "payment" | "artwork" | "user";
   entity_id: string;
   summary: string;
   reason: string;
@@ -27,6 +27,7 @@ export interface Approval {
 }
 
 const LINKS = { invoice: "/app/invoices", payment: "/app/payments", artwork: "/app/inventory" };
+const link = (a: Approval) => (a.entity === "user" ? "/app/settings/data" : `${LINKS[a.entity]}/${a.entity_id}`);
 const ANSWERS = { pending: "Waiting", approved: "Approved", rejected: "Rejected", expired: "Ran out", cancelled: "Withdrawn" };
 
 /** S-DSH-05 approvals inbox. */
@@ -47,7 +48,7 @@ export default async function ApprovalsPage({ searchParams }: { searchParams: Pr
       {approvals.map((a) => (
         <section key={a.id} className="card stack" aria-labelledby={a.id}>
           <h2 id={a.id}>
-            <Link href={`${LINKS[a.entity]}/${a.entity_id}`}>{a.summary}</Link>
+            <Link href={link(a)}>{a.summary}</Link>
           </h2>
           <p>
             {a.mine ? "You asked" : `${a.requested_by} asked`}: {a.reason}

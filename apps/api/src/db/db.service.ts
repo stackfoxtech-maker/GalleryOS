@@ -1,5 +1,6 @@
 import { Injectable, OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
 import pg from "pg";
+import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
 
 export type Tx = pg.PoolClient;
@@ -15,6 +16,9 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (value) => {
 export interface Actor {
   userId?: string;
   tenantId?: string;
+  /** The session the request came with, and when its person last typed a one-time code (Unix seconds). */
+  sessionId?: string;
+  signedInAt?: number;
 }
 
 @Injectable()
@@ -39,10 +43,11 @@ export class Db implements OnModuleInit, OnApplicationShutdown {
     let broken = false;
     try {
       await client.query("BEGIN");
-      await client.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)", [
-        actor.tenantId ?? "",
-        actor.userId ?? "",
-      ]);
+      const { rows } = await client.query<{ live: boolean }>(
+        "SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), $3::uuid IS NULL OR session_live($3) AS live",
+        [actor.tenantId ?? "", actor.userId ?? "", actor.sessionId ?? null],
+      );
+      if (!rows[0]!.live) throw new Problem(401, "unauthorized", "Sign in again");
       const result = await fn(client);
       await client.query("COMMIT");
       return result;
