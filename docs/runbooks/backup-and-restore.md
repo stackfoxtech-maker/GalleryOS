@@ -99,7 +99,7 @@ triggers on the sign-in tables, and without `on_auth_user_created` nobody new co
 3. `psql "$NEW" -At -v ON_ERROR_STOP=1 -f scripts/restore-check.sql > copy.txt; diff source.txt copy.txt` should show
    only the login `gallery_api`, and rows written while the copy was made.
 4. Make the API's logins (docs/runbooks/database-roles.md).
-5. In the new project's dashboard: email sending, the email templates, authenticator apps (TOTP) on, the site address, and the Data API off.
+5. In the new project's dashboard: email sending, the email templates, **Confirm email** and **Secure email change** on, authenticator apps (TOTP) on, the site address, and the Data API off.
 6. Point `SUPABASE_URL`, the publishable key and `DATABASE_URL` (Railway and Vercel) at the new project. Everybody signs in again;
    authenticator apps keep working because their secrets are in the copy.
 

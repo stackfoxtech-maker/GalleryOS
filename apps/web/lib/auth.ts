@@ -37,6 +37,11 @@ export const refreshSession = (refreshToken: string) => call("/token?grant_type=
 /** Ends this session only; other devices stay signed in. */
 export const signOutSession = (accessToken: string) => call("/logout?scope=local", {}, { authorization: `Bearer ${accessToken}` });
 
+/** Sends a code to the old address and another to the new one. Nothing changes until both have come back. */
+export const askEmailChange = (accessToken: string, email: string) => call("/user", { email }, { authorization: `Bearer ${accessToken}` }, "PUT");
+/** `address` is the one that this code was sent to. The second right code answers with a new session. */
+export const confirmEmailChange = (address: string, token: string, device: string) => call("/verify", { type: "email_change", email: address, token }, { "user-agent": device });
+
 /** An authenticator app (PLT-009). shortcut: no passkeys yet; add them when Supabase's are past their trial. */
 export interface Factor {
   id: string;

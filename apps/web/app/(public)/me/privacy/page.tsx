@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { asPerson } from "../../../../lib/visitor";
 import { ActionForm } from "../../../app/action-form";
+import { ChangeEmail } from "./change-email";
 import { deleteAccount, keepAccount, rename, saveFeed, saveMail, saveNews, takeBack } from "./actions";
 
 export const metadata: Metadata = { title: "Privacy and emails · Gallery OS" };
@@ -197,6 +198,7 @@ export default async function PrivacyPage() {
           </div>
           <button className="button-quiet">Save</button>
         </ActionForm>
+        <ChangeEmail now={me.email} />
         <p className="hint">
           Anything else, or not content with an answer? Send a <Link href="/help/complaint">complaint</Link> of the kind &quot;My personal data&quot;. What we do with data is in the <Link href="/legal/privacy">privacy notice</Link>.
         </p>

@@ -27,4 +27,5 @@ The first admin adds and ends everybody else at `/admin/system/staff`. Add a sec
 Also in the Supabase dashboard:
 
 - Data API: turn it off, or remove `public` from its exposed schemas (ADR 0002).
+- Auth: keep **Confirm email** and **Secure email change** on. With either off, somebody with an open session can move the account to their own address.
 - Auth: keep anonymous sign-ins off. `public.users` needs an email or a phone.

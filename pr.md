@@ -1,16 +1,14 @@
-The two features missing from **Import and export** (S-SET-07). Both are off until an owner switches them on, and changing either asks for a new sign-in code.
+People can now change the email they sign in with, under **Privacy and emails → My data**. Until now a new address meant a new, empty account.
 
-**Regular copies.** Every week or month a full export is made ready and its owner gets an email. It can be downloaded for seven days, only by that person, and only with a recent sign-in. If they no longer may export, the next owner gets it.
+- A code goes to the old address and another to the new one. Nothing changes until both are typed in, so an open session on a lost phone is not enough to take an account.
+- If the new address already has an account, the page looks the same as always and no code goes out. It never says that the account exists.
+- The person stays signed in. Galleries, saves, boards and messages stay theirs. The old address is free again.
+- A database trigger copies the new address to our own users table, so invitations and notices use it.
 
-**How long contacts are kept.** After 1, 2, 3, 5 or 8 years without anything happening, contacts are deleted with their conversations and notes.
+**A setting that mattered:** `enable_confirmations` was off in the local Supabase configuration. With it off, Supabase ignores the double check, and the code from the new address alone was enough. It is on now, and the setup guides say to keep "Confirm email" and "Secure email change" on in hosted projects.
 
-- The page says how many contacts each choice would delete today.
-- Deleting starts seven days after the choice, so a mistake can be taken back.
-- Contacts stay while the law makes the gallery keep something, something is still open with them, or they agreed to news.
-- Each deletion is in the audit log.
+One migration and one email template. Hosted projects need the template pasted in, like the sign-in one.
 
-One migration: table `data_rules`, column `exports.scheduled`, and an hourly job.
+**Checked:** 102 unit tests, 948 database tests, all 55 end-to-end suites (one new), and the whole change in a real browser on a phone size.
 
-**Checked:** 102 unit tests, 943 database tests (17 new, one for each reason to keep a contact), all 54 end-to-end suites (one new). The page was looked at wide and on a phone size.
-
-**Not checked:** speed with many thousands of old contacts. A copy is still built while it downloads, so nothing is stored.
+**Not checked:** the settings of the hosted staging project. Phone numbers cannot be changed yet, because nobody signs in with one.
