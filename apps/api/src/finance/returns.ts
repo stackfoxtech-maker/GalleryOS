@@ -10,7 +10,12 @@ export interface DocLine {
   unit_minor: number;
   discount_minor: number;
   tax_rate_bps: number | null;
+  /** The price after any discount. */
   taxable_minor: number;
+  /** What GST is charged on: less than that under the margin scheme. */
+  gst_value_minor: number;
+  /** Margin scheme only: what the gallery paid. */
+  purchase_minor: number | null;
   cgst_minor: number;
   sgst_minor: number;
   igst_minor: number;
@@ -71,7 +76,7 @@ function group<T, R>(items: T[], key: (t: T) => string, start: (t: T) => R, add:
 
 /** A document's taxable value by rate, in percent. An export under a letter of undertaking has none. */
 const byRate = (d: Doc) =>
-  group(d.lines, (l) => String(l.tax_rate_bps), (l) => ({ rate: d.lut_number && d.supply_type === "export" ? 0 : (l.tax_rate_bps ?? 0) / 100, taxable: 0 }), (r, l) => (r.taxable += l.taxable_minor));
+  group(d.lines, (l) => String(l.tax_rate_bps), (l) => ({ rate: d.lut_number && d.supply_type === "export" ? 0 : (l.tax_rate_bps ?? 0) / 100, taxable: 0 }), (r, l) => (r.taxable += l.gst_value_minor));
 
 export interface HsnRow {
   hsn: string;
@@ -93,7 +98,8 @@ export function hsnSummary(docs: Doc[]): HsnRow[] {
     (r, { l, sign }) => {
       r.qty += sign * l.qty;
       r.total_minor += sign * (l.taxable_minor + taxOf(l));
-      for (const key of ["taxable_minor", "cgst_minor", "sgst_minor", "igst_minor"] as const) r[key] += sign * l[key];
+      r.taxable_minor += sign * l.gst_value_minor;
+      for (const key of ["cgst_minor", "sgst_minor", "igst_minor"] as const) r[key] += sign * l[key];
     },
   ).sort((a, b) => a.hsn.localeCompare(b.hsn) || a.rate - b.rate);
 }
@@ -162,6 +168,10 @@ export function gstr1(docs: Doc[], b2clAbove: number): Record<string, string> {
   }
   files.docs = [["Nature of Document", "Sr. No. From", "Sr. No. To", "Total Number", "Cancelled"],
     ...series(docs).map((s) => [s.kind === "tax_invoice" ? "Invoices for outward supply" : "Credit Note", s.from, s.to, s.count, 0])];
+  const margin = docs.flatMap((d) => d.lines.filter((l) => l.purchase_minor !== null).map((l) => ({ d, l, sign: d.kind === "credit_note" ? -1 : 1 })));
+  // Not a sheet of the return: the record of what was paid that the margin scheme asks for.
+  if (margin.length) files["margin-scheme-record"] = [["Document", "Date", "Work", "Selling price", "Purchase price", "Value for GST", "Rate", "GST"],
+    ...margin.map(({ d, l, sign }) => [d.number, dated(d.day), l.description, rupees(sign * l.taxable_minor), rupees(sign * l.purchase_minor!), rupees(sign * l.gst_value_minor), (l.tax_rate_bps ?? 0) / 100, rupees(sign * taxOf(l))])];
   return Object.fromEntries(Object.entries(files).map(([name, rows]) => [`${name}.csv`, toCsv(rows)]));
 }
 
@@ -209,7 +219,7 @@ export function zoho(docs: Doc[]): Record<string, string> {
       d.lines.map((l) => [
         d.day, d.number, ...(kind === "credit_note" ? [d.reference?.number] : [d.due_on]), d.buyer_name,
         d.supply_type === "export" ? "overseas" : d.buyer_gstin ? "business_gst" : "consumer", d.buyer_gstin, d.place_of_supply && d.place_of_supply !== FOREIGN ? STATES[d.place_of_supply] : "",
-        l.description, l.hsn, l.qty, rupees(l.unit_minor), rupees(l.discount_minor), rupees(l.taxable_minor), taxOf(l) ? (l.tax_rate_bps ?? 0) / 100 : 0, rupees(l.cgst_minor), rupees(l.sgst_minor), rupees(l.igst_minor), rupees(l.taxable_minor + taxOf(l)),
+        l.description, l.hsn, l.qty, rupees(l.unit_minor), rupees(l.discount_minor), rupees(l.gst_value_minor), taxOf(l) ? (l.tax_rate_bps ?? 0) / 100 : 0, rupees(l.cgst_minor), rupees(l.sgst_minor), rupees(l.igst_minor), rupees(l.taxable_minor + taxOf(l)),
       ]),
     );
   const head = (what: string, second: string) => [`${what} Date`, `${what} Number`, second, "Customer Name", "GST Treatment", "GST Identification Number (GSTIN)", "Place of Supply", "Item Desc", "HSN/SAC", "Quantity", "Item Price", "Discount Amount", "Taxable Amount", "Item Tax %", "CGST", "SGST", "IGST", "Item Total"];

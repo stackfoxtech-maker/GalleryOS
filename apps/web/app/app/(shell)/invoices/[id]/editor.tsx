@@ -47,6 +47,24 @@ function LineFields({ i, line, rates }: { i: number; line?: Draft["lines"][numbe
           <input id={id("discount")} name={id("discount")} inputMode="decimal" defaultValue={line?.discount_minor ? rupees(line.discount_minor) : ""} />
         </div>
       </div>
+      {line?.margin && (
+        <details className="field" open={line.purchase_minor !== null}>
+          <summary>Margin scheme: GST only on what you earn</summary>
+          <input type="hidden" name={id("may_margin")} value="yes" />
+          <div className="choices field">
+            <label>
+              <input type="checkbox" name={id("margin")} value="yes" defaultChecked={line.purchase_minor !== null} /> A second-hand work that the gallery bought, with no GST credit claimed on the purchase
+            </label>
+          </div>
+          <div className="field">
+            <label htmlFor={id("purchase")}>What the gallery paid (₹)</label>
+            <input id={id("purchase")} name={id("purchase")} inputMode="decimal" defaultValue={(line.purchase_minor ?? line.cost_minor) != null ? rupees((line.purchase_minor ?? line.cost_minor)!) : ""} aria-describedby={id("purchase-hint")} />
+            <p id={id("purchase-hint")} className="hint">
+              The invoice shows the value GST is charged on, so the buyer can work this out. Keep the purchase papers.
+            </p>
+          </div>
+        </details>
+      )}
       {line && (
         <div className="choices">
           <label>
@@ -54,6 +72,7 @@ function LineFields({ i, line, rates }: { i: number; line?: Draft["lines"][numbe
           </label>
           <span className="hint">
             {money(line.taxable_minor)} plus {money(line.cgst_minor + line.sgst_minor + line.igst_minor)} GST
+            {line.gst_value_minor < line.taxable_minor && ` on ${money(line.gst_value_minor)}`}
           </span>
         </div>
       )}

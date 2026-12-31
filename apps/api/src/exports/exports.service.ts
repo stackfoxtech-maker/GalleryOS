@@ -147,14 +147,15 @@ export class ExportsService {
   private async invoices(tx: Tx): Promise<Sheet> {
     const { rows } = await tx.query(
       `SELECT i.*, (SELECT sum(p.amount_minor) FROM payments p WHERE p.invoice_id = i.id AND p.status = 'captured') AS received,
-              (SELECT sum(r.amount_minor) FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.invoice_id = i.id) AS refunded
+              (SELECT sum(r.amount_minor) FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.invoice_id = i.id) AS refunded,
+              (SELECT sum(gst_value(l.taxable_minor, l.purchase_minor)) FROM invoice_lines l WHERE l.invoice_id = i.id) AS gst_value
          FROM invoices i ORDER BY i.issued_at NULLS LAST, i.id`,
     );
     return {
-      head: ["Number", "Kind", "Status", "Issued", "Due", "Buyer", "Buyer GSTIN", "Place of supply", "Before tax", "CGST", "SGST", "IGST", "Total", "Received", "Refunded", "Currency"],
+      head: ["Number", "Kind", "Status", "Issued", "Due", "Buyer", "Buyer GSTIN", "Place of supply", "Before tax", "GST charged on", "CGST", "SGST", "IGST", "Total", "Received", "Refunded", "Currency"],
       rows: rows.map((i) => [
         i.number, i.kind.replaceAll("_", " "), i.status, i.issued_at, i.due_on, i.buyer_name, i.buyer_gstin, i.place_of_supply,
-        ...[i.taxable_minor, i.cgst_minor, i.sgst_minor, i.igst_minor, i.total_minor, Number(i.received ?? 0), Number(i.refunded ?? 0)].map(rupees), i.currency,
+        ...[i.taxable_minor, Number(i.gst_value ?? 0), i.cgst_minor, i.sgst_minor, i.igst_minor, i.total_minor, Number(i.received ?? 0), Number(i.refunded ?? 0)].map(rupees), i.currency,
       ]),
     };
   }

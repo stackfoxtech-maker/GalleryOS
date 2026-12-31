@@ -11,7 +11,8 @@ export const EXPORTS = ["gstr1", "tally", "zoho"] as const;
 export type TaxExport = (typeof EXPORTS)[number];
 
 const TAXES = ["taxable_minor", "cgst_minor", "sgst_minor", "igst_minor"] as const;
-type Totals = Record<(typeof TAXES)[number], number> & { count: number };
+/** `gst_value_minor` is what the return takes as taxable value; `taxable_minor`, the price, is what the ledger has as sales. */
+type Totals = Record<(typeof TAXES)[number] | "gst_value_minor", number> & { count: number };
 const NAMES = { tax_invoice: "invoices", credit_note: "credit notes" };
 
 /**
@@ -94,7 +95,7 @@ export class TaxReportsService {
       `SELECT i.id, i.kind, i.number, (i.issued_at AT TIME ZONE 'Asia/Kolkata')::date::text AS day, i.supply_type, i.gstin, i.buyer_name, i.buyer_gstin, i.place_of_supply, i.lut_number, i.total_minor, i.due_on::text AS due_on,
               CASE WHEN r.id IS NOT NULL THEN json_build_object('number', r.number, 'day', (r.issued_at AT TIME ZONE 'Asia/Kolkata')::date, 'total_minor', r.total_minor) END AS reference,
               (SELECT json_agg(json_build_object('description', l.description, 'hsn', l.hsn, 'qty', l.qty, 'unit_minor', l.unit_minor, 'discount_minor', l.discount_minor, 'tax_rate_bps', l.tax_rate_bps,
-                                                 'taxable_minor', l.taxable_minor, 'cgst_minor', l.cgst_minor, 'sgst_minor', l.sgst_minor, 'igst_minor', l.igst_minor) ORDER BY l.position) FROM invoice_lines l WHERE l.invoice_id = i.id) AS lines
+                                                 'taxable_minor', l.taxable_minor, 'gst_value_minor', gst_value(l.taxable_minor, l.purchase_minor), 'purchase_minor', l.purchase_minor, 'cgst_minor', l.cgst_minor, 'sgst_minor', l.sgst_minor, 'igst_minor', l.igst_minor) ORDER BY l.position) FROM invoice_lines l WHERE l.invoice_id = i.id) AS lines
          FROM invoices i LEFT JOIN invoices r ON r.id = i.reference_id
         WHERE i.kind IN ('tax_invoice','credit_note') AND i.status <> 'draft' AND ($2 OR i.gstin IS NOT DISTINCT FROM $3)
           AND i.issued_at >= $1::date::timestamp AT TIME ZONE 'Asia/Kolkata' AND i.issued_at < ($1::date + interval '1 month') AT TIME ZONE 'Asia/Kolkata'
@@ -141,6 +142,8 @@ export class TaxReportsService {
       if (d.lines.some((l) => !l.hsn)) found.push({ text: `${d.number} has a line without an HSN`, href });
       if (d.supply_type === "export" && d.kind === "tax_invoice") found.push({ text: `${d.number} is an export: add its port code and shipping bill to the exp sheet`, href });
     }
+    const margin = docs.filter((d) => d.lines.some((l) => l.purchase_minor !== null)).length;
+    if (margin) found.push({ text: `Documents under the margin scheme: ${margin}. Keep the purchase papers, and check their GST if you import them into Zoho Books` });
     const flagged = await tx.query("SELECT i.id, i.number FROM compliance_flags f JOIN invoices i ON i.id = f.invoice_id WHERE f.status = 'open' AND i.id = ANY ($1::uuid[]) ORDER BY i.number", [docs.map((d) => d.id)]);
     for (const f of flagged.rows) found.push({ text: `${f.number} is a resale: check whether the artist is owed a resale share`, href: `/app/invoices/${f.id}` });
     const drafts = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM invoices WHERE kind = 'tax_invoice' AND status = 'draft' AND created_at < ($1::date + interval '1 month') AT TIME ZONE 'Asia/Kolkata'", [from]);
@@ -154,8 +157,8 @@ const mismatch = new Problem(409, "totals_differ", "The documents and the ledger
 function sum(docs: Doc[], kind: Doc["kind"]): Totals {
   const of = docs.filter((d) => d.kind === kind);
   const total = { count: of.length } as Totals;
-  for (const key of TAXES) total[key] = of.reduce((n, d) => n + d.lines.reduce((m, l) => m + l[key], 0), 0);
+  for (const key of [...TAXES, "gst_value_minor"] as const) total[key] = of.reduce((n, d) => n + d.lines.reduce((m, l) => m + l[key], 0), 0);
   return total;
 }
 
-const agree = (t: { invoices: Totals; credit_notes: Totals }, ledger: Omit<Totals, "count">) => TAXES.every((key) => t.invoices[key] - t.credit_notes[key] === ledger[key]);
+const agree = (t: { invoices: Totals; credit_notes: Totals }, ledger: Record<(typeof TAXES)[number], number>) => TAXES.every((key) => t.invoices[key] - t.credit_notes[key] === ledger[key]);

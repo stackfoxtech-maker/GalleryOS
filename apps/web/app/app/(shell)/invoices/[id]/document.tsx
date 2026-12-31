@@ -8,6 +8,7 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
   const title = i.kind === "tax_invoice" && !i.gstin ? "Invoice" : TITLES[i.kind];
   const exported = i.supply_type === "export";
   const inter = i.igst_minor > 0;
+  const margin = i.lines.some((l) => l.gst_value_minor < l.taxable_minor);
   return (
     <article className="document" aria-label={`${title} ${i.number}`}>
       <header>
@@ -87,7 +88,10 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
               <td data-label="Qty: ">{l.qty}</td>
               <td data-label="Price: ">{money(l.unit_minor)}</td>
               <td data-label="Discount: ">{l.discount_minor > 0 ? money(l.discount_minor) : "—"}</td>
-              <td data-label="Taxable value: ">{money(l.taxable_minor)}</td>
+              <td data-label="Taxable value: ">
+                {money(l.gst_value_minor)}
+                {l.gst_value_minor < l.taxable_minor && " *"}
+              </td>
               {i.gstin && (
                 <td>
                   {l.igst_minor > 0 && `IGST ${pct(l.tax_rate_bps ?? 0)} ${money(l.igst_minor)}`}
@@ -106,6 +110,7 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
         </tbody>
       </table>
       <Totals invoice={i} inter={inter} />
+      {margin && i.gstin && <p className="hint">* Second-hand work sold under the margin scheme: the taxable value is the seller&apos;s margin (rule 32(5) of the CGST Rules, 2017).</p>}
       {i.schedule.length > 0 && i.kind !== "credit_note" && (
         <section aria-label="Payment schedule">
           <h3>Payment schedule</h3>
@@ -145,11 +150,18 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
   );
 }
 
-export function Totals({ invoice: i, inter }: { invoice: Pick<Invoice, "taxable_minor" | "cgst_minor" | "sgst_minor" | "igst_minor" | "total_minor">; inter: boolean }) {
+export function Totals({ invoice: i, inter }: { invoice: Pick<Invoice, "lines" | "taxable_minor" | "cgst_minor" | "sgst_minor" | "igst_minor" | "total_minor">; inter: boolean }) {
+  const value = i.lines.reduce((n, l) => n + l.gst_value_minor, 0);
   return (
     <dl className="facts totals">
+      {value < i.taxable_minor && (
+        <>
+          <dt>Price before GST</dt>
+          <dd>{money(i.taxable_minor)}</dd>
+        </>
+      )}
       <dt>Taxable value</dt>
-      <dd>{money(i.taxable_minor)}</dd>
+      <dd>{money(value)}</dd>
       {inter ? (
         <>
           <dt>IGST</dt>

@@ -13,6 +13,8 @@ export interface TaxSettings {
   payment_details: string | null;
   lut_number: string | null;
   remind_buyers: boolean;
+  /** FIN-013: the accountant has agreed that second-hand works may be sold with GST on the margin only. */
+  margin_scheme: boolean;
 }
 
 export interface NewRate {
@@ -24,7 +26,7 @@ export interface NewRate {
 
 /**
  * S-SET-03 tax, numbering and finance setup.
- * shortcut: one fixed number format per kind of document; no margin-scheme switch or per-person approval limits.
+ * shortcut: one fixed number format per kind of document; no per-person approval limits.
  */
 @Injectable()
 export class TaxSettingsService {
@@ -33,7 +35,7 @@ export class TaxSettingsService {
   get(actor: Actor) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "finance.tax.configure");
-      const settings = (await tx.query("SELECT gst_unregistered, discount_limit_bps, payment_terms_days, payment_details, lut_number, lut_fy, remind_buyers FROM tax_settings")).rows[0];
+      const settings = (await tx.query("SELECT gst_unregistered, discount_limit_bps, payment_terms_days, payment_details, lut_number, lut_fy, remind_buyers, margin_scheme FROM tax_settings")).rows[0];
       const rates = (await tx.query("SELECT id, hsn, description, rate_bps, effective_from::text FROM tax_rates WHERE tenant_id = app_tenant() ORDER BY hsn, effective_from DESC")).rows;
       const suggested = (
         await tx.query(
@@ -54,13 +56,13 @@ export class TaxSettingsService {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "finance.tax.configure");
       await tx.query(
-        `INSERT INTO tax_settings (tenant_id, gst_unregistered, discount_limit_bps, payment_terms_days, payment_details, lut_number, lut_fy, remind_buyers)
-         VALUES (app_tenant(), $1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO tax_settings (tenant_id, gst_unregistered, discount_limit_bps, payment_terms_days, payment_details, lut_number, lut_fy, remind_buyers, margin_scheme)
+         VALUES (app_tenant(), $1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (tenant_id) DO UPDATE SET gst_unregistered = EXCLUDED.gst_unregistered, discount_limit_bps = EXCLUDED.discount_limit_bps,
-            payment_terms_days = EXCLUDED.payment_terms_days, payment_details = EXCLUDED.payment_details, lut_number = EXCLUDED.lut_number, remind_buyers = EXCLUDED.remind_buyers,
+            payment_terms_days = EXCLUDED.payment_terms_days, payment_details = EXCLUDED.payment_details, lut_number = EXCLUDED.lut_number, remind_buyers = EXCLUDED.remind_buyers, margin_scheme = EXCLUDED.margin_scheme,
             -- An unchanged number keeps its year: last year's undertaking does not cover this year's exports.
             lut_fy = CASE WHEN EXCLUDED.lut_number IS NOT DISTINCT FROM tax_settings.lut_number THEN tax_settings.lut_fy ELSE EXCLUDED.lut_fy END`,
-        [input.gst_unregistered, input.discount_limit_bps, input.payment_terms_days, input.payment_details, input.lut_number, input.lut_number && financialYear(today()), input.remind_buyers],
+        [input.gst_unregistered, input.discount_limit_bps, input.payment_terms_days, input.payment_details, input.lut_number, input.lut_number && financialYear(today()), input.remind_buyers, input.margin_scheme],
       );
       await audit(tx, "tax_settings.update", "tenant", actor.tenantId!, input);
       return input;

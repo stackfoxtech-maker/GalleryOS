@@ -1,7 +1,7 @@
 /**
  * The GST engine (bible §29.3): pure functions, amounts in paise. Rates come from the gallery's confirmed,
  * effective-dated table and never live here.
- * shortcut: no margin scheme, reverse charge, composition, SEZ supplies, cess or rounding to the rupee; each needs
+ * shortcut: no reverse charge, composition, SEZ supplies, cess or rounding to the rupee; each needs
  * an accountant's review first (§29.3).
  */
 export type TaxMode = "intra" | "inter" | "none";
@@ -43,6 +43,9 @@ export function lineTax(taxable: number, rateBps: number, mode: TaxMode): Tax {
   const half = share(taxable, rateBps, 2);
   return { cgst: half, sgst: half, igst: 0 };
 }
+
+/** What GST is charged on: the price, or under the margin scheme (rule 32(5)) what is left of it after what the gallery paid. The database has the same rule (gst_value). */
+export const gstValue = (taxable: number, purchase: number | null) => (purchase === null ? taxable : Math.max(taxable - purchase, 0));
 
 const PREFIX: Record<string, string> = { quote: "QT", proforma: "PI", tax_invoice: "INV", credit_note: "CN", receipt: "RCT", challan: "DC", intake: "IN", payout: "AS" };
 

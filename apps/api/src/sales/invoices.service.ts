@@ -9,7 +9,7 @@ import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { nextNumber, post } from "../finance/ledger.js";
 import { defaultHsn, describeWork } from "../inventory/describe.js";
-import { financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
+import { financialYear, FOREIGN, gstValue, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
 import { copyRow, freeCopy, LIVE, syncAvailability, takenCopies, type Copy } from "./availability.js";
 
 export const KINDS = ["quote", "proforma", "tax_invoice"] as const;
@@ -22,6 +22,8 @@ export interface LineInput {
   qty: number;
   unit_minor: number;
   discount_minor: number;
+  /** Margin scheme: what the gallery paid. null: GST on the whole price; undefined: as it was. */
+  purchase_minor?: number | null;
 }
 
 export interface InvoiceInput {
@@ -71,6 +73,7 @@ interface Invoice {
 
 interface Line extends LineInput {
   id: string;
+  purchase_minor: number | null;
   artwork_id: string | null;
   edition_id: string | null;
 }
@@ -80,6 +83,7 @@ interface Settings {
   currency: string;
   gst_unregistered: boolean;
   discount_limit_bps: number;
+  margin_scheme: boolean;
   payment_terms_days: number;
   payment_details: string | null;
   lut_number: string | null;
@@ -114,7 +118,7 @@ export const placeName = (code: string | null) => (code === FOREIGN ? "Outside I
  * S-SAL-02/03: quotes, proformas, tax invoices and credit notes.
  * A draft's tax is worked out afresh each time it is shown and when it is issued, so it always uses today's rate;
  * an issued document never changes again (the database refuses it).
- * shortcut: INR only, whole credit notes only, no margin scheme or e-invoice number.
+ * shortcut: INR only, whole credit notes only, no e-invoice number.
  */
 @Injectable()
 export class InvoicesService {
@@ -154,7 +158,7 @@ export class InvoicesService {
       if (invoice.status !== "draft") {
         const lines = (
           await tx.query(
-            `SELECT id, artwork_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps, taxable_minor, cgst_minor, sgst_minor, igst_minor
+            `SELECT id, artwork_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps, taxable_minor, gst_value(taxable_minor, purchase_minor) AS gst_value_minor, cgst_minor, sgst_minor, igst_minor
                FROM invoice_lines WHERE invoice_id = $1 ORDER BY position`,
             [id],
           )
@@ -182,8 +186,15 @@ export class InvoicesService {
       const now = await this.compute(tx, invoice, lines);
       const locations = (await tx.query("SELECT id, name, gstin, address FROM locations WHERE kind = 'gallery' ORDER BY name, id")).rows;
       const problems = await this.problems(tx, invoice, now);
+      const seesCost = await hasPermission(tx, "inventory.cost.read");
+      const paid = new Map((seesCost ? (await tx.query<{ id: string; cost: number }>("SELECT id, cost_price_minor AS cost FROM artworks WHERE id = ANY ($1::uuid[]) AND ownership = 'owned' AND currency = 'INR'", [lines.flatMap((l) => l.artwork_id ?? [])])).rows : []).map((w) => [w.id, w.cost]));
       return {
-        ...invoice, ...now.totals, gstin: now.gstin, lines: now.lines, flags, states: STATES, locations,
+        ...invoice, ...now.totals, gstin: now.gstin, flags,
+        // `margin`: this person may choose the scheme for the line; `cost_minor` is what the inventory says was paid.
+        lines: now.lines.map(({ purchase_minor, ...l }) => ({
+          ...l,
+          ...(seesCost && { purchase_minor, margin: purchase_minor !== null || (now.settings.margin_scheme && l.qty === 1 && paid.has(l.artwork_id ?? "")), cost_minor: paid.get(l.artwork_id ?? "") ?? null }),
+        })), states: STATES, locations,
         place: placeName(invoice.place_of_supply), rates: now.rates,
         buyer_pan: await this.buyerPan(tx, invoice, now.totals.total_minor),
         problems,
@@ -240,6 +251,12 @@ export class InvoicesService {
       if (input.lines.some((l) => l.id && known.get(l.id)!.edition_id && l.qty !== 1)) {
         throw new Problem(400, "invalid_request", "The request is not valid", "Each copy of a work is its own line, with quantity 1");
       }
+      // Whoever may not see what a work cost cannot change it here either.
+      const seesCost = await hasPermission(tx, "inventory.cost.read");
+      const paid = (l: LineInput) => (seesCost && l.purchase_minor !== undefined ? l.purchase_minor : (known.get(l.id ?? "")?.purchase_minor ?? null));
+      if (input.lines.some((l) => paid(l) !== null && (l.qty !== 1 || !known.get(l.id ?? "")?.artwork_id))) {
+        throw new Problem(400, "invalid_request", "The request is not valid", "Only a line for one work of the gallery can use the margin scheme");
+      }
       await tx.query(
         `UPDATE invoices SET location_id = $2, gstin = $3, supply_type = $4, buyer_name = $5, buyer_address = $6, buyer_gstin = $7, place_of_supply = $8,
                 due_on = $9, terms = $10, schedule = $11 WHERE id = $1`,
@@ -251,8 +268,8 @@ export class InvoicesService {
           `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, description, hsn, qty, unit_minor, discount_minor)
            VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (id) DO UPDATE SET position = EXCLUDED.position, description = EXCLUDED.description, hsn = EXCLUDED.hsn, qty = EXCLUDED.qty,
-              unit_minor = EXCLUDED.unit_minor, discount_minor = EXCLUDED.discount_minor`,
-          [l.id ?? uuidv7(), id, position, l.description, l.hsn, l.qty, l.unit_minor, l.discount_minor],
+              unit_minor = EXCLUDED.unit_minor, discount_minor = EXCLUDED.discount_minor, purchase_minor = $9`, // a new line is never for a work
+          [l.id ?? uuidv7(), id, position, l.description, l.hsn, l.qty, l.unit_minor, l.discount_minor, paid(l)],
         );
       }
       await this.store(tx, id);
@@ -383,9 +400,9 @@ export class InvoicesService {
       [note, id, fy, reason],
     );
     await tx.query(
-      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, purchase_minor, tax_rate_bps,
               cgst_minor, sgst_minor, igst_minor)
-       SELECT gen_random_uuid(), tenant_id, $1, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+       SELECT gen_random_uuid(), tenant_id, $1, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, purchase_minor, tax_rate_bps,
               cgst_minor, sgst_minor, igst_minor FROM invoice_lines WHERE invoice_id = $2`,
       [note, id],
     );
@@ -431,7 +448,7 @@ export class InvoicesService {
   }
 
   private async lines(tx: Tx, id: string): Promise<Line[]> {
-    return (await tx.query<Line>("SELECT id, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor FROM invoice_lines WHERE invoice_id = $1 ORDER BY position", [id])).rows;
+    return (await tx.query<Line>("SELECT id, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, purchase_minor FROM invoice_lines WHERE invoice_id = $1 ORDER BY position", [id])).rows;
   }
 
   /** In one order for everybody, so two sales of the same works cannot block each other. */
@@ -475,9 +492,9 @@ export class InvoicesService {
     // A quote names a copy only when one was asked for, and does not take it.
     const edition = !artworkId ? null : invoice.kind === "tax_invoice" ? await this.takeCopy(tx, artworkId, invoice.contact_id, copy) : copy && (await copyRow(tx, artworkId, copy));
     await tx.query(
-      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, open_sale, description, hsn, qty, unit_minor, discount_minor)
-       SELECT $1, app_tenant(), $2, coalesce(max(position) + 1, 0), $3, $4::uuid, $4::uuid IS NOT NULL AND $10, $5, $6, $7, $8, $9 FROM invoice_lines WHERE invoice_id = $2`,
-      [uuidv7(), invoice.id, artworkId, edition, line.description, line.hsn, line.qty, line.unit_minor, line.discount_minor, invoice.kind === "tax_invoice"],
+      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, open_sale, description, hsn, qty, unit_minor, discount_minor, purchase_minor)
+       SELECT $1, app_tenant(), $2, coalesce(max(position) + 1, 0), $3, $4::uuid, $4::uuid IS NOT NULL AND $10, $5, $6, $7, $8, $9, $11::bigint FROM invoice_lines WHERE invoice_id = $2`,
+      [uuidv7(), invoice.id, artworkId, edition, line.description, line.hsn, line.qty, line.unit_minor, line.discount_minor, invoice.kind === "tax_invoice", line.purchase_minor ?? null],
     );
   }
 
@@ -503,7 +520,7 @@ export class InvoicesService {
     const fy = financialYear(day);
     const settings = (
       await tx.query<Settings>(
-        `SELECT t.legal_name, t.currency, coalesce(s.gst_unregistered, false) AS gst_unregistered, coalesce(s.discount_limit_bps, 1000) AS discount_limit_bps,
+        `SELECT t.legal_name, t.currency, coalesce(s.gst_unregistered, false) AS gst_unregistered, coalesce(s.discount_limit_bps, 1000) AS discount_limit_bps, coalesce(s.margin_scheme, false) AS margin_scheme,
                 coalesce(s.payment_terms_days, 7) AS payment_terms_days, s.payment_details, s.lut_number, s.lut_fy
            FROM tenants t LEFT JOIN tax_settings s ON s.tenant_id = t.id WHERE t.id = app_tenant()`,
       )
@@ -522,8 +539,9 @@ export class InvoicesService {
     const taxed = lines.map((l) => {
       const rate = location.gstin ? (l.hsn && byHsn.has(l.hsn) ? byHsn.get(l.hsn)! : null) : 0;
       const taxable = l.qty * l.unit_minor - l.discount_minor;
-      const tax = lineTax(taxable, rate ?? 0, mode);
-      return { ...l, tax_rate_bps: rate, taxable_minor: taxable, cgst_minor: tax.cgst, sgst_minor: tax.sgst, igst_minor: tax.igst };
+      const value = gstValue(taxable, l.purchase_minor);
+      const tax = lineTax(value, rate ?? 0, mode);
+      return { ...l, tax_rate_bps: rate, taxable_minor: taxable, gst_value_minor: value, cgst_minor: tax.cgst, sgst_minor: tax.sgst, igst_minor: tax.igst };
     });
     const sum = (key: "taxable_minor" | "cgst_minor" | "sgst_minor" | "igst_minor") => taxed.reduce((n, l) => n + l[key], 0);
     const totals = { taxable_minor: sum("taxable_minor"), cgst_minor: sum("cgst_minor"), sgst_minor: sum("sgst_minor"), igst_minor: sum("igst_minor"), tax_minor: 0, total_minor: 0 };
@@ -561,6 +579,12 @@ export class InvoicesService {
     });
     if (over.length && !(await unlimited(tx, "sales.discount.approve"))) {
       found.push(`${OVER_LIMIT} of ${settings.discount_limit_bps / 100}%: a director or the owner has to issue this`);
+    }
+    const margin = lines.flatMap((l) => (l.purchase_minor === null ? [] : (l.artwork_id ?? [])));
+    if (margin.length) {
+      found.push(!settings.margin_scheme && "The margin scheme is switched off in Tax and invoicing: charge GST on the whole price, or have it switched on");
+      const others = (await tx.query<{ title: string }>("SELECT title FROM artworks WHERE id = ANY ($1::uuid[]) AND ownership <> 'owned' ORDER BY title", [margin])).rows;
+      for (const w of others) found.push(`${w.title} does not belong to the gallery, so the margin scheme cannot be used for it`);
     }
     if (invoice.kind === "tax_invoice") {
       const exported = invoice.supply_type === "export";

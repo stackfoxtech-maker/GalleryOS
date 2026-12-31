@@ -27,6 +27,7 @@ export class TaxSettingsController {
       payment_details: text("payment_details", body?.payment_details, 1000),
       lut_number: text("lut_number", body?.lut_number, 50),
       remind_buyers: body?.remind_buyers === true,
+      margin_scheme: body?.margin_scheme === true,
     });
   }
 

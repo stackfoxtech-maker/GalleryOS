@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "Tax and exports · Gallery OS" };
 
 interface Totals {
   count: number;
-  taxable_minor: number;
+  /** What GST is charged on; the ledger has the whole price as sales. */
+  gst_value_minor: number;
   cgst_minor: number;
   sgst_minor: number;
   igst_minor: number;
@@ -20,7 +21,6 @@ interface Report {
   gstin: string | null;
   gstins: string[];
   totals: { invoices: Totals; credit_notes: Totals };
-  ledger: Omit<Totals, "count">;
   matches: boolean;
   lock: { by: string; at: string } | null;
   over: boolean;
@@ -30,7 +30,9 @@ interface Report {
   checks: { text: string; href?: string }[];
 }
 
-const COLUMNS = [["taxable_minor", "Taxable"], ["cgst_minor", "CGST"], ["sgst_minor", "SGST"], ["igst_minor", "IGST"]] as const;
+const TAXES = [["cgst_minor", "CGST"], ["sgst_minor", "SGST"], ["igst_minor", "IGST"]] as const;
+const COLUMNS = [["gst_value_minor", "Taxable"], ...TAXES] as const;
+const HSN_COLUMNS = [["taxable_minor", "Taxable"], ...TAXES] as const;
 const label = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** S-FIN-03: a month's GST, its checks, the files for the accountant, and the lock after filing. */
@@ -144,7 +146,7 @@ export default async function TaxPage({ searchParams }: { searchParams: Promise<
                 GSTR-1 sheets
               </a>
               <br />
-              <span className="hint">One CSV for each part of the return: registered buyers, large and small sales to others, credit notes, exports, HSN and documents.</span>
+              <span className="hint">One CSV for each part of the return: registered buyers, large and small sales to others, credit notes, exports, HSN and documents. Works sold under the margin scheme also get a record of what was paid for them.</span>
             </li>
           )}
           <li>
@@ -173,7 +175,7 @@ export default async function TaxPage({ searchParams }: { searchParams: Promise<
                 <th scope="col">HSN</th>
                 <th scope="col">Rate</th>
                 <th scope="col">Quantity</th>
-                {COLUMNS.map(([key, name]) => (
+                {HSN_COLUMNS.map(([key, name]) => (
                   <th key={key} scope="col">
                     {name}
                   </th>
@@ -186,7 +188,7 @@ export default async function TaxPage({ searchParams }: { searchParams: Promise<
                   <td data-label="HSN: ">{h.hsn || "None"}</td>
                   <td data-label="Rate: ">{h.rate}%</td>
                   <td data-label="Quantity: ">{h.qty}</td>
-                  {COLUMNS.map(([key, column]) => (
+                  {HSN_COLUMNS.map(([key, column]) => (
                     <td key={key} data-label={`${column}: `}>
                       {money(h[key])}
                     </td>

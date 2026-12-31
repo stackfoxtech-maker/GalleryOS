@@ -21,10 +21,13 @@ function lines(form: FormData): { lines?: unknown[]; error?: string } {
     if (!id && !field(form, at("description")) && !field(form, at("unit"))) continue;
     const unit = scaled(form, at("unit"), 100, `Line ${i + 1}: price`);
     const discount = scaled(form, at("discount"), 100, `Line ${i + 1}: discount`);
-    const error = [unit, discount].find((v) => typeof v === "string");
+    const margin = form.get(at("margin")) === "yes";
+    const paid = margin ? scaled(form, at("purchase"), 100, `Line ${i + 1}: purchase price`) : null;
+    if (margin && paid === null) return { error: `Line ${i + 1}: what did the gallery pay for the work? The margin scheme needs it` };
+    const error = [unit, discount, paid].find((v) => typeof v === "string");
     if (error) return { error: error as string };
     if (unit === null) return { error: `Line ${i + 1} needs a price` };
-    found.push({ id: id || null, description: field(form, at("description")), hsn: field(form, at("hsn")), qty: field(form, at("qty")) || 1, unit_minor: unit, discount_minor: discount ?? 0 });
+    found.push({ id: id || null, description: field(form, at("description")), hsn: field(form, at("hsn")), qty: field(form, at("qty")) || 1, unit_minor: unit, discount_minor: discount ?? 0, ...(form.has(at("may_margin")) && { purchase_minor: paid }) });
   }
   return { lines: found };
 }

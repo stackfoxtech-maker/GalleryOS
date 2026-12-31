@@ -8,7 +8,7 @@ const doc = (number: string, taxable: number, more: Partial<Doc> = {}, rate = 50
   const d = { id: number, kind: "tax_invoice", number, day: "2027-01-07", supply_type: "domestic", gstin: "27AAPFU0939F1ZV", buyer_name: "Meera", buyer_gstin: null, place_of_supply: "27", lut_number: null, due_on: null, reference: null, ...more } as Doc;
   const tax = d.lut_number ? 0 : (taxable * rate) / 10_000;
   const intra = d.place_of_supply === "27";
-  const line = { description: "Monsoon", hsn: "9701", qty: 1, unit_minor: taxable, discount_minor: 0, tax_rate_bps: rate, taxable_minor: taxable, cgst_minor: intra ? tax / 2 : 0, sgst_minor: intra ? tax / 2 : 0, igst_minor: intra ? 0 : tax };
+  const line = { description: "Monsoon", hsn: "9701", qty: 1, unit_minor: taxable, discount_minor: 0, tax_rate_bps: rate, taxable_minor: taxable, gst_value_minor: taxable, purchase_minor: null, cgst_minor: intra ? tax / 2 : 0, sgst_minor: intra ? tax / 2 : 0, igst_minor: intra ? 0 : tax };
   return { ...d, lines: [line], total_minor: taxable + tax };
 };
 const note = (number: string, of: Doc) => ({ ...of, number, kind: "credit_note" as const, reference: { number: of.number, day: of.day, total_minor: of.total_minor } });
@@ -63,4 +63,15 @@ test("Tally gets balanced vouchers, escaped names and a ledger for every name us
 test("Zoho gets a row for each line", () => {
   assert.equal(rows(zoho(all)["invoices.csv"]).length, 6);
   assert.equal(rows(zoho(all)["credit-notes.csv"])[0]![2], "INV/26-27/0001");
+});
+
+test("under the margin scheme the return has the margin, and the purchase price is on record", () => {
+  const d = doc("INV/26-27/0009", 1_000_00);
+  const l = { ...d.lines[0]!, gst_value_minor: 400_00, purchase_minor: 600_00, cgst_minor: 10_00, sgst_minor: 10_00 };
+  const resale = { ...d, lines: [l], total_minor: 1_020_00 };
+  const files = gstr1([resale, note("CN/26-27/0009", resale), resale], LIMIT);
+  assert.deepEqual(rows(files["b2cs.csv"]), [["OE", "27-Maharashtra", "", "5", "400", "0", ""]]);
+  assert.deepEqual(rows(files["hsn(b2c).csv"])[0]!.slice(3, 7), ["1", "1020", "5", "400"]);
+  assert.deepEqual(rows(files["margin-scheme-record.csv"])[0], ["INV/26-27/0009", "07-Jan-2027", "Monsoon", "1000", "600", "400", "5", "20"]);
+  assert.equal(gstr1(all, LIMIT)["margin-scheme-record.csv"], undefined);
 });

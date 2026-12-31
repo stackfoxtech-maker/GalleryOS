@@ -25,6 +25,7 @@ interface Tax {
     lut_number: string | null;
     lut_fy: string | null;
     remind_buyers: boolean;
+    margin_scheme: boolean;
   } | null;
   fy: string;
   rates: Rate[];
@@ -42,7 +43,7 @@ const LIMITS: Record<string, string> = {
 const KINDS: Record<string, string> = { quote: "Quotes", proforma: "Proformas", tax_invoice: "Invoices", credit_note: "Credit notes" };
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { dateStyle: "medium", timeZone: "UTC" });
 
-/** S-SET-03 tax, numbering and finance setup. shortcut: no margin-scheme switch and no chosen number format. */
+/** S-SET-03 tax, numbering and finance setup. shortcut: no chosen number format. */
 export default async function TaxPage() {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("finance.tax.configure")) redirect("/app");
@@ -175,6 +176,16 @@ export default async function TaxPage() {
               1, 7, 14 and 30 days after
             </label>
           </div>
+          <div className="choices field">
+            <label>
+              <input type="checkbox" name="margin_scheme" value="yes" defaultChecked={settings?.margin_scheme} aria-describedby="margin-hint" /> Our accountant has agreed that we may use the margin
+              scheme for second-hand works
+            </label>
+          </div>
+          <p id="margin-hint" className="hint">
+            GST is then charged on the difference between the price and what the gallery paid. You choose it for each line of an invoice. It is only for works the gallery bought and resells itself,
+            with no GST credit claimed on the purchase, never for consigned ones. The buyer and anyone who sees the invoice can work out what you paid.
+          </p>
           <div className="field">
             <label htmlFor="payment_details">Payment details printed on documents</label>
             <textarea id="payment_details" name="payment_details" rows={4} maxLength={1000} defaultValue={settings?.payment_details ?? ""} placeholder="Bank, account number, IFSC, UPI" />

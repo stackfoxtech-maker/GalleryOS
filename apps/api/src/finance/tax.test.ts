@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { documentNumber, financialYear, lineTax, taxMode } from "./tax.js";
+import { documentNumber, financialYear, gstValue, lineTax, taxMode } from "./tax.js";
 
 const MH = "27AAPFU0939F1ZV";
 const sale = { gstin: MH, placeOfSupply: "27", export: false, lut: false };
@@ -30,4 +30,8 @@ test("financial years run April to March and numbers fit GST's 16 characters", (
   assert.equal(financialYear("2099-12-31"), "2099-00");
   assert.equal(documentNumber("tax_invoice", "2026-27", 1), "INV/26-27/0001");
   assert.ok(documentNumber("tax_invoice", "2026-27", 999_999).length <= 16);
+});
+
+test("the margin scheme charges GST on what is left after the purchase price, and never on a loss", () => {
+  assert.deepEqual([gstValue(100, null), gstValue(100, 60), gstValue(100, 100), gstValue(100, 130), gstValue(100, 0)], [100, 40, 0, 0, 100]);
 });

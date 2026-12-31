@@ -23,7 +23,7 @@ function line(value: unknown, i: number): LineInput {
   const unit = int(`${at}: unit_minor`, l.unit_minor, 0, MAX_MINOR, true)!;
   const discount = int(`${at}: discount_minor`, l.discount_minor, 0, MAX_MINOR * 1000) ?? 0;
   if (discount > qty * unit) invalid(`${at}: the discount is more than the price`);
-  return { id: l.id ? uuid(`${at}: id`, l.id) : null, description: text(`${at}: description`, l.description, 500, true)!, hsn, qty, unit_minor: unit, discount_minor: discount };
+  return { id: l.id ? uuid(`${at}: id`, l.id) : null, description: text(`${at}: description`, l.description, 500, true)!, hsn, qty, unit_minor: unit, discount_minor: discount, purchase_minor: l.purchase_minor === undefined ? undefined : int(`${at}: purchase_minor`, l.purchase_minor, 0, MAX_MINOR) };
 }
 
 function schedule(value: unknown): Instalment[] {

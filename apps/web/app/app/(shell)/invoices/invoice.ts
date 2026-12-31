@@ -8,9 +8,15 @@ export interface InvoiceLine {
   discount_minor: number;
   tax_rate_bps: number | null;
   taxable_minor: number;
+  /** What GST is charged on: less than the price under the margin scheme. */
+  gst_value_minor: number;
   cgst_minor: number;
   sgst_minor: number;
   igst_minor: number;
+  /** Drafts, for whoever may see what works cost: whether the line can use the margin scheme, what was paid, and what the inventory says. */
+  margin?: boolean;
+  purchase_minor?: number | null;
+  cost_minor?: number | null;
 }
 
 export interface Invoice {
