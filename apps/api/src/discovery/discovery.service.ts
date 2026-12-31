@@ -205,7 +205,7 @@ export class DiscoveryService {
       ).rows.map(galleryCard);
       if (galleries.length >= 4) modules.push({ type: "galleries", id: "H6", title: "Galleries to know", reason: near ? `Starting with ${city}` : null, items: galleries });
 
-      add("H7", "Trending now", "Most asked about in the last two weeks", rail(await works("heat > 0", "heat DESC, published_at DESC, id"), taken));
+      add("H7", "Trending now", "Most saved and asked about in the last two weeks", rail(await works("heat > 0", "heat DESC, published_at DESC, id"), taken));
 
       const { price } = await this.facets(tx, { ...ANY, available: true, sort: "newest" });
       const bands = Object.keys(PRICE_BANDS).flatMap((key) => price.filter((b) => b.value === key));

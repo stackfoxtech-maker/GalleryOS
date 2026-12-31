@@ -27,7 +27,7 @@ export interface Post {
   works_total: number;
   show: ShowItem | null;
   /** null for a visitor. */
-  me: { liked: boolean; following: boolean } | null;
+  me: { liked: boolean; saved: boolean; following: boolean } | null;
   reason?: { text: string } | null;
 }
 
@@ -85,6 +85,12 @@ export function PostCard({ post: p, from, whole = false }: { post: Post; from: s
           <button className="button-quiet" aria-pressed={p.me?.liked ?? false}>
             {p.me?.liked ? "Liked" : "Like"}
             {p.likes > 0 && ` · ${p.likes.toLocaleString("en-IN")}`}
+          </button>
+        </form>
+        <form action={react.bind(null, p.id, "save", from, !p.me?.saved)}>
+          <button className="button-quiet" aria-pressed={p.me?.saved ?? false}>
+            {p.me?.saved ? "Saved" : "Save"}
+            <span className="visually-hidden"> this post</span>
           </button>
         </form>
         {!p.me?.following && (

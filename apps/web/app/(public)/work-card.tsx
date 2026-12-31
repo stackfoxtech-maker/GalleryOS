@@ -1,4 +1,6 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+import { SaveButton } from "./save-button";
 
 export type Availability = "available" | "on_hold" | "reserved" | "sold" | "on_loan" | "not_for_sale";
 
@@ -29,8 +31,11 @@ export const price = (p: { minor: number; currency: string }) =>
 /** The API sends no price unless the gallery shows it. */
 export const priceLine = (w: Pick<Work, "status" | "price">) => (w.status === "available" ? (w.price ? price(w.price) : "Price on request") : AVAILABILITY[w.status]);
 
-/** A list of works. Every work names its gallery (S-PUB-07), except on that gallery's own pages. A rail is one row that scrolls. */
-export function WorkGrid({ works, ownPage = false, rail = false }: { works: Work[]; ownPage?: boolean; rail?: boolean }) {
+/**
+ * A list of works. Every work names its gallery (S-PUB-07), except on that gallery's own pages. A rail is one row that scrolls.
+ * `below` replaces the Save button under each work.
+ */
+export function WorkGrid<W extends Work>({ works, ownPage = false, rail = false, below }: { works: W[]; ownPage?: boolean; rail?: boolean; below?: (work: W) => ReactNode }) {
   return (
     <ul className={rail ? "works works-rail" : "works"}>
       {works.map((w) => (
@@ -56,6 +61,7 @@ export function WorkGrid({ works, ownPage = false, rail = false }: { works: Work
             <br />
             <span>{priceLine(w)}</span>
           </p>
+          {below ? below(w) : <SaveButton slug={w.slug} title={w.title} />}
         </li>
       ))}
     </ul>

@@ -6,7 +6,7 @@ import type { Actor } from "../db/db.service.js";
 import { AI_DECLARATIONS, ArtworksService } from "../inventory/artworks.service.js";
 import { image } from "../inventory/inventory.controller.js";
 import { pageNumber } from "../presence/presence.controller.js";
-import { FeedService, FOLLOWED, TABS } from "./feed.service.js";
+import { FeedService, FOLLOWED, REACTIONS, TABS } from "./feed.service.js";
 import { POST_TYPES, PostsService } from "./posts.service.js";
 
 type Json = Record<string, unknown> | undefined;
@@ -155,11 +155,11 @@ export class FollowsController {
 
   @Put("reactions/post/:id/:kind")
   react(@CurrentActor() actor: Actor, @Param("id") id: string, @Param("kind") kind: string) {
-    return this.feed.react(actor, uuid("id", id), oneOf("kind", kind, ["like", "hide"] as const), true);
+    return this.feed.react(actor, uuid("id", id), oneOf("kind", kind, REACTIONS), true);
   }
 
   @Delete("reactions/post/:id/:kind")
   unreact(@CurrentActor() actor: Actor, @Param("id") id: string, @Param("kind") kind: string) {
-    return this.feed.react(actor, uuid("id", id), oneOf("kind", kind, ["like", "hide"] as const), false);
+    return this.feed.react(actor, uuid("id", id), oneOf("kind", kind, REACTIONS), false);
   }
 }

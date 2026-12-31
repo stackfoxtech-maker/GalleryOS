@@ -10,7 +10,11 @@ export async function proxy(req: NextRequest) {
   if (open && !refreshToken) return NextResponse.next();
   const res = refreshToken ? await refreshSession(refreshToken) : undefined;
   if (!res?.ok) {
-    if (open) return NextResponse.next(); // as a visitor
+    if (open) {
+      const visitor = NextResponse.next();
+      if (res && res.status >= 400 && res.status < 500 && res.status !== 429) visitor.cookies.delete(REFRESH_COOKIE); // it has ended: do not ask again on every page
+      return visitor;
+    }
     const signIn = new URL("/auth", req.url);
     signIn.searchParams.set("next", req.nextUrl.pathname);
     const redirect = NextResponse.redirect(signIn);
@@ -26,4 +30,5 @@ export async function proxy(req: NextRequest) {
   return next;
 }
 
-export const config = { matcher: ["/app/:path*", "/feed/:path*", "/p/:path*", "/g/:path*", "/artist/:path*", "/show/:path*", "/report/:path*", "/appeal/:path*"] };
+/** Every page but sign-in, signing links and short links; not files. */
+export const config = { matcher: ["/((?!_next/|auth|sign/|s/|.*\\.[a-z0-9]+$).*)"] };

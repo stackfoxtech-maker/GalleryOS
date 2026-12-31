@@ -12,6 +12,7 @@ const PAGE = 10;
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 export const TABS = ["foryou", "following", "nearby"] as const;
 export const FOLLOWED = ["gallery", "artist", "show"] as const;
+export const REACTIONS = ["like", "save", "hide"] as const;
 export type Followed = (typeof FOLLOWED)[number];
 
 /** Where each kind of target gets its id, from its public address. */
@@ -57,7 +58,7 @@ export class FeedService {
     const saved = f.cursor?.order ? ((await tx.query("SELECT post_ids FROM feed_orders WHERE id = $1", [f.cursor.order])).rows[0]?.post_ids as string[] | undefined) : undefined;
     const ids = saved?.slice(offset, offset + PAGE);
     const { rows } = await tx.query(
-      `SELECT ${POST}, p.followers, p.impressions, p.comment_count AS comments, coalesce(lower(p.city) = lower($3) OR lower(p.show_city) = lower($3), false) AS local, fg.target_id IS NOT NULL AS follows_gallery,
+      `SELECT ${POST}, p.followers, p.impressions, p.comment_count AS comments, p.save_count AS saves, coalesce(lower(p.city) = lower($3) OR lower(p.show_city) = lower($3), false) AS local, fg.target_id IS NOT NULL AS follows_gallery,
               (SELECT w.artist_name FROM listed_post_works w JOIN follows a ON a.target_type = 'artist' AND a.target_id = w.identity_id AND NOT a.muted WHERE w.post_id = p.id LIMIT 1) AS follows_artist,
               EXISTS (SELECT 1 FROM follows s WHERE s.target_type = 'show' AND s.target_id = p.show_id AND NOT s.muted) AS follows_show,
               EXISTS (SELECT 1 FROM post_seen v WHERE v.post_id = p.id AND v.seen_at < $1) AS seen
@@ -126,7 +127,7 @@ export class FeedService {
     const shows = (await tx.query(`SELECT s.id, ${SHOW} FROM listed_shows s WHERE s.id = ANY ($1)`, [rows.map((r) => r.show_id).filter(Boolean)])).rows;
     const mine = actor.userId
       ? {
-          liked: new Set((await tx.query("SELECT target_id FROM reactions WHERE target_type = 'post' AND kind = 'like' AND target_id = ANY ($1)", [ids])).rows.map((r) => r.target_id)),
+          reacted: new Set((await tx.query("SELECT kind || target_id AS key FROM reactions WHERE target_type = 'post' AND target_id = ANY ($1)", [ids])).rows.map((r) => r.key)),
           follows: new Set((await tx.query("SELECT target_id FROM follows WHERE target_type = 'gallery' AND target_id = ANY ($1)", [rows.map((r) => r.gallery_id)])).rows.map((r) => r.target_id)),
         }
       : null;
@@ -148,7 +149,7 @@ export class FeedService {
         works: own.slice(0, works).map(card),
         works_total: own[0]?.tagged ?? 0,
         show: show ? showCard(show) : null,
-        me: mine && { liked: mine.liked.has(p.id), following: mine.follows.has(p.gallery_id) },
+        me: mine && { liked: mine.reacted.has(`like${p.id}`), saved: mine.reacted.has(`save${p.id}`), following: mine.follows.has(p.gallery_id) },
       };
     });
   }
@@ -164,6 +165,17 @@ export class FeedService {
   }
 
   // --- follows and reactions -------------------------------------------------------------------------
+
+  /** S-ACC-02: posts they saved that are still public, the last saved first. */
+  savedPosts(actor: Actor, page: number) {
+    return this.db.tx({ ...actor, tenantId: undefined }, async (tx) => {
+      const { rows } = await tx.query(
+        `SELECT ${POST} FROM reactions r JOIN listed_posts p ON p.id = r.target_id WHERE r.target_type = 'post' AND r.kind = 'save' ORDER BY r.created_at DESC, p.id LIMIT ${PAGE + 1} OFFSET $1`,
+        [(page - 1) * PAGE],
+      );
+      return { posts: await this.fill(tx, actor, rows.slice(0, PAGE), 4), more: rows.length > PAGE };
+    });
+  }
 
   /** Everything they follow and block that still has a public page. */
   following(actor: Actor) {
@@ -205,7 +217,7 @@ export class FeedService {
     });
   }
 
-  react(actor: Actor, post: string, kind: "like" | "hide", on: boolean) {
+  react(actor: Actor, post: string, kind: (typeof REACTIONS)[number], on: boolean) {
     return this.db.tx({ ...actor, tenantId: undefined }, async (tx) => {
       if (!on) await tx.query("DELETE FROM reactions WHERE target_type = 'post' AND target_id = $1 AND kind = $2", [post, kind]);
       else {

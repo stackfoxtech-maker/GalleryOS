@@ -7,6 +7,8 @@ import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
 import { LABELS, type Label } from "../../../../lib/moderation";
 import { jsonLd as script } from "../../../../lib/public";
 import { ReportLink } from "../../report-link";
+import { SaveButton } from "../../save-button";
+import { ShareButton } from "../../share-button";
 import { priceLine, type Availability } from "../../work-card";
 import { EnquiryForm } from "./enquiry-form";
 
@@ -63,7 +65,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 /**
  * S-PUB-03 artwork detail. The API sends no price unless the gallery shows it, so none can leak into the
  * page, its metadata or JSON-LD.
- * shortcut: WhatsApp, make offer, buy, deep zoom, video, links, share card, similar works and the waitlist come
+ * shortcut: WhatsApp, make offer, buy, deep zoom, video, links, similar works and the waitlist come
  * later; an archived work shows a notice with status 200, not 410.
  */
 export default async function ArtworkPage({
@@ -173,6 +175,10 @@ export default async function ArtworkPage({
         <p className="availability">
           {priceLine(work)}
         </p>
+        <div className="row-actions">
+          <SaveButton slug={work.slug} title={work.title} />
+          <ShareButton path={`/artwork/${work.slug}`} title={`${work.title} by ${work.artist.name}`} />
+        </div>
         <section aria-labelledby="enquire">
           <h2 id="enquire">Ask about this work</h2>
           <EnquiryForm

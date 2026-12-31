@@ -65,6 +65,8 @@ import { ModerationController, ReportsDeskController } from "./moderation/modera
 import { ModerationJob } from "./moderation/moderation.job.js";
 import { ModerationService } from "./moderation/moderation.service.js";
 import { ReportsDeskService } from "./moderation/reports.service.js";
+import { PublicBoardsController, SavesController } from "./collector/saves.controller.js";
+import { SavesService } from "./collector/saves.service.js";
 import { CommentsController } from "./posts/comments.controller.js";
 import { CommentsService } from "./posts/comments.service.js";
 import { FeedJob } from "./posts/feed.job.js";
@@ -128,6 +130,8 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     PostsController,
     PublicFeedController,
     FollowsController,
+    SavesController,
+    PublicBoardsController,
     CommentsController,
     ReportsDeskController,
     ModerationController,
@@ -139,6 +143,7 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     PublicArtistsController,
     DiscoveryController,
   ],
-  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, FeedJob, CommentsService, ReportsDeskService, ModerationService, GrievancesService, ModerationJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
+  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, SavesService,
+    SavesService, FeedJob, CommentsService, ReportsDeskService, ModerationService, GrievancesService, ModerationJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
 })
 export class AppModule {}

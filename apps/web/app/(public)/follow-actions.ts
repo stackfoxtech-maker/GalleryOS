@@ -12,12 +12,17 @@ export async function follow(type: Target, slug: string, from: string, how: "fol
   revalidatePath("/", "layout");
 }
 
+export async function save(slug: string, from: string, on: boolean) {
+  await asPerson(`/me/saves/${e(slug)}`, from, on ? "PUT" : "DELETE");
+  revalidatePath("/", "layout");
+}
+
 export async function block(slug: string, from: string, on: boolean) {
   await asPerson(`/blocks/${e(slug)}`, from, on ? "PUT" : "DELETE");
   revalidatePath("/", "layout");
 }
 
-export async function react(post: string, kind: "like" | "hide", from: string, on: boolean) {
+export async function react(post: string, kind: "like" | "save" | "hide", from: string, on: boolean) {
   await asPerson(`/reactions/post/${e(post)}/${e(kind)}`, from, on ? "PUT" : "DELETE");
   revalidatePath("/", "layout");
 }

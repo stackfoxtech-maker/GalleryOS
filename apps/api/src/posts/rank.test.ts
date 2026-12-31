@@ -11,6 +11,7 @@ const post = (over: Partial<Candidate> = {}): Candidate => ({
   published: at,
   likes: 0,
   comments: 0,
+  saves: 0,
   impressions: 0,
   trust: 0,
   follows_gallery: false,
@@ -26,6 +27,7 @@ test("follows beat strangers, fresh beats old, and a seen post drops", () => {
   assert.ok(score(post({ follows_gallery: true }), at) > score(post(), at));
   assert.ok(score(post(), at) > score(post({ published: new Date("2027-01-03T12:00:00Z") }), at));
   assert.ok(score(post({ follows_gallery: true, seen: true }), at) < score(post(), at));
+  assert.ok(score(post({ saves: 20, impressions: 500 }), at) > score(post({ likes: 50, impressions: 500 }), at));
   // Smoothing: one like on one view does not beat a post that many people like.
   assert.ok(score(post({ likes: 1, impressions: 1 }), at) < score(post({ likes: 300, impressions: 1000 }), at));
 });

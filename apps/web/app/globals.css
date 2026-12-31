@@ -918,6 +918,32 @@ td {
 .browse {
   margin-bottom: var(--s-6);
 }
+.artwork-info .row-actions {
+  margin-bottom: var(--s-6);
+}
+.account-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-6);
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: var(--s-4);
+  margin-bottom: var(--s-6);
+  border-bottom: 1px solid var(--line);
+}
+.account-bar > * {
+  align-items: center;
+}
+.board-tools {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 640px;
+  margin-bottom: var(--s-6);
+}
+.works details,
+.works form {
+  margin-top: var(--s-2);
+}
 .browse .row-actions {
   align-items: center;
 }

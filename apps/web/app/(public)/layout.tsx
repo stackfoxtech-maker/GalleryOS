@@ -1,10 +1,13 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ACCESS_COOKIE, sessionEmail } from "../../lib/auth";
 import { CATEGORIES } from "./browse";
 import { SearchBox } from "./search-box";
 
 /** The frame of every page a visitor sees: H1 and H17 of §9.1. */
-export default function PublicLayout({ children }: { children: ReactNode }) {
+export default async function PublicLayout({ children }: { children: ReactNode }) {
+  const signedIn = sessionEmail((await cookies()).get(ACCESS_COOKIE)?.value);
   return (
     <>
       <a href="#main" className="skip-link button">
@@ -22,7 +25,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
         </nav>
         <span className="spacer" />
         <SearchBox />
-        <Link href="/auth">Sign in</Link>
+        {signedIn ? <Link href="/me/saves">Account</Link> : <Link href="/auth?next=/me/saves">Sign in</Link>}
       </header>
       {children}
       <footer className="site-footer">

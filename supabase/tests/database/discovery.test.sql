@@ -25,7 +25,7 @@ GRANT USAGE ON SCHEMA extensions TO app;
 GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;
 SET LOCAL ROLE app;
 
-SELECT is((SELECT heat FROM listed_works WHERE slug = 'test-a-1'), 2, 'heat counts the enquiries of the last two weeks');
+SELECT is((SELECT heat FROM listed_works WHERE slug = 'test-a-1'), 6, 'heat counts each enquiry of the last two weeks as three');
 SELECT is((SELECT quality_score FROM listed_galleries WHERE slug = 'test-a'), 0, 'a score is stored, not worked out while listing');
 SELECT lives_ok('SELECT refresh_quality()', 'the hourly job runs without a gallery');
 SELECT cmp_ok((SELECT quality_score FROM listed_galleries WHERE slug = 'test-a'), '>=', 20, 'and stores the score of a published gallery');
