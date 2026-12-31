@@ -971,3 +971,16 @@ td {
 form details.card {
   margin-bottom: var(--s-4);
 }
+.view {
+  margin: 0;
+}
+.views {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: var(--s-4);
+}
+.views img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}

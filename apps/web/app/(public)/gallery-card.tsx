@@ -9,6 +9,8 @@ export interface GalleryItem {
   verified: boolean;
   specialisms: string[];
   works: number;
+  /** The show that is on now and ends first. */
+  show: { slug: string; title: string } | null;
   image: string | null;
   status: { open: boolean; text: string } | null;
 }
@@ -36,6 +38,12 @@ export function GalleryList({ galleries }: { galleries: GalleryItem[] }) {
               <>
                 <br />
                 <span className="hint">{count(g.works, "work", "works")}</span>
+              </>
+            )}
+            {g.show && (
+              <>
+                <br />
+                Now showing: <Link href={`/show/${g.show.slug}`}>{g.show.title}</Link>
               </>
             )}
             {g.status && (

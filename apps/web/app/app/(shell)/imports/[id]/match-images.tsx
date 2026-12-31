@@ -35,7 +35,7 @@ export function MatchImages({ wanted }: { wanted: Wanted[] }) {
       }
       setStatus(`Uploading ${done + 1} of ${files.length}: ${file.name}`);
       try {
-        await uploadImage(work.id, file, `${work.title}`, "");
+        await uploadImage("artworks", work.id, file, `${work.title}`, "");
         done++;
       } catch (e) {
         problems.push(`${file.name}: ${e instanceof Error ? e.message : "failed"}`);

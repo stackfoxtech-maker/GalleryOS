@@ -55,7 +55,7 @@ export function artwork(body: Body): ArtworkInput {
   };
 }
 
-function image(body: Body): NewImage {
+export function image(body: Body): NewImage {
   const sha256 = typeof body?.sha256 === "string" ? body.sha256.toLowerCase() : "";
   if (!/^[0-9a-f]{64}$/.test(sha256)) invalid("sha256 must be 64 hex characters");
   return {
@@ -178,12 +178,12 @@ export class ArtworksController {
   @Post("artworks/:id/media/presign")
   @HttpCode(200)
   presign(@CurrentActor() actor: Actor, @Param("id") id: string) {
-    return this.works.presign(actor, uuid("id", id));
+    return this.works.presign(actor, "artwork", uuid("id", id));
   }
 
   @Post("artworks/:id/media")
   addImage(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    return this.works.addImage(actor, uuid("id", id), image(body));
+    return this.works.addImage(actor, "artwork", uuid("id", id), image(body));
   }
 
   @Put("media/:id")

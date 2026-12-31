@@ -55,7 +55,7 @@ export interface Gallery {
 
 export const loadGallery = cache((slug: string) => publicApi<Gallery>(`/galleries/${encodeURIComponent(slug)}`));
 
-const directions = (p: Place) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [p.address, p.city].filter(Boolean).join(", ") })}`;
+export const directions = (p: Pick<Place, "address" | "city">) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [p.address, p.city].filter(Boolean).join(", ") })}`;
 const date = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const languages = new Intl.DisplayNames(["en-IN"], { type: "language" });
 

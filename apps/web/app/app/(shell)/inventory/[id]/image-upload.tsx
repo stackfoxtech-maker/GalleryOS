@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { sendToCloudinary } from "../../../upload";
-import { addImage, presignImage } from "../actions";
+import { addImage, presignImage, type Pictured } from "../actions";
 
 async function sha256(file: File): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -11,10 +11,10 @@ async function sha256(file: File): Promise<string> {
 }
 
 /** One file: signed by the API, sent straight to Cloudinary, then recorded. Returns the works that already have it. */
-export async function uploadImage(artworkId: string, file: File, altText: string, credit: string) {
-  const signed = await presignImage(artworkId);
+export async function uploadImage(kind: Pictured, id: string, file: File, altText: string, credit: string) {
+  const signed = await presignImage(kind, id);
   if (signed.error || !signed.data) throw new Error(signed.error ?? "Could not start the upload");
-  const saved = await addImage(artworkId, {
+  const saved = await addImage(kind, id, {
     ...(await sendToCloudinary(file, signed.data)),
     sha256: await sha256(file),
     alt_text: altText,
@@ -28,7 +28,7 @@ export async function uploadImage(artworkId: string, file: File, altText: string
  * S-INV-04 upload: each file goes from the browser straight to Cloudinary (private), then the API records it.
  * Needs JavaScript; there is no form-post fallback for files this size.
  */
-export function ImageUpload({ artworkId }: { artworkId: string }) {
+export function ImageUpload({ kind, id }: { kind: Pictured; id: string }) {
   const router = useRouter();
   const [status, setStatus] = useState<{ error?: string; note?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -44,7 +44,7 @@ export function ImageUpload({ artworkId }: { artworkId: string }) {
     const notes: string[] = [];
     try {
       for (const file of files) {
-        const duplicates = await uploadImage(artworkId, file, String(data.get("alt_text") ?? ""), String(data.get("credit") ?? ""));
+        const duplicates = await uploadImage(kind, id, file, String(data.get("alt_text") ?? ""), String(data.get("credit") ?? ""));
         for (const d of duplicates) notes.push(`${file.name} is also on ${d.title} (${d.inventory_no}).`);
       }
       form.reset();

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { jsonLd, pageOf, paragraphs, publicApi } from "../../../../lib/public";
+import { showDates, type ShowItem } from "../../show-card";
 import { Pages, WorkGrid, type Work } from "../../work-card";
 
 interface Artist {
@@ -11,6 +12,7 @@ interface Artist {
   birth_year: number | null;
   bio: { text: string; gallery: string } | null;
   galleries: { slug: string; name: string; city: string | null; works: number }[];
+  shows: ShowItem[];
   works: Work[];
   more: boolean;
 }
@@ -53,6 +55,21 @@ export default async function ArtistPage({ params, searchParams }: Props) {
         <WorkGrid works={artist.works} />
         <Pages page={page} more={artist.more} href={`/artist/${artist.slug}`} />
       </section>
+      {artist.shows.length > 0 && (
+        <section aria-labelledby="shows">
+          <h2 id="shows">Exhibitions</h2>
+          <ul className="plain-list">
+            {artist.shows.map((s) => (
+              <li key={s.slug}>
+                <Link href={`/show/${s.slug}`}>{s.title}</Link>
+                <span className="hint">
+                  , {[s.gallery.name, s.city].filter(Boolean).join(", ")} · {showDates(s)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-labelledby="galleries">
         <h2 id="galleries">Shown by</h2>
         <ul className="plain-list">

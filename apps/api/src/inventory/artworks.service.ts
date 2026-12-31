@@ -10,6 +10,9 @@ import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
 import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
+/** What pictures belong to, and its table. */
+const PICTURED = { artwork: "artworks", show: "exhibitions" } as const;
+export type Pictured = keyof typeof PICTURED;
 // on_hold, returned and archived are set by holds, consignments and archiving, not typed in. An edit may keep on_hold.
 export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;
 export const OWNERSHIPS = ["owned", "consigned", "loan_in"] as const;
@@ -398,41 +401,41 @@ export class ArtworksService {
 
   // --- images (S-INV-04; bible: /v1/media presign and complete) ---------------------------------------
 
-  presign(actor: Actor, artworkId: string) {
+  presign(actor: Actor, subject: Pictured, subjectId: string) {
     const account = cloudinary();
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.media.write");
-      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [artworkId]);
+      const { rowCount } = await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId]);
       if (!rowCount) throw NOT_FOUND;
-      return uploadForm(account, `${actor.tenantId}/${artworkId}/${uuidv7()}`);
+      return uploadForm(account, `${actor.tenantId}/${subjectId}/${uuidv7()}`);
     });
   }
 
   /** Records an upload the browser made. Cloudinary's signature proves the upload; the id proves where it belongs. */
-  addImage(actor: Actor, artworkId: string, image: NewImage) {
+  addImage(actor: Actor, subject: Pictured, subjectId: string, image: NewImage) {
     const account = cloudinary();
-    if (!image.public_id.startsWith(`${actor.tenantId}/${artworkId}/`) || !verifyUpload(account, image.public_id, image.version, image.signature)) {
+    if (!image.public_id.startsWith(`${actor.tenantId}/${subjectId}/`) || !verifyUpload(account, image.public_id, image.version, image.signature)) {
       throw new Problem(400, "invalid_upload", "This upload could not be confirmed", "Upload the image again");
     }
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.media.write");
-      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [artworkId]);
+      const { rowCount } = await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId]);
       if (!rowCount) throw NOT_FOUND;
       const id = uuidv7();
       await tx.query(
         `INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, width_px, height_px, alt_text, credit, sort_order)
-         SELECT $1, app_tenant(), 'artwork', $2, 'image', $3, decode($4, 'hex'), $5, $6, $7, $8,
-                coalesce(max(sort_order) + 1, 0) FROM media WHERE subject_type = 'artwork' AND subject_id = $2
+         SELECT $1, app_tenant(), $9, $2, 'image', $3, decode($4, 'hex'), $5, $6, $7, $8,
+                coalesce(max(sort_order) + 1, 0) FROM media WHERE subject_type = $9 AND subject_id = $2
          ON CONFLICT (storage_key) DO NOTHING`,
-        [id, artworkId, image.public_id, image.sha256, image.width, image.height, image.alt_text, image.credit],
+        [id, subjectId, image.public_id, image.sha256, image.width, image.height, image.alt_text, image.credit, subject],
       );
       // S-INV-03 duplicate warning by image hash.
       const duplicates = await tx.query(
         `SELECT DISTINCT a.id, a.title, a.inventory_no FROM media m JOIN artworks a ON a.id = m.subject_id
           WHERE m.subject_type = 'artwork' AND m.sha256 = decode($1, 'hex') AND a.id <> $2`,
-        [image.sha256, artworkId],
+        [image.sha256, subjectId],
       );
-      await audit(tx, "media.create", "media", id, { artwork_id: artworkId, storage_key: image.public_id });
+      await audit(tx, "media.create", "media", id, { [`${subject}_id`]: subjectId, storage_key: image.public_id });
       return { id, duplicates: duplicates.rows };
     });
   }
@@ -467,9 +470,9 @@ export class ArtworksService {
   removeImage(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.media.write");
-      const { rows } = await tx.query<{ subject_id: string }>("DELETE FROM media WHERE id = $1 RETURNING subject_id", [id]);
+      const { rows } = await tx.query<{ subject_type: string; subject_id: string }>("DELETE FROM media WHERE id = $1 RETURNING subject_type, subject_id", [id]);
       if (!rows[0]) throw NOT_FOUND;
-      await audit(tx, "media.delete", "media", id, { artwork_id: rows[0].subject_id });
+      await audit(tx, "media.delete", "media", id, { [`${rows[0].subject_type}_id`]: rows[0].subject_id });
       return { id };
     });
   }

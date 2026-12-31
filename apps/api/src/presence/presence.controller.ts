@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { calendarDay, email, int, list, oneOf, phone, text, uuid } from "../common/input.js";
+import { calendarDay, email, int, list, oneOf, phone, text, timezone, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { DOCUMENTS, type DocumentKind } from "../platform/rules.js";
@@ -36,18 +36,12 @@ function place(l: Record<string, unknown>): ProfileInput["places"][number] {
     if (!TIME.test(open) || !TIME.test(close) || open >= close) invalid(`Opening hours need a start before the end (${day})`);
     hours[day] = [open, close];
   }
-  const timezone = text("timezone", l.timezone, 60) ?? "Asia/Kolkata";
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: timezone });
-  } catch {
-    invalid("timezone is not known");
-  }
   return {
     id: l.id ? uuid("place id", l.id) : null,
     name: text("place name", l.name, 100),
     address: text("address", l.address, 500),
     city: text("place city", l.city, 80),
-    timezone,
+    timezone: timezone("timezone", l.timezone),
     hours,
     closed: objects("closed", l.closed, 50).map((c) => {
       const from = calendarDay("closed from", c.from);

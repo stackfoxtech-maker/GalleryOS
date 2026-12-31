@@ -19,6 +19,9 @@ import { Db } from "./db/db.service.js";
 import { DiscoveryController } from "./discovery/discovery.controller.js";
 import { DiscoveryService } from "./discovery/discovery.service.js";
 import { QualityJob } from "./discovery/quality.job.js";
+import { ExhibitionsController, PublicShowsController } from "./exhibitions/exhibitions.controller.js";
+import { ExhibitionsService } from "./exhibitions/exhibitions.service.js";
+import { PublicShowsService } from "./exhibitions/public-shows.service.js";
 import { ExportsController } from "./exports/exports.controller.js";
 import { ExportsService } from "./exports/exports.service.js";
 import { HealthController } from "./health/health.controller.js";
@@ -108,12 +111,14 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ProfileController,
     VerificationController,
     ClaimsController,
+    ExhibitionsController,
+    PublicShowsController,
     ClaimsAdminController,
     PlatformController,
     PublicGalleriesController,
     PublicArtistsController,
     DiscoveryController,
   ],
-  providers: [Db, PlatformService, ClaimService, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
+  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
 })
 export class AppModule {}

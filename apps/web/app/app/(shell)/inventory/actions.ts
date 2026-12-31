@@ -99,32 +99,32 @@ export async function makeQr(id: string, _: FormState): Promise<FormState> {
 
 // --- images: the browser uploads to Cloudinary itself, between these two calls -------------------------
 
-export async function presignImage(artworkId: string) {
-  return send<{ url: string; fields: Record<string, string> }>(`/v1/artworks/${artworkId}/media/presign`, "POST");
+/** What has pictures: its name in the API, and where its console page is. */
+const PAGES = { artworks: "inventory", exhibitions: "shows" } as const;
+export type Pictured = keyof typeof PAGES;
+
+export async function presignImage(kind: Pictured, id: string) {
+  return send<{ url: string; fields: Record<string, string> }>(`/v1/${kind}/${id}/media/presign`, "POST");
 }
 
-export async function addImage(artworkId: string, upload: Record<string, unknown>) {
-  const res = await send<{ id: string; duplicates: { id: string; title: string; inventory_no: string }[] }>(
-    `/v1/artworks/${artworkId}/media`,
-    "POST",
-    upload,
-  );
-  revalidatePath(`/app/inventory/${artworkId}`);
+export async function addImage(kind: Pictured, id: string, upload: Record<string, unknown>) {
+  const res = await send<{ id: string; duplicates: { id: string; title: string; inventory_no: string }[] }>(`/v1/${kind}/${id}/media`, "POST", upload);
+  revalidatePath(`/app/${PAGES[kind]}/${id}`);
   return res;
 }
 
-export async function saveImage(artworkId: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
+export async function saveImage(kind: Pictured, id: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
   const res = await send(`/v1/media/${mediaId}`, "PUT", { alt_text: field(form, "alt_text"), credit: field(form, "credit") });
   if (res.error) return { error: res.error };
-  revalidatePath(`/app/inventory/${artworkId}`);
+  revalidatePath(`/app/${PAGES[kind]}/${id}`);
   return { saved: "Saved." };
 }
 
-export async function imageAction(artworkId: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
+export async function imageAction(kind: Pictured, id: string, mediaId: string, _: FormState, form: FormData): Promise<FormState> {
   const remove = form.get("do") === "remove";
   const res = await send(remove ? `/v1/media/${mediaId}` : `/v1/media/${mediaId}/primary`, remove ? "DELETE" : "POST");
   if (res.error) return { error: res.error };
-  revalidatePath(`/app/inventory/${artworkId}`);
+  revalidatePath(`/app/${PAGES[kind]}/${id}`);
   return { saved: remove ? "Removed." : "Now the main image." };
 }
 

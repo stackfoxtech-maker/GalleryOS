@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { slugify } from "../account/slug.js";
 import { Problem } from "../common/problem.js";
 import { Db, type Tx } from "../db/db.service.js";
+import { showsWhere } from "../exhibitions/public-shows.service.js";
 import { CARD, card, picture } from "../presence/cards.js";
 import { openStatus } from "../presence/hours.js";
 import type { Place } from "../presence/public.service.js";
@@ -100,6 +101,7 @@ const galleryCard = (g: Record<string, any>) => ({
   specialisms: g.specialisms,
   works: g.works,
   image: picture(g.cover_key ?? g.logo_key, "thumb"),
+  show: g.show,
   status: g.by_appointment ? { open: false, text: "By appointment" } : firstOpen(g.places),
 });
 
@@ -110,7 +112,8 @@ function firstOpen(places: Place[]) {
 }
 
 const GALLERY = `slug, name, city, state, verification_level, specialisms, cover_key, logo_key, places, by_appointment, quality_score,
-  (SELECT count(*)::int FROM listed_works w WHERE w.gallery_id = g.id) AS works`;
+  (SELECT count(*)::int FROM listed_works w WHERE w.gallery_id = g.id) AS works,
+  (SELECT jsonb_build_object('slug', s.slug, 'title', s.title) FROM listed_shows s WHERE s.tenant_id = g.tenant_id AND s.state = 'open' ORDER BY s.ends_on, s.id LIMIT 1) AS show`;
 
 /** S-PUB-01, 02, 04 and 13: everything a visitor finds, from the listed_* views only. */
 @Injectable()
@@ -193,6 +196,10 @@ export class DiscoveryService {
       add("H4", "New this week", null, rail(await works("published_at > now() - interval '7 days'", "published_at DESC, id"), taken));
 
       const near = city ? cityOf(city).toLowerCase() : null;
+      const shows = await showsWhere(tx, "s.state = 'open' OR (s.state = 'upcoming' AND s.starts_on <= s.today + 30)", [], 200);
+      const local = shows.filter((s) => near && s.city?.toLowerCase() === near);
+      if (shows.length >= 4) modules.push({ type: "shows", id: "H5", title: "Featured shows", reason: local.length ? `Starting with ${city}` : null, items: [...new Set([...local, ...shows])].slice(0, 12) });
+
       const galleries = (
         await tx.query(`SELECT ${GALLERY} FROM listed_galleries g WHERE verification_level >= 2 ORDER BY (lower(city) = $1) DESC NULLS LAST, quality_score DESC, id LIMIT 12`, [near])
       ).rows.map(galleryCard);
@@ -207,7 +214,7 @@ export class DiscoveryService {
     });
   }
 
-  /** S-PUB-13: works, artists and galleries for one query, with close names when there is nothing. */
+  /** S-PUB-13: works, artists, galleries and shows for one query, with close names when there is nothing. */
   search(q: string) {
     return this.db.tx({}, async (tx) => {
       const { sql, params } = where({ ...ANY, q, sort: "recommended" });
@@ -216,8 +223,9 @@ export class DiscoveryService {
       const galleries = (
         await tx.query(`SELECT ${GALLERY} FROM listed_galleries g WHERE name ILIKE $1 OR lower(city) = lower($2) OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1) ORDER BY quality_score DESC, id LIMIT 20`, [like(q), cityOf(q)])
       ).rows.map(galleryCard);
-      const nothing = !works.length && !artists.length && !galleries.length;
-      return { works: works.slice(0, 8).map(card), more_works: works.length > 8, artists, galleries, close: nothing ? (await tx.query("SELECT kind, name, slug FROM public_suggest($1)", [q])).rows : [] };
+      const shows = await showsWhere(tx, "s.title ILIKE $1 OR s.curator ILIKE $1", [like(q)], 20);
+      const nothing = !shows.length && !works.length && !artists.length && !galleries.length;
+      return { works: works.slice(0, 8).map(card), more_works: works.length > 8, artists, galleries, shows, close: nothing ? (await tx.query("SELECT kind, name, slug FROM public_suggest($1)", [q])).rows : [] };
     });
   }
 

@@ -4,6 +4,7 @@ import { publicApi } from "../../../lib/public";
 import { address, count, kept, type Query } from "../browse";
 import { GalleryList, type GalleryItem } from "../gallery-card";
 import { SearchBox } from "../search-box";
+import { ShowList, type ShowItem } from "../show-card";
 import { WorkGrid, type Work } from "../work-card";
 
 interface Results {
@@ -11,6 +12,7 @@ interface Results {
   more_works: boolean;
   artists: { slug: string; name: string; works: number; galleries: string }[];
   galleries: GalleryItem[];
+  shows: ShowItem[];
   close: { kind: "artist" | "gallery" | "work"; name: string; slug: string }[];
 }
 
@@ -19,7 +21,7 @@ const PAGE = { artist: "/artist/", gallery: "/g/", work: "/artwork/" };
 
 /**
  * S-PUB-13 search results.
- * shortcut: no shows or posts tab until those pages exist; saved searches and alerts are R2.
+ * shortcut: no posts tab until posts exist, and suggestions while typing leave out shows; saved searches and alerts are R2.
  */
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Query> }) {
   const { q, type } = kept(await searchParams, ["q", "type"]);
@@ -42,6 +44,9 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             </Link>
             <Link href={address("/search", { q: q!, type: "galleries" })} aria-current={type === "galleries" ? "page" : undefined}>
               Galleries
+            </Link>
+            <Link href={address("/search", { q: q!, type: "shows" })} aria-current={type === "shows" ? "page" : undefined}>
+              Shows
             </Link>
           </nav>
           {!type && found.works.length > 0 && (
@@ -74,8 +79,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <GalleryList galleries={found.galleries} />
             </section>
           )}
-          {((type === "artists" && !found.artists.length) || (type === "galleries" && !found.galleries.length)) && <p>No {type} match this search.</p>}
-          {!type && !found.works.length && !found.artists.length && !found.galleries.length && (
+          {show("shows") && found.shows.length > 0 && (
+            <section aria-labelledby="shows">
+              <h2 id="shows">Shows</h2>
+              <ShowList shows={found.shows} />
+            </section>
+          )}
+          {(type === "artists" || type === "galleries" || type === "shows") && !found[type].length && <p>No {type} match this search.</p>}
+          {!type && !found.works.length && !found.artists.length && !found.galleries.length && !found.shows.length && (
             <section aria-labelledby="nothing">
               <h2 id="nothing">Nothing matches exactly</h2>
               {found.close.length > 0 && (

@@ -5,22 +5,12 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
 import { AskApproval } from "../../approvals/ask";
-import { imageAction, makeQr, saveArtwork, saveImage, setArchived, setPublished } from "../actions";
+import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
 import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
-import { ImageUpload } from "./image-upload";
+import { Images, type Image } from "./images";
 
 export const metadata: Metadata = { title: "Work · Gallery OS" };
-
-interface Image {
-  id: string;
-  width_px: number | null;
-  height_px: number | null;
-  alt_text: string | null;
-  credit: string | null;
-  thumb: string | null;
-  large: string | null;
-}
 
 interface Link_ {
   code: string;
@@ -138,50 +128,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      <section className="stack" aria-labelledby="images">
-        <h2 id="images">Images</h2>
-        {work.images.length === 0 && <p className="hint">No images yet. The first one is the main image.</p>}
-        <ul className="media-grid">
-          {work.images.map((m, i) => (
-            <li key={m.id} className="card">
-              {m.thumb ? <img src={m.thumb} alt={m.alt_text ?? ""} className="media-thumb" /> : <p className="hint">Image service not set up</p>}
-              <p className="hint">{i === 0 ? "Main image" : `Image ${i + 1}`}</p>
-              {can("inventory.media.write") && (
-                <>
-                  <ActionForm action={saveImage.bind(null, work.id, m.id)}>
-                    <div className="field">
-                      <label htmlFor={`alt-${m.id}`}>Description for screen readers</label>
-                      <input id={`alt-${m.id}`} name="alt_text" defaultValue={m.alt_text ?? ""} maxLength={500} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor={`credit-${m.id}`}>Photo credit</label>
-                      <input id={`credit-${m.id}`} name="credit" defaultValue={m.credit ?? ""} maxLength={300} />
-                    </div>
-                    <button type="submit" className="button-quiet">
-                      Save<span className="visually-hidden"> image {i + 1}</span>
-                    </button>
-                  </ActionForm>
-                  <ActionForm action={imageAction.bind(null, work.id, m.id)} className="row-actions">
-                    {i > 0 && (
-                      <button type="submit" name="do" value="primary" className="button-quiet">
-                        Make main image<span className="visually-hidden"> (image {i + 1})</span>
-                      </button>
-                    )}
-                    <button type="submit" name="do" value="remove" className="button-quiet">
-                      Remove<span className="visually-hidden"> image {i + 1}</span>
-                    </button>
-                  </ActionForm>
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-        {can("inventory.media.write") && (
-          <div className="card">
-            <ImageUpload artworkId={work.id} />
-          </div>
-        )}
-      </section>
+      <Images kind="artworks" id={work.id} images={work.images} edit={can("inventory.media.write")} />
 
       <section className="card stack" aria-labelledby="label">
         <h2 id="label">Wall label QR and NFC</h2>

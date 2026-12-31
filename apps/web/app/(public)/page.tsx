@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 import { publicApi } from "../../lib/public";
 import { address, CATEGORIES, kept, PRICES, type Query } from "./browse";
 import { GalleryList, type GalleryItem } from "./gallery-card";
+import { ShowList, type ShowItem } from "./show-card";
 import { WorkGrid, type Work } from "./work-card";
 
 type Tile = { value: string; n: number };
-type Module = { id: string; title: string; reason: string | null } & ({ type: "works"; items: Work[] } | { type: "galleries"; items: GalleryItem[] } | { type: "categories" | "prices"; items: Tile[] });
+type Module = { id: string; title: string; reason: string | null } & ({ type: "works"; items: Work[] } | { type: "galleries"; items: GalleryItem[] } | { type: "shows"; items: ShowItem[] } | { type: "categories" | "prices"; items: Tile[] });
 interface Home {
   modules: Module[];
   cities: { name: string; n: number }[];
@@ -34,6 +35,13 @@ function content(m: Module): ReactNode {
       return <WorkGrid works={m.items} rail />;
     case "galleries":
       return <GalleryList galleries={m.items} />;
+    case "shows":
+      return (
+        <>
+          <ShowList shows={m.items} rail />
+          <Link href="/shows">All shows</Link>
+        </>
+      );
     case "categories":
       return tiles("category", CATEGORIES, m.items);
     case "prices":
@@ -45,7 +53,7 @@ function content(m: Module): ReactNode {
 
 /**
  * S-PUB-01 home: the API decides the modules and their order.
- * shortcut: no hero (H3) or featured shows (H5) yet; they come with home curation and exhibitions.
+ * shortcut: no hero (H3) yet; it comes with home curation.
  */
 export default async function HomePage({ searchParams }: { searchParams: Promise<Query> }) {
   const { city } = kept(await searchParams, ["city"]);

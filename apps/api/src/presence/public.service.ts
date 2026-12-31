@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Problem } from "../common/problem.js";
 import { Db, type Tx } from "../db/db.service.js";
+import { showsWhere } from "../exhibitions/public-shows.service.js";
 import { CARD, card, picture } from "./cards.js";
 import { openStatus, type Opening } from "./hours.js";
 
@@ -99,6 +100,7 @@ export class PublicService {
         birth_year: records.find((r) => r.birth_year)?.birth_year ?? null,
         bio: bio ? { text: bio.bio, gallery: bio.gallery_name } : null,
         galleries: records.map((r) => ({ slug: r.gallery_slug, name: r.gallery_name, city: r.gallery_city, works: r.works })),
+        shows: await showsWhere(tx, "EXISTS (SELECT 1 FROM listed_show_works w WHERE w.show_id = s.id AND w.artist_slug = $1)", [slug], 50),
         works: rows.slice(0, PAGE).map(card),
         more: rows.length > PAGE,
       };

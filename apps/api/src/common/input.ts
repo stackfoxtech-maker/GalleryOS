@@ -49,6 +49,17 @@ export function list(field: string, value: unknown): string[] {
   return [...new Set(value.map((v) => text(field, v, 50)?.toLowerCase()).filter((v): v is string => Boolean(v)))];
 }
 
+export function timezone(field: string, value: unknown): string {
+  const zone = text(field, value, 60) ?? "Asia/Kolkata";
+  try {
+    if (!/^[a-z]/i.test(zone)) throw new Error(); // "+05:30" means the opposite to Postgres
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    invalid(`${field} is not known`);
+  }
+  return zone;
+}
+
 /** A real calendar day, YYYY-MM-DD. */
 export function calendarDay(field: string, value: unknown): string {
   const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
