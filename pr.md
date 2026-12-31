@@ -1,14 +1,13 @@
-How to get the database back when something goes wrong (PLT-019, bible §24.12), with a check that a restored copy is complete.
+What to do when something goes wrong: the guides that the bible requires before launch (§36.1), and the one tool they were missing.
 
-- `docs/runbooks/backup-and-restore.md`: what must be switched on before the first real gallery, which way back to choose, restoring in place, the weekly copy outside Supabase, loading a copy into a new project, and the weekly and quarterly checks.
-- It covers what a jump back in time breaks: invoice numbers already sent to buyers, people who asked to be deleted, access that was taken away, payments, and emails sent twice.
-- `scripts/restore-check.sql` lists row counts, structure, triggers, access rules and grants, so two databases can be compared with `diff`. It only reads.
+**Guide**, `docs/runbooks/incidents.md`: takedowns inside the legal clocks, a data breach, a leaked key, payments that do not arrive, emails that do not go out, taking access away, erasure requests, abuse, search and feed. WhatsApp, fair tablets and the PDF queue are in the bible's list but not in release 1.
 
-**Two things for the owner to decide or know**
+**Tool**, `tools/change-field-key`: until now there was no way back if `FIELD_ENCRYPTION_KEY` leaked. It encrypts all PANs, bank accounts, Razorpay secrets and files again under a new key.
 
-- The bible asks for 35 days of point-in-time recovery. Supabase offers 28 at most. The guide fills the gap with weekly copies kept for 5 weeks.
-- Supabase's own dump leaves out our triggers on the sign-in tables. Restored that way, new people would get no account. The guide builds the structure from the migrations instead.
+- It changes everything or nothing. With the wrong old key it changes nothing.
+- It lists entries that were already damaged and leaves them out only when told to.
+- After a key change, links in emails already sent stop working (agreements to sign, shared documents, invoices). The guide says so.
 
-**Checked with a real drill, locally:** 102 tables with 204,373 rows saved in 5 s and loaded into a new, empty project in 9 s. The check gave the same result on both, public pages answered the same through a second API, a new sign-up got its account, and the step that moves document numbers forward worked.
+**Checked** on a separate copy of the local database: 1,031 sealed entries opened with the new key and held the same content as before; a wrong key changed nothing. The other 1,471 entries were damaged on purpose by earlier tests, and stayed as they were. The guide's SQL was run there too. 102 unit tests pass.
 
-**Not checked:** any step on hosted Supabase. That should be done on staging first.
+**Not checked:** steps in the dashboards of Supabase, Railway, Cloudinary and Razorpay. A lawyer should confirm the reporting duties and times.

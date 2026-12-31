@@ -9,7 +9,7 @@ Gallery OS, built from the Gallery OS Developer Bible v2.
 | `supabase/migrations` | Database schema, RLS and grants | Supabase |
 | `supabase/tests` | pgTAP tests for tenant isolation and database guards | CI |
 | `docs/adr` | Decisions that depart from the bible | |
-| `docs/runbooks` | One-time and operational steps | |
+| `docs/runbooks` | One-time and operational steps: setup, backups, incidents | |
 
 ## Run locally
 
