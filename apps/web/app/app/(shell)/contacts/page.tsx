@@ -9,7 +9,7 @@ import { ContactFields, TYPES, type Advisor, type Contact } from "./contact-fiel
 
 export const metadata: Metadata = { title: "Contacts · Gallery OS" };
 
-/** S-CRM-01 contacts. shortcut: no segments, bulk actions, import or export; export needs the approvals inbox. */
+/** S-CRM-01 contacts. shortcut: no segments, bulk actions or export; export needs the approvals inbox. */
 export default async function ContactsPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; before?: string }> }) {
   const { user, gallery } = await getContext();
   if (!gallery?.permissions.includes("crm.contact.read")) redirect("/app");
@@ -24,7 +24,14 @@ export default async function ContactsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <h1>Contacts</h1>
+      <div className="page-head">
+        <h1>Contacts</h1>
+        {canAdd && (
+          <Link href="/app/imports" className="button button-quiet">
+            Import
+          </Link>
+        )}
+      </div>
       <form className="filters" role="search">
         <label htmlFor="q" className="visually-hidden">
           Search contacts

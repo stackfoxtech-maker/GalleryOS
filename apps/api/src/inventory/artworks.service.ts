@@ -63,6 +63,27 @@ function cloudinary() {
 
 const url = (key: string, size: "thumb" | "large") => (config.cloudinary ? imageUrl(config.cloudinary, key, size) : null);
 
+export interface BulkChange {
+  status: ArtworkInput["status"] | null;
+  price_visibility: ArtworkInput["price_visibility"] | null;
+  price: { set: number } | { percent: number } | null;
+  published: boolean | null;
+  archive: boolean;
+}
+
+interface BulkResult {
+  id: string;
+  title: string;
+  inventory_no: string;
+  currency: string;
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+  error: string | null;
+}
+
+/** Thrown to roll a dry run back. */
+class DryRun extends Error {}
+
 /** Who may see what: prices need inventory.price.read and cost needs inventory.cost.read (S-INV-01). */
 async function visibility(tx: Tx) {
   const [price, cost] = await Promise.all([hasPermission(tx, "inventory.price.read"), hasPermission(tx, "inventory.cost.read")]);
@@ -182,42 +203,89 @@ export class ArtworksService {
 
   /** Edits carry the version they started from; a stale one is refused (S-INV-02 ETag concurrency). */
   update(actor: Actor, id: string, version: number, input: ArtworkInput) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.work.write");
-      const canPrice = await hasPermission(tx, "inventory.price.write");
-      // Cost is written only by people who may also see it.
-      const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
-      await this.checkHolds(tx, id, version, input);
-      const { rows } = await tx.query(
-        `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
-                medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
-                edition_size = $13, status = $14, ownership = $15,
-                retail_price_minor = CASE WHEN $20 AND $22 THEN $16 ELSE retail_price_minor END,
-                cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
-                price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
-                export_restriction = coalesce($25, export_restriction), version = version + 1, updated_at = now()
-          WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version`,
-        [
-          id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
-          input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
-          input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
-          input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
-          input.is_resale, input.export_restriction,
-        ],
-      ).catch((e: { code?: string }) => {
-        if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");
-        if (e.code === "23503") throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
-        throw e;
-      });
-      if (!rows[0]) {
-        const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id]);
-        if (!rowCount) throw NOT_FOUND;
-        throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
-      }
-      await syncAvailability(tx, id); // a new edition size may free a copy or use up the last one
-      await audit(tx, "artwork.update", "artwork", id, input);
-      return { id };
+    return this.db.tx(actor, (tx) => this.updateIn(tx, id, version, input));
+  }
+
+  private async updateIn(tx: Tx, id: string, version: number, input: ArtworkInput) {
+    await requirePermission(tx, "inventory.work.write");
+    const canPrice = await hasPermission(tx, "inventory.price.write");
+    // Cost is written only by people who may also see it.
+    const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
+    await this.checkHolds(tx, id, version, input);
+    const { rows } = await tx.query(
+      `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
+              medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
+              edition_size = $13, status = $14, ownership = $15,
+              retail_price_minor = CASE WHEN $20 AND $22 THEN $16 ELSE retail_price_minor END,
+              cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
+              price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
+              export_restriction = coalesce($25, export_restriction), version = version + 1, updated_at = now()
+        WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version`,
+      [
+        id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
+        input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
+        input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
+        input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
+        input.is_resale, input.export_restriction,
+      ],
+    ).catch((e: { code?: string }) => {
+      if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");
+      if (e.code === "23503") throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
+      throw e;
     });
+    if (!rows[0]) {
+      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id]);
+      if (!rowCount) throw NOT_FOUND;
+      throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
+    }
+    await syncAvailability(tx, id); // a new edition size may free a copy or use up the last one
+    await audit(tx, "artwork.update", "artwork", id, input);
+    return { id };
+  }
+
+  /**
+   * S-INV-06 bulk edit: the same change to several works, each through the checks of its own page. With `dryRun` it
+   * is all done and then undone, so the preview is what would happen. A work that refuses does not stop the others.
+   */
+  async bulk(actor: Actor, ids: string[], change: BulkChange, dryRun: boolean) {
+    const results: BulkResult[] = [];
+    await this.db
+      .tx(actor, async (tx) => {
+        await requirePermission(tx, "inventory.work.write");
+        if (change.price) await requirePermission(tx, "inventory.price.write");
+        for (const id of [...ids].sort()) {
+          const read = async () => (await tx.query(`SELECT ${COLUMNS} FROM artworks a JOIN artists r ON r.id = a.artist_id WHERE a.id = $1 FOR UPDATE OF a`, [id])).rows[0];
+          const before = await read();
+          if (!before) throw NOT_FOUND;
+          await tx.query("SAVEPOINT work");
+          let error: string | null = null;
+          try {
+            if (change.status || change.price_visibility || change.price) {
+              const old = before.retail_price_minor as number | null;
+              const price = !change.price ? old : "set" in change.price ? change.price.set : old == null ? null : Math.round((old * (100 + change.price.percent)) / 100 / 100) * 100;
+              await this.updateIn(tx, id, before.version, {
+                ...before, status: change.status ?? before.status, price_visibility: change.price_visibility ?? before.price_visibility, retail_price_minor: price, cost_price_minor: undefined,
+              });
+            }
+            if (change.published !== null) await this.setPublishedIn(tx, id, change.published);
+            if (change.archive) await this.setArchivedIn(tx, id, true);
+          } catch (e) {
+            if (!(e instanceof Problem) || e.getStatus() === 403) throw e;
+            const { title, detail } = e.getResponse() as { title: string; detail?: string };
+            error = [title, detail].filter(Boolean).join(". ");
+            await tx.query("ROLLBACK TO SAVEPOINT work");
+          }
+          const after = await read();
+          const show = await visibility(tx);
+          const brief = (w: typeof before) => show({ status: w.status, price_visibility: w.price_visibility, retail_price_minor: w.retail_price_minor, published: w.published_at !== null });
+          results.push({ id, title: before.title, inventory_no: before.inventory_no, currency: before.currency, before: brief(before), after: brief(after), error });
+        }
+        if (dryRun) throw new DryRun();
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof DryRun)) throw e;
+      });
+    return { results };
   }
 
   /**

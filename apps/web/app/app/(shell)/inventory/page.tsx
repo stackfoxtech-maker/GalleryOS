@@ -24,8 +24,7 @@ export const money = (minor: number, currency: string) =>
 
 /**
  * S-INV-01 inventory list.
- * shortcut: one table view with search and status filter; saved views, grid, column chooser and bulk actions
- * come with bulk edit (S-INV-06).
+ * shortcut: one table view with search and status filter; no saved views, grid or column chooser.
  */
 export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; before?: string }> }) {
   const { gallery } = await getContext();
@@ -42,6 +41,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         {canAdd && (
           <Link href="/app/inventory/new" className="button">
             Add work
+          </Link>
+        )}
+        {gallery.permissions.includes("inventory.import.run") && (
+          <Link href="/app/imports" className="button button-quiet">
+            Import
           </Link>
         )}
       </div>
@@ -72,45 +76,64 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <h2>{q || status ? "No works match" : "No works yet"}</h2>
           {canAdd && !q && !status && (
             <p>
-              <Link href="/app/inventory/new">Add your first work</Link>. You will need at least one artist.
+              <Link href="/app/inventory/new">Add your first work</Link>. You will need at least one artist. Or <Link href="/app/imports">import a spreadsheet</Link>.
             </p>
           )}
         </section>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="visually-hidden">Image</span>
-              </th>
-              <th scope="col">Work</th>
-              <th scope="col">Inventory no.</th>
-              <th scope="col">Availability</th>
-              {"retail_price_minor" in (works[0] ?? {}) && <th scope="col">Price</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {works.map((w) => (
-              <tr key={w.id}>
-                <td className="thumb-cell">{w.thumb ? <img src={w.thumb} alt="" width={64} height={64} className="thumb" /> : <span className="thumb" />}</td>
-                <td>
-                  <Link href={`/app/inventory/${w.id}`}>{w.title}</Link>
-                  <br />
-                  <span className="hint">
-                    {w.artist}
-                    {w.year_made && `, ${w.year_made}`}
-                  </span>
-                </td>
-                <td>{w.inventory_no}</td>
-                <td>
-                  {STATUS_LABELS[w.status]}
-                  {w.published_at && <span className="hint"> · Public</span>}
-                </td>
-                {"retail_price_minor" in w && <td>{w.retail_price_minor != null ? money(w.retail_price_minor, w.currency) : "—"}</td>}
+        <form action="/app/inventory/bulk">
+          <table>
+            <thead>
+              <tr>
+                {canAdd && (
+                  <th scope="col">
+                    <span className="visually-hidden">Choose</span>
+                  </th>
+                )}
+                <th scope="col">
+                  <span className="visually-hidden">Image</span>
+                </th>
+                <th scope="col">Work</th>
+                <th scope="col">Inventory no.</th>
+                <th scope="col">Availability</th>
+                {"retail_price_minor" in (works[0] ?? {}) && <th scope="col">Price</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {works.map((w) => (
+                <tr key={w.id}>
+                  {canAdd && (
+                    <td>
+                      <input type="checkbox" name="id" value={w.id} aria-label={`Choose ${w.title}`} />
+                    </td>
+                  )}
+                  <td className="thumb-cell">{w.thumb ? <img src={w.thumb} alt="" width={64} height={64} className="thumb" /> : <span className="thumb" />}</td>
+                  <td>
+                    <Link href={`/app/inventory/${w.id}`}>{w.title}</Link>
+                    <br />
+                    <span className="hint">
+                      {w.artist}
+                      {w.year_made && `, ${w.year_made}`}
+                    </span>
+                  </td>
+                  <td>{w.inventory_no}</td>
+                  <td>
+                    {STATUS_LABELS[w.status]}
+                    {w.published_at && <span className="hint"> · Public</span>}
+                  </td>
+                  {"retail_price_minor" in w && <td>{w.retail_price_minor != null ? money(w.retail_price_minor, w.currency) : "—"}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {canAdd && (
+            <p>
+              <button type="submit" className="button-quiet">
+                Change the ticked works
+              </button>
+            </p>
+          )}
+        </form>
       )}
       {next && (
         <p>

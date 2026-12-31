@@ -13,6 +13,7 @@ import {
   PRICE_VISIBILITIES,
   STATUSES,
   type ArtworkInput,
+  type BulkChange,
   type NewImage,
 } from "./artworks.service.js";
 
@@ -28,7 +29,7 @@ function artist(body: Body): ArtistInput {
   };
 }
 
-function artwork(body: Body): ArtworkInput {
+export function artwork(body: Body): ArtworkInput {
   const inventoryNo = text("inventory_no", body?.inventory_no, 40);
   if (inventoryNo && !/^[\w./-]+$/.test(inventoryNo)) invalid("inventory_no may hold letters, digits and . / - _");
   return {
@@ -132,6 +133,22 @@ export class ArtworksController {
   @HttpCode(200)
   publish(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.works.setPublished(actor, uuid("id", id), true);
+  }
+
+  /** Up to a page of the list at a time. */
+  @Post("artworks/bulk")
+  @HttpCode(200)
+  bulk(@CurrentActor() actor: Actor, @Body() body: Body) {
+    if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 50) invalid("ids must be a list of 1 to 50");
+    const change: BulkChange = {
+      status: body.status ? oneOf("status", body.status, STATUSES) : null,
+      price_visibility: body.price_visibility ? oneOf("price_visibility", body.price_visibility, PRICE_VISIBILITIES) : null,
+      price: body.price_percent ? { percent: int("price_percent", body.price_percent, -90, 1000, true)! } : body.price_minor ? { set: int("price_minor", body.price_minor, 0, MAX_MINOR, true)! } : null,
+      published: body.published === undefined || body.published === null ? null : body.published === true,
+      archive: body.archive === true,
+    };
+    if (Object.values(change).every((v) => v === null || v === false) && change.published === null) invalid("Choose something to change");
+    return this.works.bulk(actor, [...new Set(body.ids.map((v: unknown) => uuid("ids", v)))], change, body.dry_run === true);
   }
 
   @Post("artworks/:id/archive")

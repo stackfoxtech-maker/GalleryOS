@@ -7,7 +7,7 @@ import { ACTIVITY_KINDS, ContactsService, TYPES, type ContactInput } from "./con
 
 type Body = Record<string, unknown> | undefined;
 
-function contact(body: Body): ContactInput {
+export function contact(body: Body): ContactInput {
   const types = list("types", body?.types).map((t) => oneOf("types", t, TYPES));
   if (!types.length) invalid("types needs at least one of " + TYPES.join(", "));
   return {

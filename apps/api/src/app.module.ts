@@ -12,6 +12,8 @@ import { Db } from "./db/db.service.js";
 import { HealthController } from "./health/health.controller.js";
 import { ArtistsService } from "./inventory/artists.service.js";
 import { ArtworksService } from "./inventory/artworks.service.js";
+import { ImportsController } from "./imports/imports.controller.js";
+import { ImportsService } from "./imports/imports.service.js";
 import { EditionsController } from "./inventory/editions.controller.js";
 import { EditionsService } from "./inventory/editions.service.js";
 import { ArtistsController, ArtworksController, PublicArtworksController } from "./inventory/inventory.controller.js";
@@ -56,7 +58,8 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     PaymentsController,
     ApprovalsController,
     EditionsController,
+    ImportsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService],
 })
 export class AppModule {}

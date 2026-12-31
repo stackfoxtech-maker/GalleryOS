@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
 import { field, scaled, send } from "../../send";
+import { bulkBody, type BulkQuery } from "./bulk/change";
 
 function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
   const numbers = {
@@ -47,6 +48,17 @@ export async function setPublished(id: string, publish: boolean, _: FormState): 
   if (res.error) return { error: res.error };
   revalidatePath(`/app/inventory/${id}`);
   return { saved: publish ? "Published." : "Taken off the public site." };
+}
+
+export async function applyBulk(query: BulkQuery, _: FormState): Promise<FormState> {
+  const { body, error } = bulkBody(query);
+  if (error) return { error };
+  const res = await send<{ results: { error: string | null }[] }>("/v1/artworks/bulk", "POST", body);
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  const failed = res.data!.results.filter((r) => r.error);
+  if (failed.length) return { error: `${failed.length} could not be changed: ${failed[0]!.error}` };
+  redirect("/app/inventory");
 }
 
 export async function setArchived(id: string, archive: boolean, _: FormState): Promise<FormState> {

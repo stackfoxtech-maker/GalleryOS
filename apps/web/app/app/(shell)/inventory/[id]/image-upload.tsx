@@ -9,6 +9,30 @@ async function sha256(file: File): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** One file: signed by the API, sent straight to Cloudinary, then recorded. Returns the works that already have it. */
+export async function uploadImage(artworkId: string, file: File, altText: string, credit: string) {
+  const signed = await presignImage(artworkId);
+  if (signed.error || !signed.data) throw new Error(signed.error ?? "Could not start the upload");
+  const body = new FormData();
+  for (const [k, v] of Object.entries(signed.data.fields)) body.append(k, String(v));
+  body.append("file", file);
+  const res = await fetch(signed.data.url, { method: "POST", body });
+  const up = await res.json();
+  if (!res.ok) throw new Error(up?.error?.message ?? `${file.name} was not accepted`);
+  const saved = await addImage(artworkId, {
+    public_id: up.public_id,
+    version: up.version,
+    signature: up.signature,
+    width: up.width,
+    height: up.height,
+    sha256: await sha256(file),
+    alt_text: altText,
+    credit,
+  });
+  if (saved.error) throw new Error(saved.error);
+  return saved.data?.duplicates ?? [];
+}
+
 /**
  * S-INV-04 upload: each file goes from the browser straight to Cloudinary (private), then the API records it.
  * Needs JavaScript; there is no form-post fallback for files this size.
@@ -29,26 +53,8 @@ export function ImageUpload({ artworkId }: { artworkId: string }) {
     const notes: string[] = [];
     try {
       for (const file of files) {
-        const signed = await presignImage(artworkId);
-        if (signed.error || !signed.data) throw new Error(signed.error ?? "Could not start the upload");
-        const body = new FormData();
-        for (const [k, v] of Object.entries(signed.data.fields)) body.append(k, String(v));
-        body.append("file", file);
-        const res = await fetch(signed.data.url, { method: "POST", body });
-        const up = await res.json();
-        if (!res.ok) throw new Error(up?.error?.message ?? `${file.name} was not accepted`);
-        const saved = await addImage(artworkId, {
-          public_id: up.public_id,
-          version: up.version,
-          signature: up.signature,
-          width: up.width,
-          height: up.height,
-          sha256: await sha256(file),
-          alt_text: String(data.get("alt_text") ?? ""),
-          credit: String(data.get("credit") ?? ""),
-        });
-        if (saved.error) throw new Error(saved.error);
-        for (const d of saved.data?.duplicates ?? []) notes.push(`${file.name} is also on ${d.title} (${d.inventory_no}).`);
+        const duplicates = await uploadImage(artworkId, file, String(data.get("alt_text") ?? ""), String(data.get("credit") ?? ""));
+        for (const d of duplicates) notes.push(`${file.name} is also on ${d.title} (${d.inventory_no}).`);
       }
       form.reset();
       setStatus({ note: ["Uploaded.", ...notes].join(" ") });
