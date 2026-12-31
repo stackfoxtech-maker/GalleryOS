@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, UseGuards 
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
 import { day, text, uuid } from "../common/input.js";
 import type { Actor } from "../db/db.service.js";
+import { parseCopy } from "./availability.js";
 import { HoldsService } from "./holds.service.js";
 
 type Body = Record<string, unknown> | undefined;
@@ -26,6 +27,7 @@ export class HoldsController {
       until: day("until", body?.until, MAX_DAYS),
       note: text("note", body?.note, 1000),
       skipWaitlist: body?.skip_waitlist === true,
+      copy: body?.copy ? parseCopy("copy", body.copy) : null,
     });
   }
 

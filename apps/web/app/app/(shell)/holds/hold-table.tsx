@@ -8,7 +8,7 @@ type Person = { id: string; name: string } | null;
 
 export interface Hold {
   id: string;
-  copy_no: number;
+  copy: string;
   edition_size: number;
   until: string;
   note: string | null;
@@ -58,7 +58,7 @@ export function HoldTable({ holds, onWork = false, past = false }: { holds: Hold
               {h.edition_size > 1 && (
                 <span className="hint">
                   {" "}
-                  · copy {h.copy_no}/{h.edition_size}
+                  · copy {h.copy}
                 </span>
               )}
               {h.note && <p className="hint">{h.note}</p>}

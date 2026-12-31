@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
 import { field, scaled, send } from "../../send";
 
-export async function createInvoice(contactId: string, artworkId: string | null, _: FormState, form: FormData): Promise<FormState> {
-  const res = await send<{ id: string }>("/v1/invoices", "POST", { kind: field(form, "kind"), contact_id: contactId, artwork_id: artworkId });
+export async function createInvoice(contactId: string, artworkId: string | null, copy: string | null, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send<{ id: string }>("/v1/invoices", "POST", { kind: field(form, "kind"), contact_id: contactId, artwork_id: artworkId, copy });
   if (res.error) return { error: res.error };
   redirect(`/app/invoices/${res.data!.id}`);
 }
@@ -78,7 +78,7 @@ export async function saveInvoice(id: string, _: FormState, form: FormData): Pro
 }
 
 export async function addWork(id: string, _: FormState, form: FormData) {
-  return change(id, "/works", "POST", { inventory_no: field(form, "inventory_no") }, "Added.");
+  return change(id, "/works", "POST", { inventory_no: field(form, "inventory_no"), copy: field(form, "copy") }, "Added.");
 }
 
 export async function saveBuyerTaxId(id: string, _: FormState, form: FormData) {

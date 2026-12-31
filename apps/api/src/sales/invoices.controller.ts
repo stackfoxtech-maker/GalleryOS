@@ -5,6 +5,7 @@ import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { FOREIGN, STATES } from "../finance/tax.js";
 import { validGstin, validPan } from "../settings/tax-ids.js";
+import { parseCopy } from "./availability.js";
 import { InvoicesService, KINDS, STATUSES, type InvoiceInput, type Instalment, type LineInput } from "./invoices.service.js";
 
 type Body = Record<string, unknown> | undefined;
@@ -79,6 +80,7 @@ export class InvoicesController {
       kind: oneOf("kind", body?.kind, KINDS),
       contactId: uuid("contact_id", body?.contact_id),
       artworkId: body?.artwork_id ? uuid("artwork_id", body.artwork_id) : null,
+      copy: body?.copy ? parseCopy("copy", body.copy) : null,
     });
   }
 
@@ -101,7 +103,7 @@ export class InvoicesController {
   @Post(":id/works")
   @HttpCode(200)
   addWork(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    return this.invoices.addWork(actor, uuid("id", id), text("inventory_no", body?.inventory_no, 40, true)!);
+    return this.invoices.addWork(actor, uuid("id", id), text("inventory_no", body?.inventory_no, 40, true)!, body?.copy ? parseCopy("copy", body.copy) : null);
   }
 
   @Put(":id/buyer-tax-id")

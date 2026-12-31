@@ -9,7 +9,7 @@ import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { nextNumber, post } from "../finance/ledger.js";
 import { financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
-import { copyRow, LIVE, syncAvailability } from "./availability.js";
+import { copyRow, freeCopy, LIVE, syncAvailability, takenCopies, type Copy } from "./availability.js";
 
 export const KINDS = ["quote", "proforma", "tax_invoice"] as const;
 export const STATUSES = ["draft", "issued", "part_paid", "paid", "cancelled"] as const;
@@ -167,7 +167,7 @@ export class InvoicesService {
     });
   }
 
-  create(actor: Actor, input: { kind: (typeof KINDS)[number]; contactId: string; artworkId: string | null }) {
+  create(actor: Actor, input: { kind: (typeof KINDS)[number]; contactId: string; artworkId: string | null; copy: Copy | null }) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "sales.invoice.draft");
       await checkContact(tx, input.contactId);
@@ -182,17 +182,17 @@ export class InvoicesService {
            FROM contacts c LEFT JOIN LATERAL (SELECT * FROM invoices x WHERE x.contact_id = c.id ORDER BY x.id DESC LIMIT 1) p ON true WHERE c.id = $2`,
         [id, input.contactId, input.kind, location.id, location.gstin, financialYear(today())],
       );
-      if (input.artworkId) await this.addLine(tx, await this.lockDraft(tx, id), "id", input.artworkId);
+      if (input.artworkId) await this.addLine(tx, await this.lockDraft(tx, id), "id", input.artworkId, input.copy);
       await this.store(tx, id);
       await audit(tx, "invoice.create", "invoice", id, input);
       return { id };
     });
   }
 
-  addWork(actor: Actor, id: string, inventoryNo: string) {
+  addWork(actor: Actor, id: string, inventoryNo: string, copy: Copy | null) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "sales.invoice.draft");
-      await this.addLine(tx, await this.lockDraft(tx, id), "inventory_no", inventoryNo);
+      await this.addLine(tx, await this.lockDraft(tx, id), "inventory_no", inventoryNo, copy);
       await this.store(tx, id);
       await audit(tx, "invoice.add_work", "invoice", id, { inventory_no: inventoryNo });
       return { id };
@@ -270,7 +270,10 @@ export class InvoicesService {
         [copy, source.id, kind, financialYear(today())],
       );
       const draft = await this.lockDraft(tx, copy);
-      for (const l of await this.lines(tx, id)) await this.insertLine(tx, draft, l, l.artwork_id);
+      for (const l of await this.lines(tx, id)) {
+        const named = (await tx.query<Copy>("SELECT kind, copy_no AS no FROM editions WHERE id = $1 AND (kind <> 'numbered' OR $2)", [l.edition_id, source.kind !== "tax_invoice"])).rows[0];
+        await this.insertLine(tx, draft, l, l.artwork_id, named ?? null);
+      }
       await this.store(tx, copy);
       await audit(tx, "invoice.create", "invoice", copy, { kind, from: id });
       return { id: copy };
@@ -406,13 +409,14 @@ export class InvoicesService {
 
   // --- lines ---------------------------------------------------------------------------------------------
 
-  private async addLine(tx: Tx, invoice: Invoice, by: "id" | "inventory_no", value: string) {
+  private async addLine(tx: Tx, invoice: Invoice, by: "id" | "inventory_no", value: string, copy: Copy | null) {
     const canPrice = await hasPermission(tx, "inventory.price.read");
     const work = (
       await tx.query(
-        `SELECT a.id, a.title, a.year_made, a.medium, a.height_mm, a.width_mm, a.depth_mm, a.category, a.retail_price_minor, a.currency, r.name AS artist
-           FROM artworks a JOIN artists r ON r.id = a.artist_id WHERE a.${by} = $1`,
-        [value],
+        `SELECT a.id, a.title, a.year_made, a.medium, a.height_mm, a.width_mm, a.depth_mm, a.category, coalesce(e.price_minor, a.retail_price_minor) AS retail_price_minor, a.currency, r.name AS artist,
+                CASE WHEN $2::text IS NOT NULL THEN edition_label($2, $3, a.edition_size) END AS copy
+           FROM artworks a JOIN artists r ON r.id = a.artist_id LEFT JOIN editions e ON e.artwork_id = a.id AND e.kind = $2 AND e.copy_no = $3 WHERE a.${by} = $1`,
+        [value, copy?.kind ?? null, copy?.no ?? null],
       )
     ).rows[0];
     if (!work) throw new Problem(404, "not_found", "No work with that number");
@@ -421,43 +425,38 @@ export class InvoicesService {
       tx,
       invoice,
       {
-        description: [`${work.artist}, ${work.title}`, work.year_made, work.medium, size && `${size} cm`].filter(Boolean).join(", "),
+        description: [`${work.artist}, ${work.title}`, work.year_made, work.medium, size && `${size} cm`, work.copy && `copy ${work.copy}`].filter(Boolean).join(", "),
         hsn: defaultHsn(work.category),
         qty: 1,
         unit_minor: canPrice && work.currency === "INR" ? (work.retail_price_minor ?? 0) : 0,
         discount_minor: 0,
       },
       work.id,
+      copy,
     );
   }
 
-  private async insertLine(tx: Tx, invoice: Invoice, line: Omit<LineInput, "id">, artworkId: string | null) {
-    const edition = artworkId && invoice.kind === "tax_invoice" ? await this.takeCopy(tx, artworkId, invoice.contact_id) : null;
+  private async insertLine(tx: Tx, invoice: Invoice, line: Omit<LineInput, "id">, artworkId: string | null, copy: Copy | null = null) {
+    // A quote names a copy only when one was asked for, and does not take it.
+    const edition = !artworkId ? null : invoice.kind === "tax_invoice" ? await this.takeCopy(tx, artworkId, invoice.contact_id, copy) : copy && (await copyRow(tx, artworkId, copy));
     await tx.query(
       `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, open_sale, description, hsn, qty, unit_minor, discount_minor)
-       SELECT $1, app_tenant(), $2, coalesce(max(position) + 1, 0), $3, $4::uuid, $4::uuid IS NOT NULL, $5, $6, $7, $8, $9 FROM invoice_lines WHERE invoice_id = $2`,
-      [uuidv7(), invoice.id, artworkId, edition, line.description, line.hsn, line.qty, line.unit_minor, line.discount_minor],
+       SELECT $1, app_tenant(), $2, coalesce(max(position) + 1, 0), $3, $4::uuid, $4::uuid IS NOT NULL AND $10, $5, $6, $7, $8, $9 FROM invoice_lines WHERE invoice_id = $2`,
+      [uuidv7(), invoice.id, artworkId, edition, line.description, line.hsn, line.qty, line.unit_minor, line.discount_minor, invoice.kind === "tax_invoice"],
     );
   }
 
-  /** The copy a tax invoice sells: the one held for this buyer, or else the first that is free. */
-  private async takeCopy(tx: Tx, artworkId: string, contactId: string): Promise<string> {
-    const work = (await tx.query<{ status: string; edition_size: number }>("SELECT status, edition_size FROM artworks WHERE id = $1 FOR UPDATE", [artworkId])).rows[0]!;
-    const { rows } = await tx.query<{ copy_no: number; mine: boolean; invoiced: string | null }>(
-      `SELECT e.copy_no, coalesce(bool_or(h.contact_id = $2), false) AS mine, max(coalesce(i.number, 'a draft for ' || i.buyer_name)) AS invoiced
-         FROM editions e LEFT JOIN holds h ON h.edition_id = e.id AND ${LIVE}
-         LEFT JOIN invoice_lines l ON l.edition_id = e.id AND l.open_sale LEFT JOIN invoices i ON i.id = l.invoice_id
-        WHERE e.artwork_id = $1 AND (h.id IS NOT NULL OR l.id IS NOT NULL) GROUP BY e.copy_no`,
-      [artworkId, contactId],
-    );
-    const held = rows.find((r) => r.mine && !r.invoiced);
-    if (held) return copyRow(tx, artworkId, held.copy_no);
-    const taken = new Set(rows.map((r) => r.copy_no));
-    let copy = 1;
-    while (taken.has(copy)) copy++;
-    if (copy > work.edition_size) {
-      const invoiced = rows.find((r) => r.invoiced)?.invoiced;
-      throw new Problem(409, "edition_unavailable", "This work is taken", invoiced ? `It is on ${invoiced}` : "It is on hold for someone else");
+  /** The copy a tax invoice sells: the one asked for, or the one held for this buyer, or else the first that is free. */
+  private async takeCopy(tx: Tx, artworkId: string, contactId: string, wanted: Copy | null): Promise<string> {
+    const work = (await tx.query<{ edition_size: number }>("SELECT edition_size FROM artworks WHERE id = $1 FOR UPDATE", [artworkId])).rows[0]!;
+    const taken = await takenCopies(tx, artworkId, contactId);
+    const usable = (t: (typeof taken)[number]) => t.mine && !t.invoiced && !t.retired;
+    const found = wanted ? taken.find((t) => t.kind === wanted.kind && t.no === wanted.no) : undefined;
+    const copy = wanted ? (!found || usable(found) ? wanted : null) : (taken.find(usable) ?? freeCopy(taken, work.edition_size));
+    if (!copy) {
+      const invoiced = found?.invoiced ?? taken.find((t) => t.invoiced)?.invoiced;
+      const why = found?.retired ? "That copy is retired" : invoiced ? `It is on ${invoiced}` : "It is on hold for someone else";
+      throw new Problem(409, "edition_unavailable", wanted ? "This copy is taken" : "This work is taken", why);
     }
     return copyRow(tx, artworkId, copy);
   }
@@ -544,15 +543,15 @@ export class InvoicesService {
   }
 
   private async workProblems(tx: Tx, invoice: Invoice, lines: Line[], exported: boolean): Promise<string[]> {
-    const { rows } = await tx.query<{ title: string; status: string; export_restriction: string; held: boolean }>(
-      `SELECT a.title, a.status, a.export_restriction,
+    const { rows } = await tx.query<{ title: string; status: string; kind: string; export_restriction: string; held: boolean }>(
+      `SELECT a.title, a.status, e.kind, a.export_restriction,
               EXISTS (SELECT 1 FROM holds h JOIN contacts x ON x.id = h.contact_id WHERE h.edition_id = l.id AND ${LIVE} AND h.contact_id <> $2) AS held
          FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id`,
       [lines.flatMap((l) => l.edition_id ?? []), invoice.contact_id],
     );
     return rows.flatMap((w) => [
       ...(w.held ? [`${w.title} is on hold for someone else`] : []),
-      ...(["available", "on_hold", "reserved"].includes(w.status) ? [] : [`${w.title} is ${w.status.replace(/_/g, " ")}, not available`]),
+      ...(["available", "on_hold", "reserved"].includes(w.status) || (w.kind !== "numbered" && w.status === "sold") ? [] : [`${w.title} is ${w.status.replace(/_/g, " ")}, not available`]),
       ...(exported && w.export_restriction !== "none" ? [`${w.title} is an antiquity or art treasure and cannot be exported`] : []),
     ]);
   }

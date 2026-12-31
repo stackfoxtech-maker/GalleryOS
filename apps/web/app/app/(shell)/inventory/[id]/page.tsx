@@ -60,7 +60,13 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
       <h1>{work.title}</h1>
       <p className="hint">
         {work.artist}
-        {work.year_made && `, ${work.year_made}`} · {STATUS_LABELS[work.status]}
+        {work.year_made && `, ${work.year_made}`}
+        {work.edition_size > 1 && (
+          <>
+            , <Link href={`/app/inventory/${work.id}/editions`}>edition of {work.edition_size}</Link>
+          </>
+        )}{" "}
+        · {STATUS_LABELS[work.status]}
         {work.published_at ? (
           <>
             {" "}

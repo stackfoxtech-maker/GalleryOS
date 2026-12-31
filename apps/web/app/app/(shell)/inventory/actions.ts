@@ -56,6 +56,28 @@ export async function setArchived(id: string, archive: boolean, _: FormState): P
   return { saved: archive ? "Archived." : "Restored as a draft." };
 }
 
+async function edition(id: string, path: string, method: string, body: unknown, saved: string): Promise<FormState> {
+  const res = await send(`/v1/artworks/${id}/editions${path}`, method, body);
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  return { saved };
+}
+
+export async function addProofs(id: string, _: FormState, form: FormData) {
+  return edition(id, "", "POST", { kind: field(form, "kind"), count: field(form, "count") }, "Added.");
+}
+
+export async function saveCopyPrice(id: string, copy: string, _: FormState, form: FormData): Promise<FormState> {
+  const price = scaled(form, "price", 100, "Price");
+  if (typeof price === "string") return { error: price };
+  return edition(id, `/${copy}/price`, "PUT", { price_minor: price }, "Saved.");
+}
+
+export async function retireCopy(id: string, copy: string, retire: boolean, _: FormState, form: FormData): Promise<FormState> {
+  if (retire && !field(form, "reason")) return { error: "Say why" };
+  return edition(id, `/${copy}/retired`, "PUT", { reason: retire ? field(form, "reason") : null }, retire ? "Retired." : "Brought back.");
+}
+
 export async function makeQr(id: string, _: FormState): Promise<FormState> {
   const res = await send("/v1/short-links", "POST", { target_type: "artwork", target_id: id, channel: "wall", placement: "label" });
   if (res.error) return { error: res.error };

@@ -229,13 +229,13 @@ export class ArtworksService {
     if (!rows[0]) return; // missing or stale: the update that follows says so
     const changed = rows[0].status !== input.status;
     if (changed && input.status === "on_hold") throw ON_HOLD_IS_SET;
-    const sold = (await tx.query<{ copy_no: number }>(`SELECT e.copy_no FROM editions e WHERE e.artwork_id = $1 AND ${SOLD}`, [id])).rows;
+    const sold = (await tx.query<{ copy_no: number }>(`SELECT CASE WHEN e.kind = 'numbered' THEN e.copy_no ELSE 0 END AS copy_no FROM editions e WHERE e.artwork_id = $1 AND ${SOLD}`, [id])).rows;
     if (changed && rows[0].status === "sold" && sold.length) {
       throw new Problem(409, "sold", "This work is sold on an invoice", "Issue a credit note to put it back on sale");
     }
     if (sold.some((s) => s.copy_no > input.edition_size)) throw new Problem(409, "sold", "A copy beyond that edition size is sold");
     const held = await tx.query<{ id: string; copy_no: number }>(
-      `SELECT h.id, e.copy_no FROM holds h JOIN editions e ON e.id = h.edition_id WHERE e.artwork_id = $1 AND ${LIVE}`,
+      `SELECT h.id, CASE WHEN e.kind = 'numbered' THEN e.copy_no ELSE 0 END AS copy_no FROM holds h JOIN editions e ON e.id = h.edition_id WHERE e.artwork_id = $1 AND ${LIVE}`,
       [id],
     );
     if (changed && input.status === "sold") {
@@ -287,7 +287,7 @@ export class ArtworksService {
     );
     if (!archive) {
       // A copy sold on an invoice stays sold.
-      await tx.query(`UPDATE artworks a SET status = 'sold' WHERE id = $1 AND edition_size <= (SELECT count(*) FROM editions e WHERE e.artwork_id = a.id AND ${SOLD})`, [id]);
+      await tx.query(`UPDATE artworks a SET status = 'sold' WHERE id = $1 AND edition_size <= (SELECT count(*) FROM editions e WHERE e.artwork_id = a.id AND e.kind = 'numbered' AND ${SOLD})`, [id]);
     }
     await audit(tx, archive ? "artwork.archive" : "artwork.restore", "artwork", id);
     return { id };

@@ -167,6 +167,13 @@ export function Editor({ draft, canDraft, canIssue, mayAsk }: { draft: Draft; ca
               <label htmlFor="inventory_no">Inventory number</label>
               <input id="inventory_no" name="inventory_no" maxLength={40} placeholder="GOS-0001" required />
             </div>
+            <div className="field">
+              <label htmlFor="copy">Copy (optional)</label>
+              <input id="copy" name="copy" maxLength={10} aria-describedby="copy-hint" />
+              <p id="copy-hint" className="hint">
+                For an edition: a number, or ap-1 for an artist&apos;s proof. Empty takes the first free one.
+              </p>
+            </div>
             <button type="submit" className="button-quiet">
               Add work
             </button>

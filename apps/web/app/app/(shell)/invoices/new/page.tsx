@@ -11,10 +11,10 @@ import { createInvoice } from "../actions";
 export const metadata: Metadata = { title: "New document · Gallery OS" };
 
 /** Starts a quote, proforma or invoice: first the buyer, then the kind; the editor does the rest. */
-export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ artwork?: string; contact?: string; q?: string }> }) {
+export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ artwork?: string; contact?: string; copy?: string; q?: string }> }) {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("sales.invoice.draft")) redirect("/app");
-  const { artwork, contact, q = "" } = await searchParams;
+  const { artwork, contact, copy, q = "" } = await searchParams;
   const tenant = { tenant: gallery.id };
   const load = async () => {
     try {
@@ -45,7 +45,8 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
       {who ? (
         <section className="card" aria-labelledby="for">
           <h2 id="for">For {who.full_name}</h2>
-          <ActionForm action={createInvoice.bind(null, who.id, work?.id ?? null)}>
+          {copy && <p>Copy {copy.toUpperCase().replace("-", " ")}</p>}
+          <ActionForm action={createInvoice.bind(null, who.id, work?.id ?? null, copy ?? null)}>
             <fieldset className="field">
               <legend>What do you need?</legend>
               <div className="choices">
@@ -64,7 +65,7 @@ export default async function NewInvoicePage({ searchParams }: { searchParams: P
           </ActionForm>
         </section>
       ) : (
-        <ContactPicker path="/app/invoices/new" keep={work ? { artwork: work.id } : {}} q={q} contacts={found!.contacts} />
+        <ContactPicker path="/app/invoices/new" keep={work ? { artwork: work.id, ...(copy && { copy }) } : {}} q={q} contacts={found!.contacts} />
       )}
     </>
   );

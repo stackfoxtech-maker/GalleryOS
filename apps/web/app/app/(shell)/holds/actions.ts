@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
 import { field, send } from "../../send";
 
-export async function placeHold(artworkId: string, contactId: string, _: FormState, form: FormData): Promise<FormState> {
+export async function placeHold(artworkId: string, contactId: string, copy: string, _: FormState, form: FormData): Promise<FormState> {
   const res = await send("/v1/holds", "POST", {
     artwork_id: artworkId,
     contact_id: contactId,
     until: field(form, "until"),
     note: field(form, "note"),
+    copy,
     skip_waitlist: form.get("skip_waitlist") === "yes",
   });
   if (res.error) return { error: res.error };

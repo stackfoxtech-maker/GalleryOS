@@ -6,7 +6,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
-import { copyRow, LIVE, SOLD, syncAvailability } from "./availability.js";
+import { copyRow, freeCopy, LIVE, SOLD, syncAvailability, takenCopies, type Copy } from "./availability.js";
 
 export interface NewHold {
   artworkId: string;
@@ -14,6 +14,7 @@ export interface NewHold {
   until: string; // YYYY-MM-DD, the last day of the hold
   note: string | null;
   skipWaitlist: boolean;
+  copy: Copy | null; // null: the first that is free
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
@@ -49,7 +50,7 @@ export class HoldsService {
       // Everyone in sales sees that a work is held; another advisor's collector is not named.
       const contact = `CASE WHEN ${VISIBLE("$1")} THEN jsonb_build_object('id', c.id, 'name', c.full_name) END AS contact`;
       const holds = await tx.query(
-        `SELECT h.id, e.copy_no, a.edition_size, upper(h.period) - interval '1 second' AS until, h.note, h.created_at,
+        `SELECT h.id, e.copy_no, a.edition_size, edition_label(e.kind, e.copy_no, a.edition_size) AS copy, upper(h.period) - interval '1 second' AS until, h.note, h.created_at,
                 h.released_at, h.release_reason, u.display_name AS owner, ${contact},
                 jsonb_build_object('id', a.id, 'title', a.title, 'inventory_no', a.inventory_no) AS artwork
            FROM holds h JOIN editions e ON e.id = h.edition_id JOIN artworks a ON a.id = e.artwork_id
@@ -76,20 +77,20 @@ export class HoldsService {
       await requirePermission(tx, "sales.hold.write");
       const work = await lockWork(tx, input.artworkId);
       await checkContact(tx, input.contactId);
-      if (work.status !== "available" && work.status !== "on_hold") {
+      // A proof can be held whatever the numbered copies do.
+      const open = input.copy && input.copy.kind !== "numbered" ? ["available", "on_hold", "sold"] : ["available", "on_hold"];
+      if (!open.includes(work.status)) {
         throw new Problem(409, "not_available", "This work cannot be held", `It is ${work.status.replace(/_/g, " ")}, not available`);
       }
-      const held = await tx.query<{ copy_no: number; ends: Date | null }>(
-        `SELECT e.copy_no, upper(h.period) - interval '1 second' AS ends FROM editions e LEFT JOIN holds h ON h.edition_id = e.id AND ${LIVE}
-          WHERE e.artwork_id = $1 AND (h.id IS NOT NULL OR ${SOLD}) ORDER BY ends NULLS LAST`,
-        [work.id],
-      );
-      const taken = new Set(held.rows.map((r) => r.copy_no));
-      let copy = 1;
-      while (taken.has(copy)) copy++;
-      if (copy > work.edition_size) {
-        const what = work.edition_size > 1 ? "Every copy is taken, the first" : "It is held";
-        throw new Problem(409, "edition_unavailable", "This work is already on hold", `${what} until ${DAY.format(held.rows[0]!.ends ?? undefined)}. You can add them to the waitlist`);
+      // A copy on somebody's draft invoice may still be held: only a hold or a sale takes it.
+      const taken = (await takenCopies(tx, work.id, input.contactId)).filter((t) => t.ends || t.sold || t.retired);
+      const copy = input.copy ?? freeCopy(taken, work.edition_size);
+      const other = input.copy && taken.find((t) => t.kind === input.copy!.kind && t.no === input.copy!.no);
+      if (!copy || other) {
+        const ends = (other || taken[0])?.ends;
+        const what = other ? "This copy is taken" : work.edition_size > 1 ? "Every copy is taken" : "It is held";
+        const until = ends ? `${other ? "" : work.edition_size > 1 ? ", the first" : ""} until ${DAY.format(ends)}` : "";
+        throw new Problem(409, "edition_unavailable", other ? "This copy cannot be held" : "This work is already on hold", `${what}${until}. You can add them to the waitlist`);
       }
       const first = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM waitlist WHERE artwork_id = $1 ORDER BY id LIMIT 1", [work.id])).rows[0];
       if (first && first.contact_id !== input.contactId && !input.skipWaitlist) {
@@ -106,7 +107,7 @@ export class HoldsService {
       await tx.query("DELETE FROM waitlist WHERE artwork_id = $1 AND contact_id = $2", [work.id, input.contactId]);
       await syncAvailability(tx, work.id);
       await audit(tx, "hold.create", "hold", id, input);
-      return { id, copy_no: copy };
+      return { id, copy_no: copy.no };
     });
   }
 

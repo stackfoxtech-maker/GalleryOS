@@ -12,14 +12,14 @@ import { dayFromNow, type Hold, type Waiting } from "../hold-table";
 export const metadata: Metadata = { title: "Hold a work · Gallery OS" };
 
 interface Props {
-  searchParams: Promise<{ artwork?: string; contact?: string; q?: string }>;
+  searchParams: Promise<{ artwork?: string; contact?: string; copy?: string; q?: string }>;
 }
 
 /** S-SAL-01 place a hold, or join the waitlist when the work is taken: first who it is for, then until when. */
 export default async function NewHoldPage({ searchParams }: Props) {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("sales.hold.write")) redirect("/app");
-  const { artwork = "", contact = "", q = "" } = await searchParams;
+  const { artwork = "", contact = "", copy = "", q = "" } = await searchParams;
   const tenant = { tenant: gallery.id };
   const load = async () => {
     try {
@@ -35,7 +35,7 @@ export default async function NewHoldPage({ searchParams }: Props) {
     }
   };
   const [work, held, who, found] = await load();
-  const free = work.status === "available";
+  const free = work.status === "available" || Boolean(copy);
   const first = held.waitlist[0];
 
   return (
@@ -47,11 +47,12 @@ export default async function NewHoldPage({ searchParams }: Props) {
       {who ? (
         <section className="card" aria-labelledby="for">
           <h2 id="for">For {who.full_name}</h2>
+          {copy && <p>Copy {copy.toUpperCase().replace("-", " ")}</p>}
           <p>
-            <Link href={`/app/holds/new?artwork=${work.id}`}>Choose someone else</Link>
+            <Link href={`/app/holds/new?artwork=${work.id}${copy && `&copy=${encodeURIComponent(copy)}`}`}>Choose someone else</Link>
           </p>
           {free ? (
-            <ActionForm action={placeHold.bind(null, work.id, who.id)}>
+            <ActionForm action={placeHold.bind(null, work.id, who.id, copy)}>
               <div className="field">
                 <label htmlFor="until">Hold until the end of</label>
                 <input id="until" name="until" type="date" min={dayFromNow(0)} max={dayFromNow(90)} defaultValue={dayFromNow(3)} required />
@@ -78,7 +79,7 @@ export default async function NewHoldPage({ searchParams }: Props) {
           )}
         </section>
       ) : (
-        <ContactPicker path="/app/holds/new" keep={{ artwork: work.id }} q={q} contacts={found!.contacts} />
+        <ContactPicker path="/app/holds/new" keep={{ artwork: work.id, ...(copy && { copy }) }} q={q} contacts={found!.contacts} />
       )}
     </>
   );
