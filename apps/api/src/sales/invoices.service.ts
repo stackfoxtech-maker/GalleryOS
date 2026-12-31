@@ -91,6 +91,8 @@ interface Settings {
 }
 
 interface NewInvoice {
+  /** Where the person works now; without it, or when nothing is sold there, the first with a GSTIN. */
+  locationId?: string | null;
   kind: (typeof KINDS)[number];
   contactId: string;
   artworkId: string | null;
@@ -211,7 +213,7 @@ export class InvoicesService {
   async createIn(tx: Tx, input: NewInvoice, agreed?: number) {
     await requirePermission(tx, "sales.invoice.draft");
     await checkContact(tx, input.contactId);
-    const location = (await tx.query("SELECT id, gstin FROM locations WHERE kind = 'gallery' ORDER BY gstin IS NULL, name, id LIMIT 1")).rows[0];
+    const location = (await tx.query("SELECT id, gstin FROM locations WHERE kind = 'gallery' ORDER BY id IS DISTINCT FROM $1::uuid, gstin IS NULL, name, id LIMIT 1", [input.locationId ?? null])).rows[0];
     if (!location) throw new Problem(409, "no_location", "Add a gallery location first", "Invoices need the address they are issued from");
     const id = uuidv7();
     // The buyer's address and GSTIN come from their last document, so they are typed once.

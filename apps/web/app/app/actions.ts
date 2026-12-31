@@ -2,17 +2,28 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ACCESS_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, safeNext, signOutSession } from "../../lib/auth";
+import { ACCESS_COOKIE, PLACE_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, safeNext, signOutSession } from "../../lib/auth";
 import { ApiError, api, getContext, type GallerySummary } from "../../lib/console";
 import type { FormState } from "./action-form";
 
 const remember = { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 365 } as const;
 
-/** Opens another of the user's galleries. Every page reloads from the API, so nothing from the last gallery stays. */
+/**
+ * Opens another of the user's galleries, or another location of this one. Every page reloads from the API, so nothing
+ * from the last gallery stays. A location is kept on the device: the tablet in the store starts with the store.
+ */
 export async function switchGallery(form: FormData) {
   const id = String(form.get("gallery") ?? "");
-  const { galleries } = await getContext();
-  if (galleries.some((g) => g.id === id)) (await cookies()).set(TENANT_COOKIE, id, remember);
+  const { galleries, gallery } = await getContext();
+  const jar = await cookies();
+  if (id !== gallery?.id && galleries.some((g) => g.id === id)) {
+    jar.set(TENANT_COOKIE, id, remember);
+    jar.delete(PLACE_COOKIE);
+  } else if (gallery) {
+    const place = String(form.get("place") ?? "");
+    if (gallery.locations.some((l) => l.id === place)) jar.set(PLACE_COOKIE, place, remember);
+    else jar.delete(PLACE_COOKIE);
+  }
   redirect("/app");
 }
 
@@ -23,6 +34,7 @@ export async function signOut() {
   jar.delete(ACCESS_COOKIE);
   jar.delete(REFRESH_COOKIE);
   jar.delete(TENANT_COOKIE);
+  jar.delete(PLACE_COOKIE);
   redirect("/auth");
 }
 

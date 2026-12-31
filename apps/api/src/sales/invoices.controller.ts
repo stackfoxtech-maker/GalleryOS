@@ -95,6 +95,7 @@ export class InvoicesController {
       contactId: uuid("contact_id", body?.contact_id),
       artworkId: body?.artwork_id ? uuid("artwork_id", body.artwork_id) : null,
       copy: body?.copy ? parseCopy("copy", body.copy) : null,
+      locationId: body?.location_id ? uuid("location_id", body.location_id) : null,
     });
   }
 

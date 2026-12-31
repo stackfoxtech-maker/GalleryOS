@@ -8,8 +8,8 @@ export interface NavItem {
   label: string;
 }
 
-/** The navigation rail. The layout has already left out what the user may not open. */
-export function Nav({ items }: { items: NavItem[] }) {
+/** The navigation rail. The layout has already left out what the user may not open. At one location, the inventory opens with what is there. */
+export function Nav({ items, place }: { items: NavItem[]; place?: string | null }) {
   const path = usePathname();
   // The deepest item containing this page is current, so /app/inventory/123 marks Inventory.
   const current = items
@@ -20,7 +20,7 @@ export function Nav({ items }: { items: NavItem[] }) {
       <ul>
         {items.map((item) => (
           <li key={item.href}>
-            <Link href={item.href} aria-current={item.href === current ? (path === item.href ? "page" : "true") : undefined}>
+            <Link href={place && item.href === "/app/inventory" ? `${item.href}?place=${place}` : item.href} aria-current={item.href === current ? (path === item.href ? "page" : "true") : undefined}>
               {item.label}
             </Link>
           </li>

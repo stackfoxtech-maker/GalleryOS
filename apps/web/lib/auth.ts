@@ -5,6 +5,8 @@
 export const ACCESS_COOKIE = "gos_at";
 export const REFRESH_COOKIE = "gos_rt";
 export const TENANT_COOKIE = "gos_tenant";
+/** Which of the gallery's locations this device works at. */
+export const PLACE_COOKIE = "gos_place";
 /** The session of someone who typed the emailed code but not yet the authenticator's. The API refuses it. */
 export const HALF_COOKIE = "gos_half";
 

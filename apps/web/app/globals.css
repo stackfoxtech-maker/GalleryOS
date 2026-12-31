@@ -911,6 +911,47 @@ form.row-actions > fieldset {
   height: auto;
 }
 
+/* the create menu in the top bar */
+.menu {
+  position: relative;
+}
+.menu[open] > summary {
+  margin-bottom: 0;
+}
+.menu ul {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 180px;
+  margin: var(--s-1) 0 0;
+  padding: var(--s-2) 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.menu a {
+  display: block;
+  padding: var(--s-2) var(--s-4);
+  color: var(--text);
+  text-decoration: none;
+}
+.menu a:hover {
+  background: var(--bg);
+}
+/* the bar wraps on a phone, so the button may be at either edge: the list takes the whole width */
+@media (max-width: 767px) {
+  .topbar {
+    position: relative;
+  }
+  .menu {
+    position: static;
+  }
+  .menu ul {
+    right: var(--s-4);
+    left: var(--s-4);
+  }
+}
 /* pictures of a work that is being added */
 .drop {
   border: 2px dashed var(--line);

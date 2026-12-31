@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
-import { ACCESS_COOKIE, TENANT_COOKIE } from "./auth";
+import { ACCESS_COOKIE, PLACE_COOKIE, TENANT_COOKIE } from "./auth";
 
 export interface GallerySummary {
   id: string;
@@ -22,7 +22,10 @@ export interface Context {
         /** What they have to ask someone else to approve. */
         may_request: string[];
         may_draft_posts: boolean;
+        /** The one this device works at comes first, so forms start with it. */
         locations: { id: string; name: string; kind: string }[];
+        /** That one's id, when the person chose one. */
+        place: string | null;
         /** §6.9: support that is let in and, for who decides, what waits. */
         support: { id: string; agent: string; scopes: string[]; ends_at: string | null; emergency: boolean; mine: boolean; waiting: boolean }[];
         /** True for the agent: here for support, not a member. */
@@ -112,9 +115,14 @@ export async function apiFile(path: string, back: string, fileName?: string): Pr
  * first gallery when the remembered one is gone or was never chosen.
  */
 export const getContext = cache(async (): Promise<Context> => {
-  const remembered = (await cookies()).get(TENANT_COOKIE)?.value;
-  const context = await api<Context>("/v1/me/context", { tenant: remembered });
+  const jar = await cookies();
+  let context = await api<Context>("/v1/me/context", { tenant: jar.get(TENANT_COOKIE)?.value });
   const first = context.galleries[0];
-  if (context.gallery || !first) return context;
-  return api<Context>("/v1/me/context", { tenant: first.id });
+  if (!context.gallery && first) context = await api<Context>("/v1/me/context", { tenant: first.id });
+  const { gallery } = context;
+  if (gallery) {
+    gallery.place = gallery.locations.find((l) => l.id === jar.get(PLACE_COOKIE)?.value)?.id ?? null; // another gallery's place is not found
+    gallery.locations.sort((a, b) => Number(b.id === gallery.place) - Number(a.id === gallery.place));
+  }
+  return context;
 });

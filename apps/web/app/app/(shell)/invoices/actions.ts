@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
+import { getContext } from "../../../../lib/console";
 import { field, scaled, send } from "../../send";
 
 export async function createInvoice(contactId: string, artworkId: string | null, copy: string | null, _: FormState, form: FormData): Promise<FormState> {
-  const res = await send<{ id: string }>("/v1/invoices", "POST", { kind: field(form, "kind"), contact_id: contactId, artwork_id: artworkId, copy });
+  const { gallery } = await getContext();
+  const res = await send<{ id: string }>("/v1/invoices", "POST", { kind: field(form, "kind"), contact_id: contactId, artwork_id: artworkId, copy, location_id: gallery?.place });
   if (res.error) return { error: res.error };
   redirect(`/app/invoices/${res.data!.id}`);
 }

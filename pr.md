@@ -1,22 +1,9 @@
-Adding a work is faster, and works without a connection (S-INV-03).
+A create menu and a location switcher in the top bar (S-DSH-01).
 
-**On the form**
-- Pictures come first: choose, drop or take them before the work is saved. They go up with it.
-- The artist field finds a name as you type. Someone new is added on the spot.
-- "Ready to publish: 5 of 7" says what is still missing, by the same rules the API uses. "Save and publish" does it all in one step.
-- Sizes can be typed in centimetres or inches.
-- A picture that another work already has is pointed out, with a link to compare.
-- Resale, export, provenance and earlier shows are folded away until needed.
+- **Create** opens a work, a contact, an invoice or quote, or another gallery from any page. It shows only what the person's role may create. It works by keyboard, closes on Escape and on a click elsewhere, and opens without scripts too.
+- **Location**: a gallery with more than one place can say where this device works. The inventory then opens with what is there, moves and challans start with it, and new invoices are issued from it (unless it is a store, where nothing is sold). "All locations" puts it back. The choice stays on the device and is forgotten on signing out or when another gallery is opened.
+- "Add gallery" moved from the top bar into the menu.
 
-**Drafts**
-- What you type, and the pictures, are kept on the device while you work. After a reload or a closed tab you can continue or throw it away. Drafts nobody opens for 30 days are removed.
-- Without a connection a finished work waits on the device and is sent by itself, from any page, when the connection is back.
-- The device chooses the work's id, so sending twice makes one work, and a break half-way does not send a picture twice. A draft only ever goes to the gallery and the person it was made for.
-- If the gallery refuses it later (for example a number already in use), it comes back as a draft with the reason.
+The switcher sets where forms start. It does not limit what someone may see; that stays with roles.
 
-**Limits**
-- The page has to be open already when the connection goes; opening it offline needs a service worker.
-- Drafts stay in the browser of that device after signing out, without encryption. Another person signing in there does not see them in Gallery OS.
-- The artist list holds the first 500 names, as before.
-
-**Tests:** 99 unit tests, the end-to-end suites, and a new test in a real browser for all of the above, with the connection cut and with an upload that breaks half-way. Cloudinary is faked in these tests.
+**Tests:** 99 unit tests, all 51 end-to-end suites (one new), and the menu in a real browser, wide and on a phone.

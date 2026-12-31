@@ -6,6 +6,7 @@ import { getContext } from "../../../lib/console";
 import { seen } from "../../../lib/support";
 import { leaveGallery } from "../../admin/support/actions";
 import { signOut, switchGallery } from "../actions";
+import { CreateMenu } from "./create-menu";
 import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
 import { REPORT_READERS } from "./reports/report";
@@ -43,10 +44,16 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/settings/security", label: "Security" },
 ];
 
+const CREATE: (NavItem & { permission?: string })[] = [
+  { href: "/app/inventory/new", label: "Work", permission: "inventory.work.write" },
+  { href: "/app/contacts#add-contact", label: "Contact", permission: "crm.contact.write" },
+  { href: "/app/invoices/new", label: "Invoice or quote", permission: "sales.invoice.draft" },
+  { href: "/app/new", label: "Gallery" },
+];
+
 /**
  * S-DSH-01 workspace shell: one frame for every console screen.
- * shortcut: search, global create and alerts in the top bar and the location switcher come with the modules
- * they open (search R2a, inventory, notifications).
+ * shortcut: search and alerts in the top bar are release 2.
  */
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
@@ -64,18 +71,41 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         <Link href="/app" className="brand">
           Gallery OS
         </Link>
-        {galleries.length > 1 ? (
-          <form action={switchGallery}>
-            <label htmlFor="gallery" className="visually-hidden">
-              Gallery
-            </label>
-            <select id="gallery" name="gallery" defaultValue={gallery.id}>
-              {galleries.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
+        {galleries.length > 1 || gallery.locations.length > 1 ? (
+          <form action={switchGallery} key={`${gallery.id} ${gallery.place}`}>
+            {galleries.length > 1 ? (
+              <>
+                <label htmlFor="gallery" className="visually-hidden">
+                  Gallery
+                </label>
+                <select id="gallery" name="gallery" defaultValue={gallery.id}>
+                  {galleries.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : (
+              <span>{gallery.name}</span>
+            )}
+            {gallery.locations.length > 1 && (
+              <>
+                <label htmlFor="place" className="visually-hidden">
+                  Location
+                </label>
+                <select id="place" name="place" defaultValue={gallery.place ?? ""}>
+                  <option value="">All locations</option>
+                  {[...gallery.locations]
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                </select>
+              </>
+            )}
             <button type="submit" className="button-quiet">
               Open
             </button>
@@ -85,9 +115,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         )}
         <span className="spacer" />
         <Link href="/help">Help</Link>
-        <Link href="/app/new" className="button button-quiet">
-          Add gallery
-        </Link>
+        <CreateMenu items={CREATE.filter((c) => !c.permission || gallery.permissions.includes(c.permission))} />
         <form action={signOut}>
           <span className="hint">{user.display_name}</span>
           <button type="submit" className="button-quiet">
@@ -95,7 +123,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
           </button>
         </form>
       </header>
-      <Nav items={items} />
+      <Nav items={items} place={gallery.place} />
       <main id="main" className="page" tabIndex={-1}>
         <OfflineBanner />
         {gallery.permissions.includes("inventory.work.write") && <SendDrafts key={gallery.id} tenant={gallery.id} user={user.id} />}
