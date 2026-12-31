@@ -15,7 +15,7 @@ export async function adminApi<T>(path: string): Promise<T> {
   }
 }
 
-export const staff = cache(() => adminApi<{ name: string; roles: StaffRole[]; waiting: number }>("/me"));
+export const staff = cache(() => adminApi<{ name: string; roles: StaffRole[]; waiting: number; claims: number }>("/me"));
 
 /** A change by staff, for server actions; a refusal becomes a message by the form. Some ask for a fresh sign-in first. */
 export async function adminSend(path: string, body?: unknown): Promise<{ error?: string }> {

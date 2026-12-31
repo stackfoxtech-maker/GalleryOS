@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { DOCUMENTS } from "../../../../../lib/verification";
 import { api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { Documents } from "../../../documents";
 import { addDocument, removeDocument, submitVerification } from "./actions";
 
 export const metadata: Metadata = { title: "Verification · Gallery OS" };
@@ -55,63 +56,24 @@ export default async function VerificationPage() {
       {(v.level < 3 || shown.length > 0) && (
         <section className="card stack" aria-labelledby="documents">
           <h2 id="documents">Documents</h2>
-          <p className="hint">Stored encrypted. Only the people who check galleries can open them, and they are deleted after the check has been on record long enough.</p>
-          {shown.length > 0 && (
-            <ul className="plain-list">
-              {shown.map((d) => (
-                <li key={d.id} className="row-actions">
-                  <span className="grow wrap">
-                    <strong>{DOCUMENTS[d.kind]}</strong> <span className="hint">{d.file_name}</span>
-                  </span>
-                  {!locked && (
-                    <ActionForm action={removeDocument.bind(null, d.id)}>
-                      <button type="submit" className="button-quiet" aria-label={`Remove ${d.file_name}`}>
-                        Remove
-                      </button>
-                    </ActionForm>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!locked && (
-            <>
-              <ActionForm action={addDocument}>
-                <div className="grid-3">
-                  <div className="field">
-                    <label htmlFor="kind">Document</label>
-                    <select id="kind" name="kind">
-                      {Object.entries(DOCUMENTS)
-                        .filter(([k]) => (v.next === 2 ? k !== "bank" && k !== "terms" : true))
-                        .map(([k, label]) => (
-                          <option key={k} value={k}>
-                            {label}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="file">File (PDF, JPEG or PNG, up to 3 MB)</label>
-                    <input id="file" name="file" type="file" accept="application/pdf,image/jpeg,image/png" required />
-                  </div>
+          <Documents
+            documents={shown}
+            kinds={Object.keys(DOCUMENTS).filter((k) => v.next === 3 || (k !== "bank" && k !== "terms"))}
+            add={locked ? undefined : addDocument}
+            remove={(id) => removeDocument.bind(null, id)}
+          />
+          {!locked &&
+            (v.missing.length > 0 ? (
+              <p>Still to add: {v.missing.join(", ")}.</p>
+            ) : (
+              <ActionForm action={submitVerification}>
+                <div className="field">
+                  <label htmlFor="note">Anything we should know (optional)</label>
+                  <textarea id="note" name="note" rows={3} maxLength={2000} />
                 </div>
-                <button type="submit" className="button-quiet">
-                  Add
-                </button>
+                <button type="submit">Send for checking</button>
               </ActionForm>
-              {v.missing.length > 0 ? (
-                <p>Still to add: {v.missing.join(", ")}.</p>
-              ) : (
-                <ActionForm action={submitVerification}>
-                  <div className="field">
-                    <label htmlFor="note">Anything we should know (optional)</label>
-                    <textarea id="note" name="note" rows={3} maxLength={2000} />
-                  </div>
-                  <button type="submit">Send for checking</button>
-                </ActionForm>
-              )}
-            </>
-          )}
+            ))}
         </section>
       )}
     </>

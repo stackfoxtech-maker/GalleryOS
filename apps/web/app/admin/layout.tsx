@@ -11,12 +11,14 @@ export const metadata: Metadata = { title: "Admin · Gallery OS", robots: { inde
 const NAV: (NavItem & { roles: StaffRole[] })[] = [
   { href: "/admin/tenants", label: "Galleries", roles: ["PSA", "SUP", "PFIN"] },
   { href: "/admin/verification", label: "Verification", roles: ["VER", "PSA"] },
+  { href: "/admin/claims", label: "Claims", roles: ["VER", "TNS", "PSA"] },
 ];
 
 /** §23.12: the platform's own staff. Anyone else gets a 404 from the first call. */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const me = await staff();
-  const items = NAV.filter((i) => i.roles.some((r) => me.roles.includes(r))).map((i) => (i.href === "/admin/verification" && me.waiting ? { ...i, label: `${i.label} (${me.waiting})` } : i));
+  const waiting: Record<string, number> = { "/admin/verification": me.waiting, "/admin/claims": me.claims };
+  const items = NAV.filter((i) => i.roles.some((r) => me.roles.includes(r))).map((i) => (waiting[i.href] ? { ...i, label: `${i.label} (${waiting[i.href]})` } : i));
   return (
     <div className="shell">
       <a href="#main" className="skip-link button">

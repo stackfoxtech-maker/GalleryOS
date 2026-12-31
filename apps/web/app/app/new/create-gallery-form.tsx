@@ -3,10 +3,11 @@
 import { useActionState } from "react";
 import { createGallery, type CreateGalleryState } from "../actions";
 
-export function CreateGalleryForm() {
+export function CreateGalleryForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState(createGallery, {} as CreateGalleryState);
   return (
     <form action={action} noValidate>
+      <input type="hidden" name="next" value={next} />
       <div className="field">
         <label htmlFor="name">Gallery name</label>
         <input

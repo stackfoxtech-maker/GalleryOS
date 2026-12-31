@@ -5,7 +5,7 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, galleryStatus, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -167,6 +167,11 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const row = (await tx.query("SELECT level, status, answer AS note FROM verification_requests WHERE id = $1 AND status IN ('approved','rejected','more_info')", [id])).rows[0];
     const to = row ? await staff(tx, "settings.org.write", null) : [];
     return to.length ? verificationDecided(row, to, config.publicWebUrl) : null;
+  },
+  async "claim.decided"(tx, id) {
+    const row = (await tx.query("SELECT c.status, c.answer AS note, l.name, l.slug FROM listing_claims c CROSS JOIN LATERAL claim_name(c.profile_id) l WHERE c.id = $1", [id])).rows[0];
+    const to = row ? await staff(tx, "settings.org.write", null) : [];
+    return to.length ? claimDecided(row, to, config.publicWebUrl) : null;
   },
   async "tenant.status"(tx, id) {
     const row = (await tx.query("SELECT name, status = 'suspended' AS suspended, status_reason AS reason FROM tenants WHERE id = $1", [id])).rows[0];

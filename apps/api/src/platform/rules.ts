@@ -24,6 +24,11 @@ export const CHECKS = {
     three_sales: "At least 3 completed sales",
     low_disputes: "Few or no disputes",
   },
+  claim: {
+    controls: "They showed control of the gallery's email domain or sent proof",
+    same_gallery: "The proof names this gallery at this address",
+    called: "The gallery was contacted through details found elsewhere, not only those in the claim",
+  },
 } as const;
 export type Subject = keyof typeof CHECKS;
 
@@ -42,6 +47,14 @@ export function missingDocuments(level: number, kinds: string[]): string[] {
   const has = (k: DocumentKind) => kinds.includes(k);
   if (level === 2) return [!(has("gstin") || has("udyam") || has("incorporation")) && "a business registration", !has("address") && "a proof of address"].filter((m): m is string => Boolean(m));
   return [!has("bank") && "a bank document", !has("terms") && "the signed seller terms"].filter((m): m is string => Boolean(m));
+}
+
+/** S-PUB-20 "domain email": the address someone signed in with is on the website the listing shows. */
+export function onDomain(email: string | null, website: string | null): boolean {
+  const domain = email?.split("@")[1]?.toLowerCase();
+  if (!domain || !website || !URL.canParse(website)) return false;
+  const host = new URL(website).hostname.replace(/^www\./, "");
+  return host === domain;
 }
 
 /** What the file really is, by its first bytes; null when it is none of the types a reviewer can open safely. */

@@ -4,6 +4,7 @@ import { calendarDay, email, int, list, oneOf, phone, text, uuid } from "../comm
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { DOCUMENTS, type DocumentKind } from "../platform/rules.js";
+import { ClaimService } from "./claim.service.js";
 import { DAYS, type Opening } from "./hours.js";
 import { ACCESS, ProfileService, type ProfileInput } from "./profile.service.js";
 import { PublicService } from "./public.service.js";
@@ -18,7 +19,7 @@ function objects(field: string, value: unknown, max: number): Record<string, unk
   return value;
 }
 
-function website(value: unknown): string | null {
+export function website(value: unknown): string | null {
   const typed = text("website", value, 200);
   if (!typed) return null;
   const url = URL.parse(/^https?:\/\//i.test(typed) ? typed : `https://${typed}`);
@@ -144,10 +145,8 @@ export class VerificationController {
   /** The file as base64, up to 3 MB. */
   @Post("documents")
   add(@CurrentActor() actor: Actor, @Body() body: Json) {
-    const kind = oneOf("kind", body?.kind, Object.keys(DOCUMENTS) as DocumentKind[]);
-    const data = Buffer.from(typeof body?.content === "string" ? body.content : "", "base64");
-    if (!data.length || data.length > 3 * 1024 * 1024) invalid("Choose a file of up to 3 MB");
-    return this.verification.addDocument(actor, kind, text("file_name", body?.file_name, 200, true)!, data);
+    const { kind, name, data } = upload(body);
+    return this.verification.addDocument(actor, kind, name, data);
   }
 
   @Delete("documents/:id")
@@ -162,6 +161,49 @@ export class VerificationController {
   }
 }
 
+/** A document sent as {kind, file_name, content}. */
+function upload(body: Json) {
+  const kind = oneOf("kind", body?.kind, Object.keys(DOCUMENTS) as DocumentKind[]);
+  const data = Buffer.from(typeof body?.content === "string" ? body.content : "", "base64");
+  if (!data.length || data.length > 3 * 1024 * 1024) invalid("Choose a file of up to 3 MB");
+  return { kind, name: text("file_name", body?.file_name, 200, true)!, data };
+}
+
+/** S-PUB-20 (bible: POST /v1/listings/{id}/claim), by the gallery that wants the listing. */
+@Controller("v1/listings/:slug/claim")
+@UseGuards(AuthGuard)
+export class ClaimsController {
+  constructor(private readonly claims: ClaimService) {}
+
+  @Get()
+  get(@CurrentActor() actor: Actor, @Param("slug") slug: string) {
+    return this.claims.get(actor, address(slug));
+  }
+
+  @Post()
+  @HttpCode(200)
+  submit(@CurrentActor() actor: Actor, @Param("slug") slug: string, @Body() body: Json) {
+    return this.claims.submit(actor, address(slug), text("note", body?.note, 2000));
+  }
+
+  @Post("documents")
+  add(@CurrentActor() actor: Actor, @Param("slug") slug: string, @Body() body: Json) {
+    const { kind, name, data } = upload(body);
+    return this.claims.addDocument(actor, address(slug), kind, name, data);
+  }
+
+  @Delete("documents/:id")
+  remove(@CurrentActor() actor: Actor, @Param("slug") slug: string, @Param("id") id: string) {
+    return this.claims.removeDocument(actor, address(slug), uuid("id", id));
+  }
+
+  @Post("withdraw")
+  @HttpCode(200)
+  withdraw(@CurrentActor() actor: Actor, @Param("slug") slug: string) {
+    return this.claims.withdraw(actor, address(slug));
+  }
+}
+
 function address(slug: string): string {
   if (!/^[a-z0-9-]{1,60}$/.test(slug)) invalid("not an address");
   return slug;
@@ -172,12 +214,22 @@ export const pageNumber = (value: unknown) => int("page", value, 1, 1000) ?? 1;
 /** S-PUB-05 (bible: GET /v1/galleries/{slug} and tab endpoints); under /v1/public like the artwork page. */
 @Controller("v1/public/galleries")
 export class PublicGalleriesController {
-  constructor(private readonly pages: PublicService) {}
+  constructor(
+    private readonly pages: PublicService,
+    private readonly claims: ClaimService,
+  ) {}
 
   @Get(":slug")
   @Header("Cache-Control", "no-store") // a suspension or a hidden price must take effect at once
   get(@Param("slug") slug: string) {
     return this.pages.galleryPage(address(slug));
+  }
+
+  /** §9.3 "one-click removal request", for an unclaimed listing; no account needed. */
+  @Post(":slug/removal")
+  @HttpCode(200)
+  removal(@Param("slug") slug: string, @Body() body: Json) {
+    return this.claims.requestRemoval(address(slug), email("email", body?.email), text("reason", body?.reason, 1000));
   }
 
   @Get(":slug/works")

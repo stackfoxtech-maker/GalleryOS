@@ -85,6 +85,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Link href="/auth?next=/app/new" className="button">
           List your gallery
         </Link>
+        <p className="hint">
+          Already listed here? <Link href="/galleries">Find your gallery</Link> and claim its page.
+        </p>
       </section>
     </main>
   );

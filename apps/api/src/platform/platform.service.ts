@@ -16,7 +16,7 @@ const REVIEWERS: readonly StaffRole[] = ["VER", "PSA"];
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const PAGE = 50;
 /** shortcut: chosen here, no rule in the bible; a lawyer should confirm how long proof of a check must be kept. */
-const KEEP_DAYS = { approved: 3 * 365, rejected: 90 };
+export const KEEP_DAYS = { approved: 3 * 365, rejected: 90 };
 
 export interface Decision {
   outcome: "approved" | "more_info" | "rejected";
@@ -25,11 +25,27 @@ export interface Decision {
 }
 
 /** Approval needs every check of the list; saying no needs a reason the gallery can act on. */
-function checked(subject: Subject, d: Decision) {
+export function checked(subject: Subject, d: Decision) {
   const all = Object.keys(CHECKS[subject]);
   if (d.checks.some((c) => !all.includes(c))) throw new Problem(400, "invalid_request", "The request is not valid", "checks holds an unknown check");
   if (d.outcome === "approved" && d.checks.length < all.length) throw new Problem(422, "checks_missing", "Tick every check before approving");
   if (d.outcome !== "approved" && !d.note) throw new Problem(422, "reason_missing", "Write what the gallery should do");
+}
+
+/** Nobody reviews a gallery they work for. */
+export async function refuseOwn(tx: Tx, tenantId: string) {
+  const { rowCount } = await tx.query("SELECT 1 FROM memberships WHERE tenant_id = $1 AND user_id = app_user() AND status <> 'ended'", [tenantId]);
+  if (rowCount) throw new Problem(409, "own_gallery", "You work for this gallery", "Someone else has to decide");
+}
+
+/** Keeps a decision with its reviewer, evidence and rule version (§11.2). */
+export async function record(tx: Tx, r: { tenantId: string; requestId: string | null; subject: Subject; outcome: string; checks: string[]; evidence: unknown; note: string | null }) {
+  await tx.query(
+    `INSERT INTO verification_decisions (id, tenant_id, request_id, subject, outcome, reviewer_id, checks, evidence, note, rule_version)
+     VALUES ($1, $2, $3, $4, $5, app_user(), $6, $7, $8, $9)`,
+    [uuidv7(), r.tenantId, r.requestId, r.subject, r.outcome, r.checks, JSON.stringify(r.evidence), r.note, RULE_VERSION],
+  );
+  await audit(tx, `verification.${r.outcome}`, "tenant", r.tenantId, { subject: r.subject, reason: r.note });
 }
 
 /** S-ADM-01 galleries and health, S-ADM-02 the review queue. */
@@ -42,6 +58,7 @@ export class PlatformService {
       name: (await tx.query("SELECT platform_name() AS name")).rows[0].name,
       roles,
       waiting: (await tx.query("SELECT (SELECT count(*) FROM gallery_profiles WHERE submitted_at IS NOT NULL) + (SELECT count(*) FROM verification_requests WHERE status IN ('waiting','in_review')) AS n")).rows[0].n,
+      claims: (await tx.query("SELECT (SELECT count(*) FROM listing_claims WHERE status = 'waiting') + (SELECT count(*) FROM removal_requests WHERE closed_at IS NULL) AS n")).rows[0].n,
     }));
   }
 
@@ -54,7 +71,7 @@ export class PlatformService {
   }
 
   gallery(actor: Actor, id: string) {
-    return this.db.platform(actor, ["PSA", "SUP", "PFIN", "VER"], async (tx) => {
+    return this.db.platform(actor, ["PSA", "SUP", "PFIN", "VER", "TNS"], async (tx) => {
       const gallery = (await tx.query("SELECT * FROM platform_galleries($1)", [id])).rows[0];
       if (!gallery) throw NOT_FOUND;
       const owners = (await tx.query("SELECT * FROM platform_owners($1)", [id])).rows;
@@ -125,7 +142,7 @@ export class PlatformService {
       if (!p?.tenant_id) throw NOT_FOUND;
       if (!p.submitted_at || p.state === "suspended") throw new Problem(409, "wrong_state", "This listing is not waiting for a review");
       if (p.version !== version) throw new Problem(409, "stale_version", "The gallery changed the listing since you opened it", "Reload and look again");
-      await this.refuseOwn(tx, p.tenant_id);
+      await refuseOwn(tx, p.tenant_id);
       const next = withPending(p);
       if (d.outcome === "approved") {
         await tx.query(
@@ -141,7 +158,7 @@ export class PlatformService {
           [id, d.note, JSON.stringify(p.pending ? (p.places as { address: string | null }[]).filter((l) => l.address) : p.places)],
         );
       }
-      await this.record(tx, { tenantId: p.tenant_id, requestId: null, subject: "listing", ...d, evidence: { name: next.name, city: next.city, places: next.places, version } });
+      await record(tx, { tenantId: p.tenant_id, requestId: null, subject: "listing", ...d, evidence: { name: next.name, city: next.city, places: next.places, version } });
       await emit(tx, "profile.decided", id, {}, p.tenant_id);
       return { id };
     });
@@ -177,7 +194,7 @@ export class PlatformService {
       const v = (await tx.query("SELECT * FROM verification_requests WHERE id = $1 FOR UPDATE", [id])).rows[0];
       if (!v) throw NOT_FOUND;
       if (!["waiting", "in_review"].includes(v.status)) throw new Problem(409, "wrong_state", "This request is not waiting for a review");
-      await this.refuseOwn(tx, v.tenant_id);
+      await refuseOwn(tx, v.tenant_id);
       const subject: Subject = v.level === 2 ? "level_2" : "level_3";
       checked(subject, d);
       const first = d.outcome === "approved" && v.level === 3 && !v.first_approver;
@@ -191,7 +208,7 @@ export class PlatformService {
         await emit(tx, "verification.decided", id, {}, v.tenant_id);
       }
       const evidence = (await tx.query("SELECT id, kind, encode(sha256, 'hex') AS sha256 FROM verification_documents WHERE request_id = $1 ORDER BY id", [id])).rows;
-      await this.record(tx, { tenantId: v.tenant_id, requestId: id, subject, ...d, outcome: first ? "first_approval" : d.outcome, evidence });
+      await record(tx, { tenantId: v.tenant_id, requestId: id, subject, ...d, outcome: first ? "first_approval" : d.outcome, evidence });
       return { id, second_needed: first };
     });
   }
@@ -205,22 +222,6 @@ export class PlatformService {
       await audit(tx, "verification.document_opened", "verification_document", id);
       return { mime: doc.mime as string, data: openBytes(config.fieldKey, doc.tenant_id, doc.data_enc) };
     });
-  }
-
-  /** Nobody reviews a gallery they work for. */
-  private async refuseOwn(tx: Tx, tenantId: string) {
-    const { rowCount } = await tx.query("SELECT 1 FROM memberships WHERE tenant_id = $1 AND user_id = app_user() AND status <> 'ended'", [tenantId]);
-    if (rowCount) throw new Problem(409, "own_gallery", "You work for this gallery", "Someone else has to decide");
-  }
-
-  private async record(tx: Tx, r: { tenantId: string; requestId: string | null; subject: Subject; outcome: string; checks: string[]; evidence: unknown; note: string | null }) {
-    const id = uuidv7();
-    await tx.query(
-      `INSERT INTO verification_decisions (id, tenant_id, request_id, subject, outcome, reviewer_id, checks, evidence, note, rule_version)
-       VALUES ($1, $2, $3, $4, $5, app_user(), $6, $7, $8, $9)`,
-      [id, r.tenantId, r.requestId, r.subject, r.outcome, r.checks, JSON.stringify(r.evidence), r.note, RULE_VERSION],
-    );
-    await audit(tx, `verification.${r.outcome}`, "tenant", r.tenantId, { subject: r.subject, reason: r.note });
   }
 
   private async history(tx: Tx, tenantId: string) {

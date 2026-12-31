@@ -19,6 +19,8 @@ const WORDS: Record<string, string> = {
   "verification.first_approval": "First approval",
   "verification.more_info": "Asked for more",
   "verification.rejected": "Not approved",
+  "verification.split": "Claim given its own listing",
+  "verification.reversed": "Transfer of a listing reversed",
 };
 
 /** S-ADM-01 one gallery: its account and how it is doing, no business records. */

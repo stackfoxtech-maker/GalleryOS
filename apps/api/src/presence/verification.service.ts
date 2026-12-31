@@ -12,6 +12,33 @@ import { fileType, missingDocuments, type DocumentKind } from "../platform/rules
 const OPEN = "status IN ('draft','waiting','in_review','more_info')";
 const LOCKED = new Problem(409, "in_review", "The documents are being checked", "Wait for the answer before changing them");
 
+/** What a document belongs to: a verification request or a claim. */
+type Owner = { request_id: string } | { claim_id: string };
+
+/** Seals a document for the people who check galleries; nobody else can open it again. */
+export async function storeDocument(tx: Tx, tenantId: string, owner: Owner, kind: DocumentKind, fileName: string, data: Buffer) {
+  const mime = fileType(data);
+  if (!mime) throw new Problem(400, "invalid_file", "The file must be a PDF, JPEG or PNG");
+  const [column, value] = Object.entries(owner)[0]!;
+  const { rows } = await tx.query(`SELECT count(*)::int AS n FROM verification_documents WHERE ${column} = $1`, [value]);
+  if (rows[0].n >= 10) throw new Problem(409, "too_many_files", "A request holds up to 10 documents", "Remove one first");
+  const id = uuidv7();
+  await tx.query(
+    `INSERT INTO verification_documents (id, tenant_id, ${column}, kind, file_name, mime, sha256, data_enc, uploaded_by) VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, app_user())`,
+    [id, value, kind, fileName, mime, createHash("sha256").update(data).digest(), seal(config.fieldKey, tenantId, data)],
+  );
+  await audit(tx, "verification.document", "verification_document", id, { kind, file_name: fileName });
+  return { id };
+}
+
+export async function dropDocument(tx: Tx, owner: Owner, id: string) {
+  const [column, value] = Object.entries(owner)[0]!;
+  const { rowCount } = await tx.query(`DELETE FROM verification_documents WHERE id = $1 AND ${column} = $2`, [id, value]);
+  if (!rowCount) throw new Problem(404, "not_found", "Not found");
+  await audit(tx, "verification.document_removed", "verification_document", id);
+  return { id };
+}
+
 /** §11.2: a gallery sends its business documents to earn the verified badge (level 2) or trusted seller (level 3). */
 @Injectable()
 export class VerificationService {
@@ -29,20 +56,9 @@ export class VerificationService {
   }
 
   addDocument(actor: Actor, kind: DocumentKind, fileName: string, data: Buffer) {
-    const mime = fileType(data);
-    if (!mime) throw new Problem(400, "invalid_file", "The file must be a PDF, JPEG or PNG");
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "settings.org.write");
-      const request = await this.editable(tx);
-      const { rows } = await tx.query("SELECT count(*)::int AS n FROM verification_documents WHERE request_id = $1", [request]);
-      if (rows[0].n >= 10) throw new Problem(409, "too_many_files", "A request holds up to 10 documents", "Remove one first");
-      const id = uuidv7();
-      await tx.query(
-        "INSERT INTO verification_documents (id, tenant_id, request_id, kind, file_name, mime, sha256, data_enc, uploaded_by) VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, app_user())",
-        [id, request, kind, fileName, mime, createHash("sha256").update(data).digest(), seal(config.fieldKey, actor.tenantId!, data)],
-      );
-      await audit(tx, "verification.document", "verification_document", id, { kind, file_name: fileName });
-      return { id };
+      return storeDocument(tx, actor.tenantId!, { request_id: await this.editable(tx) }, kind, fileName, data);
     });
   }
 
@@ -50,10 +66,7 @@ export class VerificationService {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "settings.org.write");
       const request = await this.editable(tx);
-      const { rowCount } = await tx.query("DELETE FROM verification_documents WHERE id = $1 AND request_id = $2", [id, request]);
-      if (!rowCount) throw new Problem(404, "not_found", "Not found");
-      await audit(tx, "verification.document_removed", "verification_document", id);
-      return { id };
+      return dropDocument(tx, { request_id: request }, id);
     });
   }
 

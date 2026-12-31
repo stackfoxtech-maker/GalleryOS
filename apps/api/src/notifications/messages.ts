@@ -287,6 +287,17 @@ export function verificationDecided(v: { level: number; status: string; note: st
   return { to, subject, text: `${text}\n${v.note ? `\n${v.note}\n` : ""}\n${webUrl}/app/profile/verification\n` };
 }
 
+export function claimDecided(c: { status: string; note: string | null; name: string; slug: string }, to: string[], webUrl: string): Email {
+  const name = line(c.name);
+  const [subject, text, path] = {
+    approved: [`${name} is now yours`, "We approved your claim. Complete the page and send it for review, and it goes live again under your name.", "/app/profile"],
+    more_info: [`We need more proof for ${name}`, "Please add what is missing and send your claim again.", `/app/claim/${c.slug}`],
+    rejected: [`Your claim to ${name} was not approved`, "We could not give you this listing.", `/app/claim/${c.slug}`],
+    reversed: [`${name} was taken back`, "We reversed the transfer of this listing after an appeal. Your earlier draft is back.", "/app/profile"],
+  }[c.status] ?? [`Your claim to ${name}`, "Its state has changed.", `/app/claim/${c.slug}`];
+  return { to, subject: subject!, text: `${text}\n${c.note ? `\n${c.note}\n` : ""}\n${webUrl}${path}\n` };
+}
+
 export function galleryStatus(g: { name: string; suspended: boolean; reason: string | null }, to: string[], webUrl: string): Email {
   return {
     to,

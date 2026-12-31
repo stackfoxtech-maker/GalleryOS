@@ -19,13 +19,13 @@ export interface Past {
   by: string | null;
 }
 
-const OUTCOME: Record<string, string> = { approved: "Approved", first_approval: "First approval", more_info: "Asked for more", rejected: "Not approved" };
-const SUBJECT: Record<string, string> = { listing: "listing", level_2: "verified gallery", level_3: "trusted seller" };
+const OUTCOME: Record<string, string> = { approved: "Approved", first_approval: "First approval", more_info: "Asked for more", rejected: "Not approved", split: "Given its own listing", reversed: "Transfer reversed" };
+const SUBJECT: Record<string, string> = { listing: "listing", level_2: "verified gallery", level_3: "trusted seller", claim: "claim to a listing" };
 
-export function BusinessFacts({ business: b }: { business: Business }) {
+export function BusinessFacts({ business: b, id = "" }: { business: Business; id?: string }) {
   return (
-    <section className="card stack" aria-labelledby="business">
-      <h2 id="business">Registered details</h2>
+    <section className="card stack" aria-labelledby={`business${id}`}>
+      <h2 id={`business${id}`}>Registered details</h2>
       <dl className="facts">
         <dt>Legal name</dt>
         <dd>{b.legal_name ?? "Not given"}</dd>
@@ -57,11 +57,11 @@ export function BusinessFacts({ business: b }: { business: Business }) {
   );
 }
 
-/** The checklist and the answer. Approving needs every tick; anything else needs a reason. */
-export function DecisionForm({ path, checks, version, askMore }: { path: string; checks: Record<string, string>; version?: number; askMore: boolean }) {
+/** The checklist and the answer. Approving needs every tick; anything else needs a reason. `id` tells two on one page apart. */
+export function DecisionForm({ path, checks, version, askMore, id = "", approve = "Approve" }: { path: string; checks: Record<string, string>; version?: number; askMore: boolean; id?: string; approve?: string }) {
   return (
-    <section className="card stack" aria-labelledby="decision">
-      <h2 id="decision">Decision</h2>
+    <section className="card stack" aria-labelledby={`decision${id}`}>
+      <h2 id={`decision${id}`}>Decision</h2>
       <ActionForm action={decide.bind(null, path)}>
         {version !== undefined && <input type="hidden" name="version" value={version} />}
         <fieldset className="field">
@@ -75,12 +75,12 @@ export function DecisionForm({ path, checks, version, askMore }: { path: string;
           ))}
         </fieldset>
         <div className="field">
-          <label htmlFor="note">What the gallery should do (needed unless you approve)</label>
-          <textarea id="note" name="note" rows={3} maxLength={2000} />
+          <label htmlFor={`note${id}`}>What the gallery should do (needed unless you approve)</label>
+          <textarea id={`note${id}`} name="note" rows={3} maxLength={2000} />
         </div>
         <p className="row-actions">
           <button type="submit" name="outcome" value="approved">
-            Approve
+            {approve}
           </button>
           {askMore && (
             <button type="submit" name="outcome" value="more_info" className="button-quiet">

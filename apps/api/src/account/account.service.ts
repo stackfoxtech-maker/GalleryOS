@@ -65,8 +65,7 @@ export class AccountService {
 
   /**
    * J1 step 1 (bible §7.1): someone signs up their gallery and becomes its owner, with one gallery location.
-   * shortcut: no cap on galleries per person and no claim check against listed galleries; add both with
-   * S-PUB-20 and the verification queue (S-ADM-02).
+   * shortcut: no cap on galleries per person; add one when people make galleries they do not use.
    */
   createGallery(userId: string, name: string): Promise<Gallery> {
     const id = uuidv7();

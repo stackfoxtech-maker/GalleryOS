@@ -51,10 +51,13 @@ import { ConnectionsService } from "./integrations/connections.service.js";
 import { IntegrationsController, PaymentLinksController, RazorpayWebhookController } from "./integrations/integrations.controller.js";
 import { PaymentLinksService } from "./integrations/payment-links.service.js";
 import { ReconcileJob } from "./integrations/reconcile.job.js";
+import { ClaimsAdminController } from "./platform/claims.controller.js";
+import { ClaimsAdminService } from "./platform/claims.service.js";
 import { PlatformController } from "./platform/platform.controller.js";
 import { PlatformService } from "./platform/platform.service.js";
 import { TidyJob } from "./platform/tidy.job.js";
-import { ProfileController, PublicArtistsController, PublicGalleriesController, VerificationController } from "./presence/presence.controller.js";
+import { ClaimsController, ProfileController, PublicArtistsController, PublicGalleriesController, VerificationController } from "./presence/presence.controller.js";
+import { ClaimService } from "./presence/claim.service.js";
 import { ProfileService } from "./presence/profile.service.js";
 import { VerificationService } from "./presence/verification.service.js";
 import { PublicService } from "./presence/public.service.js";
@@ -104,11 +107,13 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     RazorpayWebhookController,
     ProfileController,
     VerificationController,
+    ClaimsController,
+    ClaimsAdminController,
     PlatformController,
     PublicGalleriesController,
     PublicArtistsController,
     DiscoveryController,
   ],
-  providers: [Db, PlatformService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
+  providers: [Db, PlatformService, ClaimService, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
 })
 export class AppModule {}

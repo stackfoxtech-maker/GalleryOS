@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { ACCESS_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, signOutSession } from "../../lib/auth";
+import { ACCESS_COOKIE, REFRESH_COOKIE, TENANT_COOKIE, safeNext, signOutSession } from "../../lib/auth";
 import { ApiError, api, getContext, type GallerySummary } from "../../lib/console";
 import type { FormState } from "./action-form";
 
@@ -41,7 +41,7 @@ export async function createGallery(_: CreateGalleryState, form: FormData): Prom
     throw e;
   }
   (await cookies()).set(TENANT_COOKIE, gallery.id, remember);
-  redirect("/app");
+  redirect(safeNext(form.get("next")));
 }
 
 /** S-SET-02: the invitee joins the gallery and opens it. */

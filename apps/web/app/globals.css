@@ -899,6 +899,17 @@ td {
   color: var(--text);
   text-decoration: none;
 }
+.claims {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--s-6);
+  align-items: start;
+  margin-bottom: var(--s-6);
+}
+.claims .card .card {
+  padding: 0;
+  border: 0;
+}
 .browse {
   margin-bottom: var(--s-6);
 }

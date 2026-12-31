@@ -79,6 +79,11 @@ export function GalleryHead({ gallery: g }: { gallery: Gallery }) {
             Message
           </a>
         )}
+        {!g.claimed && (
+          <a href={`/claim/${g.slug}`} className="button">
+            Claim this gallery or ask to remove it
+          </a>
+        )}
         {g.whatsapp && (
           <a href={`https://wa.me/${g.whatsapp.replace(/\D/g, "")}`} className="button button-quiet" rel="noreferrer">
             WhatsApp
