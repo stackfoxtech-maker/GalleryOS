@@ -625,3 +625,121 @@ td {
     background: #fff;
   }
 }
+
+/* reports */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--s-4);
+}
+.figures .card {
+  padding: var(--s-4);
+}
+.figures dt {
+  color: var(--muted);
+  font-size: var(--text-14);
+}
+.figures dd {
+  margin: 0;
+  font-size: var(--text-24);
+  font-weight: 600;
+}
+.columns {
+  position: relative;
+  height: 220px;
+  margin: var(--s-8) 0 var(--s-12) 64px;
+}
+.tick {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--line);
+}
+.tick-zero {
+  border-color: var(--muted);
+}
+.tick > span {
+  position: absolute;
+  right: calc(100% + var(--s-2));
+  transform: translateY(-50%);
+  color: var(--muted);
+  font-size: var(--text-12);
+  white-space: nowrap;
+}
+.columns ol {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.columns li {
+  position: relative;
+  flex: 1;
+}
+.column {
+  position: absolute;
+  left: 50%;
+  width: min(24px, 100%);
+  transform: translateX(-50%);
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+.column-minus {
+  border-radius: 0 0 4px 4px;
+}
+.columns li:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.month {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font-size: var(--text-12);
+  white-space: nowrap;
+}
+.tip {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: var(--s-1) var(--s-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-14);
+  white-space: nowrap;
+}
+.columns li:hover .tip {
+  display: block;
+}
+.columns li:first-child .tip {
+  left: 0;
+  transform: none;
+}
+.columns li:last-child .tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+@media (max-width: 767px) {
+  .num {
+    text-align: left;
+  }
+  .columns {
+    margin-left: 48px;
+  }
+  .columns li:not(:nth-child(4n + 1)) .month {
+    display: none;
+  }
+}
