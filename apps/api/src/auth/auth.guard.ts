@@ -41,6 +41,18 @@ export class UserGuard implements CanActivate {
   }
 }
 
+/** For public pages that show a little more to someone signed in. Without a token the actor is empty. */
+@Injectable()
+export class VisitorGuard extends UserGuard {
+  override async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const req = ctx.switchToHttp().getRequest<AuthedRequest>();
+    if (req.headers.authorization) await super.canActivate(ctx);
+    // Never in a gallery: these pages show everyone the same records.
+    req.actor = { userId: req.actor?.userId, sessionId: req.actor?.sessionId };
+    return true;
+  }
+}
+
 /** As UserGuard, and the request must name a gallery in X-Tenant-Id (bible §27.1). */
 @Injectable()
 export class AuthGuard extends UserGuard {

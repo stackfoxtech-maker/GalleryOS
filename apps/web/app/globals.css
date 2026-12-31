@@ -348,13 +348,15 @@ legend {
   flex-wrap: wrap;
   gap: var(--s-2) var(--s-4);
 }
-.choices label {
+.choices label,
+.check {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2);
   font-weight: 400;
 }
-.choices input {
+.choices input,
+.check input {
   width: auto;
   min-height: 0;
 }
@@ -983,4 +985,39 @@ form details.card {
   width: 100%;
   height: auto;
   border-radius: var(--radius);
+}
+.feed {
+  max-width: 720px;
+}
+.feed > section {
+  margin-top: var(--s-8);
+}
+.feed > .post {
+  margin-bottom: var(--s-6);
+}
+.post-title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--text-20);
+  margin: 0;
+}
+.post .works {
+  margin-bottom: 0;
+}
+.post-images {
+  display: flex;
+  gap: var(--s-2);
+  overflow-x: auto;
+}
+.post-images .view {
+  flex: 0 0 min(100%, 560px);
+}
+.post-images img {
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+button[aria-pressed="true"] {
+  border-color: var(--accent);
 }

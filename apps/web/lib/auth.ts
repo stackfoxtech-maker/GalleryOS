@@ -62,7 +62,7 @@ export function sessionEmail(accessToken: string | undefined): string | null {
   return accessToken && !needsRefresh(accessToken) ? (claims(accessToken).email ?? null) : null;
 }
 
-/** Where to go after signing in: only paths inside the console, so the link cannot send people elsewhere. */
+/** Where to go after signing in: only our own pages, so the link cannot send people elsewhere. */
 export function safeNext(value: unknown): string {
-  return typeof value === "string" && /^\/(app|admin)(\/[\w\-/]*)?$/.test(value) ? value : "/app";
+  return typeof value === "string" && /^\/(app|admin|feed|p|g|artist|show|artwork)(\/[\w\-/]*)?$/.test(value) ? value : "/app";
 }

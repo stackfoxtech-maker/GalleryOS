@@ -5,6 +5,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { Images } from "../../inventory/[id]/images";
 import { day } from "../../invoices/invoice";
+import { startPost } from "../../posts/actions";
 import { act, addWork, changeWork, saveShow } from "../actions";
 import { STATES, type Show } from "../show";
 
@@ -72,6 +73,14 @@ export default async function ShowPage({ params, searchParams }: { params: Promi
             </>
           )}
         </section>
+      )}
+
+      {live && show.published && gallery.may_draft_posts && (
+        <ActionForm action={startPost.bind(null, "show_id", show.id)}>
+          <button type="submit" className="button-quiet">
+            Write a post about this show
+          </button>
+        </ActionForm>
       )}
 
       <section className="card stack" aria-labelledby="works">

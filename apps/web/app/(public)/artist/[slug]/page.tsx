@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { jsonLd, pageOf, paragraphs, publicApi } from "../../../../lib/public";
+import { FollowButton } from "../../follow";
 import { showDates, type ShowItem } from "../../show-card";
 import { Pages, WorkGrid, type Work } from "../../work-card";
 
@@ -28,7 +29,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 /**
  * S-PUB-07 artist profile: one page across every gallery that shows them.
- * shortcut: no portrait, CV, press, videos, follow or waitlist yet; artists claim and edit their page in R2.
+ * shortcut: no portrait, CV, press, videos or waitlist yet; artists claim and edit their page in R2.
  */
 export default async function ArtistPage({ params, searchParams }: Props) {
   const page = pageOf((await searchParams).page);
@@ -39,6 +40,7 @@ export default async function ArtistPage({ params, searchParams }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={jsonLd({ "@context": "https://schema.org", "@type": "Person", name: artist.name, jobTitle: "Artist", ...(artist.birth_year && { birthDate: String(artist.birth_year) }) })} />
       <h1 className="serif">{artist.name}</h1>
       <p className="hint">{[artist.birth_year && `Born ${artist.birth_year}`, "Page made from gallery listings, not claimed by the artist"].filter(Boolean).join(" · ")}</p>
+      <FollowButton type="artist" slug={artist.slug} from={`/artist/${artist.slug}`} />
       {artist.bio && (
         <section aria-labelledby="about" className="measure">
           <h2 id="about">About</h2>

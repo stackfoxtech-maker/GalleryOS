@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { jsonLd, paragraphs } from "../../../../lib/public";
 import { directions } from "../../g/[slug]/gallery";
+import { FollowButton } from "../../follow";
 import { openingTime, showDates, showDay, status } from "../../show-card";
 import { WorkGrid } from "../../work-card";
 import { loadShow } from "./show";
@@ -62,6 +63,7 @@ export default async function ShowPage({ params }: Props) {
           {showDates(s)} · <span className={s.state === "open" ? "open" : undefined}>{status(s)}</span>
         </p>
         {s.curator && <p>Curated by {s.curator}</p>}
+        {s.state !== "past" && <FollowButton type="show" slug={s.slug} from={`/show/${s.slug}`} />}
       </header>
       <section aria-labelledby="visit" className="card stack">
         <h2 id="visit">Visit</h2>

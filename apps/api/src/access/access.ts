@@ -18,14 +18,23 @@ export async function requirePermission(tx: Tx, key: string): Promise<void> {
 export const GRANTED = "(rp.mode = 'allow' OR (rp.mode = 'draft' AND rp.permission_key LIKE '%.draft'))";
 
 /** As requirePermission, for deciding what to show, e.g. prices only to people who may see them. */
-export async function hasPermission(tx: Tx, key: string): Promise<boolean> {
+export function hasPermission(tx: Tx, key: string): Promise<boolean> {
+  return granted(tx, key, GRANTED);
+}
+
+/** True for someone who may prepare it for another person to publish (§6.5 "D"), and for that person. */
+export function mayDraft(tx: Tx, key: string): Promise<boolean> {
+  return granted(tx, key, "rp.mode IN ('allow','draft')");
+}
+
+async function granted(tx: Tx, key: string, modes: string): Promise<boolean> {
   const { rowCount } = await tx.query(
     `SELECT 1 FROM memberships m
        JOIN member_roles mr ON mr.membership_id = m.id
        JOIN role_permissions rp ON rp.role_id = mr.role_id
       WHERE m.user_id = app_user() AND m.tenant_id = app_tenant() AND m.status = 'active'
         AND (m.expires_at IS NULL OR m.expires_at > now())
-        AND rp.permission_key = $1 AND ${GRANTED}
+        AND rp.permission_key = $1 AND ${modes}
       LIMIT 1`,
     [key],
   );

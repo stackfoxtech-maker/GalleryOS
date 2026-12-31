@@ -3,7 +3,7 @@ import { GalleriesController, MeController } from "./account/account.controller.
 import { AccountService } from "./account/account.service.js";
 import { ApprovalsController } from "./approvals/approvals.controller.js";
 import { ApprovalsService } from "./approvals/approvals.service.js";
-import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
+import { AuthGuard, UserGuard, VisitorGuard } from "./auth/auth.guard.js";
 import { AgreementReminderJob } from "./consignments/agreement-reminder.job.js";
 import { ChallansController } from "./consignments/challans.controller.js";
 import { ChallansService } from "./consignments/challans.service.js";
@@ -59,6 +59,10 @@ import { ClaimsAdminService } from "./platform/claims.service.js";
 import { PlatformController } from "./platform/platform.controller.js";
 import { PlatformService } from "./platform/platform.service.js";
 import { TidyJob } from "./platform/tidy.job.js";
+import { FeedJob } from "./posts/feed.job.js";
+import { FeedService } from "./posts/feed.service.js";
+import { FollowsController, PostsController, PublicFeedController } from "./posts/posts.controller.js";
+import { PostsService } from "./posts/posts.service.js";
 import { ClaimsController, ProfileController, PublicArtistsController, PublicGalleriesController, VerificationController } from "./presence/presence.controller.js";
 import { ClaimService } from "./presence/claim.service.js";
 import { ProfileService } from "./presence/profile.service.js";
@@ -113,12 +117,15 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ClaimsController,
     ExhibitionsController,
     PublicShowsController,
+    PostsController,
+    PublicFeedController,
+    FollowsController,
     ClaimsAdminController,
     PlatformController,
     PublicGalleriesController,
     PublicArtistsController,
     DiscoveryController,
   ],
-  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
+  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, FeedJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
 })
 export class AppModule {}

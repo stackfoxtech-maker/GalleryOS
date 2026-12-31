@@ -1,13 +1,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, REFRESH_COOKIE, needsRefresh, refreshSession, sessionCookies, type Session } from "./lib/auth";
 
-/** Console routes need a session. Renews the access token shortly before it expires. */
+/** Console routes need a session; public pages only use one. Renews the access token shortly before it expires. */
 export async function proxy(req: NextRequest) {
   if (!needsRefresh(req.cookies.get(ACCESS_COOKIE)?.value)) return NextResponse.next();
 
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  const open = !/^\/app(\/|$)/.test(req.nextUrl.pathname);
+  if (open && !refreshToken) return NextResponse.next();
   const res = refreshToken ? await refreshSession(refreshToken) : undefined;
   if (!res?.ok) {
+    if (open) return NextResponse.next(); // as a visitor
     const signIn = new URL("/auth", req.url);
     signIn.searchParams.set("next", req.nextUrl.pathname);
     const redirect = NextResponse.redirect(signIn);
@@ -23,4 +26,4 @@ export async function proxy(req: NextRequest) {
   return next;
 }
 
-export const config = { matcher: "/app/:path*" };
+export const config = { matcher: ["/app/:path*", "/feed/:path*", "/p/:path*", "/g/:path*", "/artist/:path*", "/show/:path*"] };

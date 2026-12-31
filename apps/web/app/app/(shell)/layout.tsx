@@ -25,6 +25,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/payments", label: "Payments", permission: ["finance.payment.record", "finance.report.read"] },
   { href: "/app/payouts", label: "Payouts", permission: ["finance.payout.prepare", "finance.payout.release"] },
   { href: "/app/profile", label: "Public profile", permission: "presence.profile.write" },
+  { href: "/app/posts", label: "Posts", permission: "posts" },
   { href: "/app/reports", label: "Reports", permission: "finance.report.read" },
   { href: "/app/tax", label: "Tax and exports", permission: "finance.ledger.read" },
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
@@ -43,7 +44,8 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
   if (!gallery) redirect("/app/new");
-  const items = NAV.filter((item) => !item.permission || [item.permission].flat().some((p) => gallery.permissions.includes(p) || gallery.may_request.includes(p)));
+  // Posts show to people who only draft them, too (S-MKT-07).
+  const items = NAV.filter((item) => !item.permission || (item.permission === "posts" && gallery.may_draft_posts) || [item.permission].flat().some((p) => gallery.permissions.includes(p) || gallery.may_request.includes(p)));
 
   return (
     <div className="shell">

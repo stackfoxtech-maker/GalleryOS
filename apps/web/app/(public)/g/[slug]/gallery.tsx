@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { jsonLd, paragraphs, publicApi } from "../../../../lib/public";
+import { FollowButton } from "../../follow";
 import { WorkGrid, type Work } from "../../work-card";
 
 export type Day = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -73,7 +74,7 @@ export function GalleryHead({ gallery: g }: { gallery: Gallery }) {
           </p>
         </div>
       </div>
-      <p className="row-actions">
+      <div className="row-actions">
         {g.claimed && (
           <a href={`/g/${g.slug}/visit#message`} className="button">
             Message
@@ -84,6 +85,7 @@ export function GalleryHead({ gallery: g }: { gallery: Gallery }) {
             Claim this gallery or ask to remove it
           </a>
         )}
+        <FollowButton type="gallery" slug={g.slug} from={`/g/${g.slug}`} />
         {g.whatsapp && (
           <a href={`https://wa.me/${g.whatsapp.replace(/\D/g, "")}`} className="button button-quiet" rel="noreferrer">
             WhatsApp
@@ -94,7 +96,7 @@ export function GalleryHead({ gallery: g }: { gallery: Gallery }) {
             Directions
           </a>
         )}
-      </p>
+      </div>
     </header>
   );
 }

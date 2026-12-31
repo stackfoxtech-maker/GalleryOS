@@ -100,7 +100,7 @@ export async function makeQr(id: string, _: FormState): Promise<FormState> {
 // --- images: the browser uploads to Cloudinary itself, between these two calls -------------------------
 
 /** What has pictures: its name in the API, and where its console page is. */
-const PAGES = { artworks: "inventory", exhibitions: "shows" } as const;
+const PAGES = { artworks: "inventory", exhibitions: "shows", posts: "posts" } as const;
 export type Pictured = keyof typeof PAGES;
 
 export async function presignImage(kind: Pictured, id: string) {

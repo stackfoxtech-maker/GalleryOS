@@ -21,6 +21,7 @@ export interface Context {
         permissions: string[];
         /** What they have to ask someone else to approve. */
         may_request: string[];
+        may_draft_posts: boolean;
         locations: { id: string; name: string; kind: string }[];
       })
     | null;

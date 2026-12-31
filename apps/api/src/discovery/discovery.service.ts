@@ -92,7 +92,7 @@ function where(f: WorkFilter, except?: "category" | "price" | "city") {
 }
 
 /** One gallery in a list. */
-const galleryCard = (g: Record<string, any>) => ({
+export const galleryCard = (g: Record<string, any>) => ({
   slug: g.slug,
   name: g.name,
   city: g.city,
@@ -111,7 +111,7 @@ function firstOpen(places: Place[]) {
   return all.find((s) => s?.open) ?? all[0] ?? null;
 }
 
-const GALLERY = `slug, name, city, state, verification_level, specialisms, cover_key, logo_key, places, by_appointment, quality_score,
+export const GALLERY = `slug, name, city, state, verification_level, specialisms, cover_key, logo_key, places, by_appointment, quality_score,
   (SELECT count(*)::int FROM listed_works w WHERE w.gallery_id = g.id) AS works,
   (SELECT jsonb_build_object('slug', s.slug, 'title', s.title) FROM listed_shows s WHERE s.tenant_id = g.tenant_id AND s.state = 'open' ORDER BY s.ends_on, s.id LIMIT 1) AS show`;
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { startPost } from "../../posts/actions";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
 import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
@@ -111,6 +112,14 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             Quote or invoice this work
           </Link>
         </p>
+      )}
+
+      {gallery.may_draft_posts && work.published_at && (
+        <ActionForm action={startPost.bind(null, "artwork_id", work.id)}>
+          <button type="submit" className="button-quiet">
+            Write a post about this work
+          </button>
+        </ActionForm>
       )}
 
       {held && (

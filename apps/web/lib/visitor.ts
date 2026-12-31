@@ -1,0 +1,46 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { ACCESS_COOKIE, needsRefresh, safeNext } from "./auth";
+
+/** The session of whoever reads a public page, if they are signed in. */
+export async function visitorToken(): Promise<string | null> {
+  const token = (await cookies()).get(ACCESS_COOKIE)?.value;
+  return token && !needsRefresh(token) ? token : null;
+}
+
+const call = (path: string, token: string | null, method = "GET", body?: unknown) =>
+  fetch(`${process.env.API_URL}/v1${path}`, {
+    method,
+    cache: "no-store",
+    headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body !== undefined && { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+/** As publicApi, but the answer may know the person. A session that has ended reads as a visitor. */
+export async function visitorApi<T>(path: string): Promise<T | null> {
+  const token = await visitorToken();
+  let res = await call(`/public${path}`, token);
+  if (res.status === 401) res = await call(`/public${path}`, null);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`${path}: API returned ${res.status}`);
+  return res.json();
+}
+
+/** Something about the signed-in person, for a page that works without it: null for a visitor or an ended session. */
+export async function aboutPerson<T>(path: string): Promise<T | null> {
+  const token = await visitorToken();
+  const res = token && (await call(path, token));
+  return res && res.ok ? res.json() : null;
+}
+
+/** Acts for the signed-in person on a public page; anyone else signs in first and comes back to `from`. */
+export async function asPerson<T>(path: string, from: string, method = "GET", body?: unknown): Promise<T | null> {
+  const signIn = `/auth?next=${encodeURIComponent(safeNext(from))}`;
+  const token = await visitorToken();
+  if (!token) redirect(signIn);
+  const res = await call(path, token, method, body);
+  if (res.status === 401) redirect(signIn);
+  if (res.status === 404) return null; // it left the site meanwhile
+  if (!res.ok) throw new Error(`${path}: API returned ${res.status}`);
+  return res.json();
+}

@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 /**
  * S-PUB-05 gallery profile. A suspended gallery is a 404: the API does not list it.
- * shortcut: posts add their tab when they ship; follow, share and report come with collector accounts.
+ * shortcut: no report button yet; it comes with moderation.
  */
 export default async function GalleryLayout({ params, children }: Props & { children: ReactNode }) {
   const gallery = await loadGallery((await params).slug);
@@ -30,6 +30,7 @@ export default async function GalleryLayout({ params, children }: Props & { chil
         ["/works", "Works"],
         ["/artists", "Artists"],
         ["/shows", "Shows"],
+        ["/posts", "Posts"],
         ["/visit", "Visit"],
       ]
     : [];

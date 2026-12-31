@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { GRANTED } from "../access/access.js";
+import { GRANTED, mayDraft } from "../access/access.js";
 import { audit } from "../db/audit.js";
 import { mayRequest } from "../approvals/actions.js";
 import { Db, type Actor } from "../db/db.service.js";
@@ -58,7 +58,7 @@ export class AccountService {
         user,
         galleries,
         invitations,
-        gallery: { ...current, roles: roles.rows, permissions: permissions.rows.map((p) => p.key), may_request: await mayRequest(tx), locations: locations.rows },
+        gallery: { ...current, roles: roles.rows, permissions: permissions.rows.map((p) => p.key), may_request: await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows },
       };
     });
   }

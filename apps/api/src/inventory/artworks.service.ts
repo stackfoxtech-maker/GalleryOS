@@ -7,11 +7,12 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
+import { editPost } from "../posts/edit.js";
 import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
 /** What pictures belong to, and its table. */
-const PICTURED = { artwork: "artworks", show: "exhibitions" } as const;
+const PICTURED = { artwork: "artworks", show: "exhibitions", post: "posts" } as const;
 export type Pictured = keyof typeof PICTURED;
 // on_hold, returned and archived are set by holds, consignments and archiving, not typed in. An edit may keep on_hold.
 export const STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"] as const;
@@ -404,9 +405,7 @@ export class ArtworksService {
   presign(actor: Actor, subject: Pictured, subjectId: string) {
     const account = cloudinary();
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.media.write");
-      const { rowCount } = await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId]);
-      if (!rowCount) throw NOT_FOUND;
+      await mayPicture(tx, subject, subjectId);
       return uploadForm(account, `${actor.tenantId}/${subjectId}/${uuidv7()}`);
     });
   }
@@ -418,9 +417,7 @@ export class ArtworksService {
       throw new Problem(400, "invalid_upload", "This upload could not be confirmed", "Upload the image again");
     }
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.media.write");
-      const { rowCount } = await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId]);
-      if (!rowCount) throw NOT_FOUND;
+      await mayPicture(tx, subject, subjectId);
       const id = uuidv7();
       await tx.query(
         `INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, width_px, height_px, alt_text, credit, sort_order)
@@ -442,7 +439,7 @@ export class ArtworksService {
 
   updateImage(actor: Actor, id: string, alt: string | null, credit: string | null) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.media.write");
+      await mayChangeImage(tx, id);
       const { rowCount } = await tx.query("UPDATE media SET alt_text = $2, credit = $3 WHERE id = $1", [id, alt, credit]);
       if (!rowCount) throw NOT_FOUND;
       await audit(tx, "media.update", "media", id, { alt_text: alt, credit });
@@ -453,7 +450,7 @@ export class ArtworksService {
   /** The first image is the primary one: on the list, the public page and the share card. */
   makePrimary(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.media.write");
+      await mayChangeImage(tx, id);
       const { rowCount } = await tx.query(
         `UPDATE media SET sort_order = (SELECT min(o.sort_order) - 1 FROM media o
                                          WHERE o.subject_type = media.subject_type AND o.subject_id = media.subject_id)
@@ -469,7 +466,7 @@ export class ArtworksService {
   /** shortcut: the Cloudinary file stays; a cleanup job removes files no media row points to. */
   removeImage(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.media.write");
+      await mayChangeImage(tx, id);
       const { rows } = await tx.query<{ subject_type: string; subject_id: string }>("DELETE FROM media WHERE id = $1 RETURNING subject_type, subject_id", [id]);
       if (!rows[0]) throw NOT_FOUND;
       await audit(tx, "media.delete", "media", id, { [`${rows[0].subject_type}_id`]: rows[0].subject_id });
@@ -489,4 +486,17 @@ export class ArtworksService {
       images: work.images.map(({ key, ...m }: { key: string }) => ({ ...m, thumb: url(key, "thumb"), large: url(key, "large") })),
     };
   }
+}
+
+/** Refuses unless the person may change the pictures of this record. A post's belong to whoever may write the post. */
+async function mayPicture(tx: Tx, subject: Pictured, subjectId: string): Promise<void> {
+  if (subject === "post") return editPost(tx, subjectId);
+  await requirePermission(tx, "inventory.media.write");
+  if (!(await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId])).rowCount) throw NOT_FOUND;
+}
+
+async function mayChangeImage(tx: Tx, id: string): Promise<void> {
+  const image = (await tx.query("SELECT subject_type, subject_id FROM media WHERE id = $1", [id])).rows[0];
+  if (image?.subject_type === "post") return editPost(tx, image.subject_id);
+  await requirePermission(tx, "inventory.media.write");
 }

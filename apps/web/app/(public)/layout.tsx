@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { CATEGORIES } from "./browse";
 import { SearchBox } from "./search-box";
 
-/** The frame of every page a visitor sees: H1 and H17 of §9.1. shortcut: feed, help and legal links join with their pages. */
+/** The frame of every page a visitor sees: H1 and H17 of §9.1. shortcut: help and legal links join with their pages. */
 export default function PublicLayout({ children }: { children: ReactNode }) {
   return (
     <>
@@ -18,6 +18,7 @@ export default function PublicLayout({ children }: { children: ReactNode }) {
           <Link href="/artworks">Artworks</Link>
           <Link href="/galleries">Galleries</Link>
           <Link href="/shows">Shows</Link>
+          <Link href="/feed">Feed</Link>
         </nav>
         <span className="spacer" />
         <SearchBox />
