@@ -35,24 +35,55 @@ export interface EnquiryDetails {
   email: string | null;
   phone: string | null;
   artwork: string | null;
+  /** How many other works the same message is about. */
+  more?: number;
 }
 
 export function enquiryEmail(e: EnquiryDetails, to: string[], webUrl: string): Email {
   const name = line(e.name);
+  const about = e.artwork ? ` about ${line(e.artwork)}${e.more ? ` and ${e.more} more` : ""}` : "";
   const contact = [e.email && `Email: ${e.email}`, e.phone && `Phone: ${e.phone}`].filter(Boolean).join("\n");
   return {
     to,
-    subject: `New enquiry from ${name}${e.artwork ? ` about ${line(e.artwork)}` : ""}`,
-    text: `${name} asked${e.artwork ? ` about ${line(e.artwork)}` : ""}:
+    subject: `New enquiry from ${name}${about}`,
+    text: `${name} asked${about}:
 
 ${e.message}
 
 ${contact}
 
-${e.email ? "Reply to this email to answer them, then mark the enquiry" : "Mark the enquiry"} as replied:
+Answer in your inbox:
 ${webUrl}/app/inbox/${e.id}
-`,
+${e.email ? "\nOr reply to this email, and then mark the enquiry as replied in the inbox.\n" : ""}`,
     ...(e.email && { replyTo: { name, address: e.email } }),
+  };
+}
+
+/** One message of a conversation, either way. Answers go through the page, so the conversation stays whole and no address is given away. */
+export function messageEmail(m: { from: string; from_gallery: boolean; body: string; files: number }, to: string[], url: string): Email {
+  const from = line(m.from);
+  return {
+    to,
+    subject: `New message from ${from}`,
+    text: `${from} wrote:
+
+${m.body}
+${m.files ? "\nThere is a file with this message.\n" : ""}
+Read and answer it here:
+${url}
+${m.from_gallery ? "\nPay only for an invoice from the gallery, and check the bank details with them by phone. Gallery OS never asks for your code or password.\n" : ""}`,
+  };
+}
+
+export function waitingEmail(w: { person: string; advisor: string | null; since: Date }, to: string[], url: string): Email {
+  const person = line(w.person);
+  return {
+    to,
+    subject: `${person} has waited a day for an answer`,
+    text: `${person} wrote on ${w.since.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} and has no answer yet.${w.advisor ? ` ${line(w.advisor)} looks after them.` : " Nobody looks after them yet."}
+
+${url}
+`,
   };
 }
 

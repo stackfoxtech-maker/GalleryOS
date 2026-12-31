@@ -22,4 +22,5 @@ test("slugify caps the length without a trailing hyphen", () => {
 test("withSuffix adds four characters and stays within 40", () => {
   assert.match(withSuffix("chemould"), /^chemould-[a-z2-9]{4}$/);
   assert.ok(withSuffix("a".repeat(40)).length <= 40);
+  assert.match(withSuffix(`${"a".repeat(34)}-bcde`), /^a{34}-[a-z2-9]{4}$/); // cut at a word break, still one hyphen
 });

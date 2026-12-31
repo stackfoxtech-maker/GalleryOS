@@ -15,6 +15,7 @@ export default async function AccountLayout({ children }: { children: ReactNode 
       <div className="account-bar">
         <nav aria-label="Your account" className="row-actions">
           <Link href="/me/saves">Saved</Link>
+          <Link href="/me/messages">Messages</Link>
           <Link href="/feed/following">Following</Link>
           <Link href="/app">Gallery console</Link>
         </nav>

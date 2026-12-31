@@ -14,7 +14,7 @@ export const REASONS: Record<string, string> = {
 export const LABELS = { ai: "Made with AI", sensitive: "Sensitive content" } as const;
 export type Label = keyof typeof LABELS;
 
-export const TARGETS = { post: "post", comment: "comment", artwork: "artwork", show: "show", gallery: "gallery" } as const;
+export const TARGETS = { post: "post", comment: "comment", artwork: "artwork", show: "show", gallery: "gallery", message: "message" } as const;
 export type Target = keyof typeof TARGETS;
 
 export const OUTCOMES: Record<string, string> = { remove: "Taken down", restrict: "Left out of lists, search and feeds", label: "Labelled", dismiss: "Nothing wrong" };

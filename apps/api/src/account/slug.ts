@@ -16,5 +16,5 @@ export function slugify(name: string): string {
 export function withSuffix(slug: string): string {
   const alphabet = "abcdefghijkmnpqrstuvwxyz23456789";
   const suffix = Array.from({ length: 4 }, () => alphabet[randomInt(alphabet.length)]).join("");
-  return `${slug.slice(0, 35)}-${suffix}`;
+  return `${slug.slice(0, 35).replace(/-$/, "")}-${suffix}`;
 }

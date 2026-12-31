@@ -279,6 +279,7 @@ button:disabled {
 
 @media (max-width: 767px) {
   .shell {
+    grid-template-rows: auto auto 1fr;
     grid-template-columns: minmax(0, 1fr); /* or the menu widens the page instead of scrolling */
   }
   .topbar {
@@ -509,7 +510,7 @@ td {
 }
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--s-2) var(--s-4);
 }
 .facts dt {
@@ -517,6 +518,7 @@ td {
 }
 .facts dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 .availability {
   font-size: var(--text-20);
@@ -920,6 +922,44 @@ td {
 }
 .artwork-info .row-actions {
   margin-bottom: var(--s-6);
+}
+.conversation {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--s-6);
+  display: grid;
+  gap: var(--s-4);
+}
+.conversation li {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+  margin-right: 10%;
+  overflow-wrap: anywhere;
+}
+.conversation li.mine {
+  margin: 0 0 0 10%;
+  background: none;
+}
+.conversation p {
+  margin: 0 0 var(--s-2);
+}
+.message-work {
+  display: flex;
+  gap: var(--s-3);
+  align-items: center;
+}
+.message-work img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+}
+.clamp {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .account-bar {
   display: flex;

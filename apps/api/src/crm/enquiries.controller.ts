@@ -18,10 +18,12 @@ export class EnquiriesController {
   create(@CurrentActor() actor: Actor, @Body() body: Body) {
     if (body?.share_contact !== true) invalid("share_contact must be true: the gallery needs your contact details to answer");
     if (body?.notice_version !== NOTICE_VERSION) invalid(`notice_version must be ${NOTICE_VERSION}; reload the page`);
-    const artwork = text("artwork", body?.artwork, 200, !body?.gallery);
+    const several = body?.artworks;
+    if (several !== undefined && (!Array.isArray(several) || several.length < 1 || several.length > 20)) invalid("artworks must be a list of 1 to 20 works");
+    const artworks = Array.isArray(several) ? [...new Set(several.map((a) => text("artworks", a, 200, true)!))] : [text("artwork", body?.artwork, 200, !body?.gallery)].filter((a) => a !== null);
     return this.enquiries.create(actor.userId!, {
-      artwork,
-      gallery: artwork ? null : text("gallery", body?.gallery, 200),
+      artworks,
+      gallery: artworks.length ? null : text("gallery", body?.gallery, 200),
       name: text("name", body?.name, 200, true)!,
       phone: phone("phone", body?.phone),
       message: text("message", body?.message, 2000, true)!,

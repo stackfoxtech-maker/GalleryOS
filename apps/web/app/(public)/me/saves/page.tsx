@@ -50,6 +50,11 @@ export default async function SavesPage({ searchParams }: { searchParams: Promis
         {mine.boards.length > 0 && tab(`${HERE}?board=none`, at === "none", "On no board")}
         {tab(`${HERE}?show=posts`, Boolean(posts), "Posts")}
       </nav>
+      {mine.works.length > 0 && !posts && (
+        <p>
+          <Link href={at ? `/me/messages/new?board=${at}` : "/me/messages/new"}>Ask the galleries about these works</Link>
+        </p>
+      )}
       {!posts && (
         <div className="board-tools">
           {board && (

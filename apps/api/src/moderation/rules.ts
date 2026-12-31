@@ -20,7 +20,7 @@ export const reasonLabel = (code: string): string => (code in REASONS ? REASONS[
 /** Held comments wait a day at most, so an honest one is not lost. */
 export const HELD = { severity: 2, minutes: 1440 };
 
-export const TARGETS = ["post", "comment", "artwork", "show", "gallery"] as const;
+export const TARGETS = ["post", "comment", "artwork", "show", "gallery", "message"] as const;
 export type Target = (typeof TARGETS)[number];
 
 export const OUTCOMES = ["remove", "restrict", "label", "dismiss"] as const;

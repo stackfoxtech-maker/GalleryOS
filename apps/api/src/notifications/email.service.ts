@@ -6,7 +6,7 @@ import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
 import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -230,13 +230,37 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
   async "enquiry.received"(tx, id) {
     const { rows } = await tx.query<EnquiryDetails & { advisor_id: string | null }>(
       `SELECT e.id, e.message, c.advisor_id, coalesce(e.sender_name, c.full_name) AS name, coalesce(e.sender_email, c.email) AS email,
-              coalesce(e.sender_phone, c.phone) AS phone, a.title AS artwork
+              coalesce(e.sender_phone, c.phone) AS phone, a.title AS artwork,
+              (SELECT count(*)::int - 1 FROM enquiries o WHERE o.message_id = e.message_id) AS more
          FROM enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN artworks a ON a.id = e.artwork_id
         WHERE e.id = $1`,
       [id],
     );
     const to = rows[0] ? await staff(tx, "crm.contact.write", rows[0].advisor_id) : [];
     return rows[0] && to.length ? enquiryEmail(rows[0], to, config.publicWebUrl) : null;
+  },
+  /** The next message of a conversation, to the contact's advisor or everyone who can answer. */
+  async "message.received"(tx, id) {
+    const row = (await tx.query("SELECT * FROM message_mail($1)", [id])).rows[0];
+    const to = row ? await staff(tx, "crm.contact.write", row.advisor_id) : [];
+    return to.length ? messageEmail({ ...row, from: row.person }, to, `${config.publicWebUrl}/app/inbox/${row.enquiry_id}`) : null;
+  },
+  /** The gallery's answer, to the collector. */
+  async "message.sent"(tx, id) {
+    const row = (await tx.query("SELECT * FROM message_mail($1)", [id])).rows[0];
+    return row?.person_email ? messageEmail({ ...row, from: row.gallery }, [row.person_email], `${config.publicWebUrl}/me/messages/${row.thread_id}`) : null;
+  },
+  /** S-CRM-03 "escalate to manager": to those who see everyone's contacts. */
+  async "thread.waiting"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT c.full_name AS person, u.display_name AS advisor, t.waiting_since AS since, (SELECT e.id FROM enquiries e JOIN messages m ON m.id = e.message_id WHERE m.thread_id = t.id ORDER BY e.created_at DESC, e.id LIMIT 1) AS enquiry_id
+           FROM threads t JOIN contacts c ON c.id = t.contact_id LEFT JOIN users u ON u.id = c.advisor_id WHERE t.id = $1 AND t.waiting_since IS NOT NULL`,
+        [id],
+      )
+    ).rows[0];
+    const to = row ? await staff(tx, "crm.contact.write", "nobody in particular") : [];
+    return to.length ? waitingEmail(row, to, `${config.publicWebUrl}/app/inbox/${row.enquiry_id}`) : null;
   },
 };
 

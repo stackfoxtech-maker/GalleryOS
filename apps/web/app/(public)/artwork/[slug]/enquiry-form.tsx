@@ -20,7 +20,7 @@ export function EnquiryForm({ about, gallery, via, signedInAs }: Props) {
   if (state.step === "sent") {
     return (
       <p role="status" className="card">
-        Sent. {gallery} will reply to {signedInAs ?? v?.email}.
+        Sent. {gallery} will answer in <a href="/me/messages">your messages</a>, and we will email {signedInAs ?? v?.email} when they do.
       </p>
     );
   }
@@ -45,7 +45,7 @@ export function EnquiryForm({ about, gallery, via, signedInAs }: Props) {
             <input id="enq-name" name="name" autoComplete="name" maxLength={200} required defaultValue={v?.name} />
           </div>
           {signedInAs ? (
-            <p className="hint">Signed in as {signedInAs}. The gallery will reply to this email.</p>
+            <p className="hint">Signed in as {signedInAs}. The gallery gets this email address too.</p>
           ) : (
             <div className="field">
               <label htmlFor="enq-email">Email</label>

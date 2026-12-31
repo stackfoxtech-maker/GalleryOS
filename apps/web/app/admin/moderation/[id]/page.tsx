@@ -15,7 +15,8 @@ interface Case {
   source: "report" | "screen" | "grievance";
   tickets: { id: string; number: string; at: string }[];
   text: string | null;
-  url: string;
+  /** null for a message, which has no page of its own. */
+  url: string | null;
   images: string[];
   changed: boolean;
   now: { text: string | null; images: string[]; public: boolean } | null;
@@ -89,7 +90,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         <p className="hint">
           {c.gallery && <Link href={`/admin/tenants/${c.gallery.id}`}>{c.gallery.name}</Link>}
           {c.gallery && " · "}
-          {c.now?.public ? <a href={c.url}>Open the public page</a> : "Not public now"}
+          {!c.url ? "Only the two sides of the conversation can read it" : c.now?.public ? <a href={c.url}>Open the public page</a> : "Not public now"}
           {c.limit?.effect && ` · ${EFFECT[c.limit.effect]}`}
           {c.limit?.label && ` · Label: ${LABELS[c.limit.label]}`}
         </p>
@@ -98,7 +99,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       {c.status === "open" && (
         <section className="card stack" aria-labelledby="decide">
           <h2 id="decide">Decide</h2>
-          {c.type !== "comment" && <p>Nudity in art is allowed. Take down a nude only when the person did not agree to it or a child is shown.</p>}
+          {c.type !== "comment" && c.type !== "message" && <p>Nudity in art is allowed. Take down a nude only when the person did not agree to it or a child is shown.</p>}
           <ActionForm action={decideCase.bind(null, c.id)}>
             <div className="field">
             <fieldset className="plain">

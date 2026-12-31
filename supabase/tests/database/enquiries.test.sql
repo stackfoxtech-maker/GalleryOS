@@ -26,11 +26,13 @@ INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, statu
 INSERT INTO contacts (id, tenant_id, user_id, full_name, email) VALUES
     ('00000000-0000-0000-0000-0000000008a1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1', 'Vee', 'visitor@example.com'),
     ('00000000-0000-0000-0000-0000000008b1', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000e1', 'Vee', 'visitor@example.com');
-INSERT INTO enquiries (id, tenant_id, contact_id, artwork_id, channel, message) VALUES
+INSERT INTO threads (id, tenant_id, user_id, contact_id) SELECT id, tenant_id, user_id, id FROM contacts WHERE user_id = '00000000-0000-0000-0000-0000000000e1';
+INSERT INTO messages (id, tenant_id, thread_id, from_gallery, author_id, body) SELECT id, tenant_id, id, false, user_id, 'Hello' FROM threads WHERE user_id = '00000000-0000-0000-0000-0000000000e1';
+INSERT INTO enquiries (id, tenant_id, contact_id, artwork_id, channel, message, message_id) VALUES
     (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000008a1',
-     '00000000-0000-0000-0000-0000000007a1', 'network', 'Is it framed?'),
+     '00000000-0000-0000-0000-0000000007a1', 'network', 'Is it framed?', '00000000-0000-0000-0000-0000000008a1'),
     (gen_random_uuid(), '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000008b1',
-     '00000000-0000-0000-0000-0000000007b1', 'network', 'Price?');
+     '00000000-0000-0000-0000-0000000007b1', 'network', 'Price?', '00000000-0000-0000-0000-0000000008b1');
 INSERT INTO consents (id, tenant_id, subject_user_id, contact_id, purpose, action, notice_version, source) VALUES
     ('00000000-0000-0000-0000-0000000009a1', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000e1',
      '00000000-0000-0000-0000-0000000008a1', 'enquiry_contact_share', 'granted', 'enq-1.0', 'artwork_page');

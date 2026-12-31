@@ -10,6 +10,21 @@ export interface Enquiry {
   artwork: { id: string; title: string; slug: string; inventory_no: string } | null;
 }
 
+/** MSG-004: a reply written once, with {name}, {work} and {gallery} filled in. */
+export interface Template {
+  id: string;
+  name: string;
+  body: string;
+}
+export const filled = (t: Template, names: { name: string; work: string | undefined; gallery: string }) =>
+  t.body.replace(/\{(name|work|gallery)\}/g, (whole, key: "name" | "work" | "gallery") => names[key] || whole);
+
+/** "5 hours", since a moment ago. */
+export const waited = (iso: string) => {
+  const hours = Math.floor((Date.now() - Date.parse(iso)) / 3_600_000);
+  return hours < 1 ? "Less than an hour" : hours < 48 ? `${hours} ${hours === 1 ? "hour" : "hours"}` : `${Math.floor(hours / 24)} days`;
+};
+
 export const STAGE_LABELS = {
   new: "New",
   qualified: "Qualified",

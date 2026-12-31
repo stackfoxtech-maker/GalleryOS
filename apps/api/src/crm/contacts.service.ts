@@ -39,7 +39,7 @@ const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interest
 const digits = (column: string) => `right(regexp_replace(${column}, '\\D', '', 'g'), 10)`;
 
 /** Staff who can answer collectors, so may be a contact's advisor. */
-const ADVISORS = `SELECT DISTINCT u.id, u.display_name AS name
+export const ADVISORS = `SELECT DISTINCT u.id, u.display_name AS name
    FROM memberships m JOIN users u ON u.id = m.user_id JOIN member_roles mr ON mr.membership_id = m.id
    JOIN role_permissions rp ON rp.role_id = mr.role_id
   WHERE m.tenant_id = app_tenant() AND m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > now())
@@ -224,6 +224,7 @@ export class ContactsService {
       await tx.query("UPDATE enquiries SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE activities SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE holds SET contact_id = $1 WHERE contact_id = $2", [id, from]);
+      await tx.query("UPDATE threads SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       // On a waitlist twice: keep the earlier place.
       await tx.query(
         `DELETE FROM waitlist w USING waitlist o WHERE w.artwork_id = o.artwork_id AND w.contact_id IN ($1, $2) AND o.contact_id IN ($1, $2) AND w.id > o.id`,
