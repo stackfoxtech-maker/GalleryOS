@@ -13,6 +13,7 @@ async function bootstrap() {
   app.use("/v1/verification", json({ limit: "5mb" })); // a scanned document
   app.use("/v1/listings", json({ limit: "5mb" })); // proof for a claim
   app.use(["/v1/threads", "/v1/me/threads"], json({ limit: "5mb" })); // a file with a message
+  app.use("/v1/files", json({ limit: "5mb" })); // a file with a work, artist or contact
   app.use("/v1/webhooks", raw({ type: () => true, limit: "1mb" })); // signed over the bytes as sent
   app.use(json()); // 100 kB
   app.enableShutdownHooks();

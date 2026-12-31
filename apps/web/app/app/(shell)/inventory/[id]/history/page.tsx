@@ -28,7 +28,7 @@ const NAMES: Record<string, string> = {
 };
 
 /** Said shorter than in the gallery-wide log, where every line has to name the work. */
-const HERE: Record<string, string> = { "artwork.create": "added the work", "artwork.update": "changed the record", "artwork.publish": "published it", "artwork.unpublish": "took it off the public site", "artwork.archive": "archived it", "artwork.restore": "restored it", "exhibition.work_added": "added it to a show", "exhibition.work_removed": "took it out of a show" };
+const HERE: Record<string, string> = { "artwork.create": "added the work", "artwork.update": "changed the record", "artwork.publish": "published it", "artwork.unpublish": "took it off the public site", "artwork.archive": "archived it", "artwork.restore": "restored it", "file.add": "added a file", "file.remove": "removed a file", "exhibition.work_added": "added it to a show", "exhibition.work_removed": "took it out of a show" };
 
 function said(field: string, value: unknown, currency: string): string {
   if (value === null || value === undefined || value === "") return "empty";

@@ -39,6 +39,8 @@ import { ShortLinksService } from "./linkhub/short-links.service.js";
 import { MembersController, MyInvitationsController } from "./members/members.controller.js";
 import { MembersService } from "./members/members.service.js";
 import { EmailService } from "./notifications/email.service.js";
+import { FilesController } from "./files/files.controller.js";
+import { FilesService } from "./files/files.service.js";
 import { HoldExpiryJob } from "./sales/hold-expiry.job.js";
 import { HoldsController } from "./sales/holds.controller.js";
 import { HoldsService } from "./sales/holds.service.js";
@@ -124,6 +126,7 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ContactsController,
     HoldsController,
     OffersController,
+    FilesController,
     TaxSettingsController,
     InvoicesController,
     PaymentsController,
@@ -172,6 +175,6 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     UnsubscribeController,
   ],
   providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, SavesService, ThreadsService, ThreadsJob, LinksService, PrivacyService, PrivacyJob,
-    SavesService, FeedJob, CommentsService, ReportsDeskService, ModerationService, GrievancesService, ModerationJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, OffersService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob, PublicationsService, LabelsService, HomeService, SupportService, SystemService],
+    SavesService, FeedJob, CommentsService, ReportsDeskService, ModerationService, GrievancesService, ModerationJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, OffersService, FilesService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob, PublicationsService, LabelsService, HomeService, SupportService, SystemService],
 })
 export class AppModule {}

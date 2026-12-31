@@ -5,6 +5,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { joinArtist, saveArtist } from "../../inventory/actions";
 import { STATUS_LABELS } from "../../inventory/artwork-fields";
+import { RecordFiles } from "../../files/record-files";
 import { ArtistFields } from "../artist-fields";
 
 export const metadata: Metadata = { title: "Artist · Gallery OS" };
@@ -114,6 +115,7 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
           </ActionForm>
         </section>
       )}
+      {gallery.permissions.includes("inventory.work.write") && <RecordFiles tenant={gallery.id} record="artist" id={artist.id} edit={true} />}
     </>
   );
 }

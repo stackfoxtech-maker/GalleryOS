@@ -235,6 +235,7 @@ export class ContactsService {
       await tx.query("UPDATE activities SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE holds SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE offers SET contact_id = $1 WHERE contact_id = $2", [id, from]);
+      await tx.query("UPDATE record_files SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE threads SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       // On a waitlist twice: keep the earlier place.
       await tx.query(

@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { hasPermission, ownOnly, requirePermission } from "../access/access.js";
-import { threatIn } from "../common/malware.js";
+import { checked, filesOn, type NewFile } from "../common/files.js";
 import { Problem } from "../common/problem.js";
 import { openBytes, seal } from "../common/secret-box.js";
 import { config } from "../config.js";
@@ -10,7 +10,6 @@ import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
 import { flagOn, requireFlag } from "../system/flags.js";
 import { HELD, suspicious } from "../moderation/rules.js";
-import { fileType } from "../platform/rules.js";
 import { CARD, card } from "../presence/cards.js";
 import { ADVISORS, VISIBLE } from "./contacts.service.js";
 
@@ -19,29 +18,9 @@ const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const DAILY_MESSAGES = 100;
 export const THREAD_QUEUES = ["waiting", "mine", "all", "spam"] as const;
 
-export interface NewFile {
-  name: string;
-  data: Buffer;
-}
 export interface NewMessage {
   body: string;
   file: NewFile | null;
-}
-
-/** Whether files can be sent at all: without a scanner none may (S-ACC-04 "attachments are scanned before delivery"). */
-export const filesOn = () => config.clamav !== null;
-
-/** The file as it may be stored. Its type is what its bytes say, whatever its name does. */
-async function checked(file: NewFile | null) {
-  if (!file) return null;
-  if (!config.clamav) throw new Problem(409, "files_off", "Files cannot be sent yet");
-  const mime = fileType(file.data);
-  if (!mime) throw new Problem(400, "invalid_file", "The file must be a PDF, JPEG or PNG");
-  const threat = await threatIn(file.data, config.clamav).catch(() => {
-    throw new Problem(409, "scanner_down", "We could not check the file", "Send the message without it, or try again later");
-  });
-  if (threat) throw new Problem(422, "file_refused", "This file is not safe", "Our malware check found something in it, so it was not sent");
-  return { ...file, mime };
 }
 
 /**
@@ -109,7 +88,7 @@ export class ThreadsService {
   }
 
   async answer(actor: Actor, id: string, input: NewMessage) {
-    const file = await checked(input.file);
+    const file = input.file && (await checked(input.file));
     return this.me(actor, async (tx) => {
       const thread = await this.own(tx, id);
       if (thread.blocked) throw new Problem(409, "blocked", `You blocked ${thread.gallery}`, "Allow it again to write");
@@ -185,7 +164,7 @@ export class ThreadsService {
   }
 
   async reply(actor: Actor, id: string, input: NewMessage) {
-    const file = await checked(input.file);
+    const file = input.file && (await checked(input.file));
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.write");
       const thread = await this.gallerys(tx, id);

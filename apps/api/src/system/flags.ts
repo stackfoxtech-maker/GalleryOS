@@ -8,6 +8,7 @@ import type { Tx } from "../db/db.service.js";
 export const FLAGS = {
   payment_links: { label: "Online payment links", stops: "No new links. Links that are out still take payments." },
   message_files: { label: "Files in messages", stops: "Messages go without files. Files already sent can still be opened." },
+  record_files: { label: "Files with works, artists and contacts", stops: "No new ones. Those that are there can still be opened and removed." },
   posts: { label: "Publishing posts", stops: "Drafts can be written but not published. Posts that are out stay." },
   shared_documents: { label: "Documents sent by link", stops: "No new links by email. Documents can still be saved as PDF, and links that are out work." },
   work_links: { label: "Links and videos on works", stops: "No new ones. Those that are there stay." },

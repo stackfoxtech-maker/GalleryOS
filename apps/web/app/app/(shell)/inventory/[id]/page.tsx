@@ -6,6 +6,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { startPost } from "../../posts/actions";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
+import { RecordFiles } from "../../files/record-files";
 import { OfferTable, type Offer } from "../../offers/offer";
 import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
@@ -254,6 +255,8 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
           </dl>
         </section>
       )}
+
+      {can("inventory.work.write") && <RecordFiles tenant={gallery.id} record="artwork" id={work.id} edit={work.status !== "archived"} />}
 
       {(can("inventory.work.archive") || asks("archive")) && (
         <section className="card stack" aria-labelledby="archive">

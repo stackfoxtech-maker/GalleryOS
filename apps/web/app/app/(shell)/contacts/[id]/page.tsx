@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { RecordFiles } from "../../files/record-files";
 import { when } from "../../inbox/enquiry";
 import { logActivity, saveContact } from "../actions";
 import { ContactFields, TYPES, type Advisor, type Contact } from "../contact-fields";
@@ -205,6 +206,7 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
           </ActionForm>
         </section>
       )}
+      {can("crm.contact.write") && <RecordFiles tenant={gallery.id} record="contact" id={contact.id} edit={!closed} />}
       <section className="card" aria-labelledby="consent">
         <h2 id="consent">Consent</h2>
         {contact.consents.length === 0 ? (

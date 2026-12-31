@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, Res, UseGuards } from "@nestjs/common";
 import type { Response } from "express";
 import { AuthGuard, CurrentActor, UserGuard } from "../auth/auth.guard.js";
+import { parseFile } from "../common/files.js";
 import { oneOf, text, uuid } from "../common/input.js";
-import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { pageNumber } from "../presence/presence.controller.js";
 import { THREAD_QUEUES, ThreadsService, type NewMessage } from "./threads.service.js";
@@ -10,15 +10,7 @@ import { THREAD_QUEUES, ThreadsService, type NewMessage } from "./threads.servic
 type Json = Record<string, unknown> | undefined;
 
 /** {body, file?: {file_name, content}}, the file as base64, up to 3 MB. */
-function message(body: Json): NewMessage {
-  const file = body?.file as Record<string, unknown> | null | undefined;
-  const written = text("body", body?.body, 5000, true)!;
-  if (!file) return { body: written, file: null };
-  if (typeof file.content !== "string") invalid("file.content is required");
-  const data = Buffer.from(file.content, "base64");
-  if (!data.length || data.length > 3 * 1024 * 1024) invalid("the file must be up to 3 MB");
-  return { body: written, file: { name: text("file.file_name", file.file_name, 200, true)!, data } };
-}
+const message = (body: Json): NewMessage => ({ body: text("body", body?.body, 5000, true)!, file: body?.file ? parseFile(body.file) : null });
 
 const send = async (res: Response, file: Promise<{ mime: string; name: string; data: Buffer }>) => {
   const { mime, name, data } = await file;
