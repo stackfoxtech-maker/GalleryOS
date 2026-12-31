@@ -47,7 +47,7 @@ const seesMoney = async (tx: Tx) => (await hasPermission(tx, "finance.payout.pre
 /**
  * S-ART-01/02 artists, CON-011 CV and press. §6.5 has no artist permissions, so the inventory ones apply; agreements, balances and
  * the contact show only to those who may open them elsewhere.
- * shortcut: a CV entry is removed and added again, not edited; artists in one gallery are not merged.
+ * shortcut: a CV entry is removed and added again, not edited.
  */
 @Injectable()
 export class ArtistsService {
@@ -145,6 +145,28 @@ export class ArtistsService {
       }
       await tx.query("UPDATE artists SET identity_id = $2 WHERE id = $1", [id, identityId]);
       await audit(tx, identityId ? "artist.join" : "artist.separate", "artist", id, { from: artist.identity_id, to: identityId });
+      return { id };
+    });
+  }
+
+  /** S-ART-01: pairs that may be one artist entered twice. */
+  alike(actor: Actor) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.write");
+      return (await tx.query("SELECT * FROM alike_artists()")).rows;
+    });
+  }
+
+  /** `otherId` ends up in `id` and is gone. */
+  merge(actor: Actor, id: string, otherId: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.write");
+      const other = (await tx.query("SELECT name FROM artists WHERE id = $1", [otherId])).rows[0];
+      const { result } = (await tx.query("SELECT merge_artists($1, $2) AS result", [id, otherId])).rows[0];
+      if (result === "not_found") throw NOT_FOUND;
+      if (result === "has_papers") throw new Problem(409, "has_papers", `${other.name} has agreements, payouts or a bank account`, "These cannot move to another record. Keep that one and merge the other into it");
+      if (result === "both_have_papers") throw new Problem(409, "both_have_papers", "Both have agreements, payouts or a bank account", "Those name the person they were made with, so these two cannot become one");
+      await audit(tx, "artist.merge", "artist", id, { other: otherId, name: other.name });
       return { id };
     });
   }

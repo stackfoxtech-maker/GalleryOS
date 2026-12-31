@@ -313,6 +313,11 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
           </ActionForm>
         </section>
       )}
+      {edit && (
+        <p>
+          In the list twice? <Link href={`/app/artists/${artist.id}/merge`}>Merge with another entry</Link>
+        </p>
+      )}
       {edit && <RecordFiles tenant={gallery.id} record="artist" id={artist.id} edit={true} />}
     </>
   );

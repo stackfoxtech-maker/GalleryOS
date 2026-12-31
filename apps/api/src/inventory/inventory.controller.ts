@@ -138,6 +138,11 @@ export class ArtistsController {
     return this.artists.create(actor, artist(body));
   }
 
+  @Get("alike")
+  alike(@CurrentActor() actor: Actor) {
+    return this.artists.alike(actor);
+  }
+
   @Get(":id")
   get(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.artists.get(actor, uuid("id", id));
@@ -146,6 +151,12 @@ export class ArtistsController {
   @Put(":id")
   update(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
     return this.artists.update(actor, uuid("id", id), artist(body));
+  }
+
+  @Post(":id/merge")
+  @HttpCode(200)
+  merge(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.artists.merge(actor, uuid("id", id), uuid("other_id", body?.other_id));
   }
 
   @Put(":id/identity")

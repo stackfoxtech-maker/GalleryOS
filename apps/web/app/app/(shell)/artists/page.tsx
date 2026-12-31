@@ -27,7 +27,11 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
   const { q = "", representation = "" } = await searchParams;
   const chosen = representation in REPRESENTATION ? representation : "";
   const filters = new URLSearchParams({ ...(q && { q }), ...(chosen && { representation: chosen }) });
-  const artists = await api<Row[]>(`/v1/artists?${filters}`, { tenant: gallery.id });
+  const edit = gallery.permissions.includes("inventory.work.write");
+  const [artists, alike] = await Promise.all([
+    api<Row[]>(`/v1/artists?${filters}`, { tenant: gallery.id }),
+    edit ? api<{ id: string; name: string; other_id: string; other_name: string }[]>("/v1/artists/alike", { tenant: gallery.id }) : [],
+  ]);
   const pays = ["finance.payout.prepare", "finance.payout.release"].some((key) => gallery.permissions.includes(key));
   const reads = gallery.permissions.includes("consignment.agreement.read");
 
@@ -54,6 +58,20 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
           Search
         </button>
       </form>
+      {alike.length > 0 && (
+        <details className="card">
+          <summary>Perhaps entered twice ({alike.length})</summary>
+          <ul className="plain-list">
+            {alike.map((a) => (
+              <li key={a.id + a.other_id}>
+                <Link href={`/app/artists/${a.id}/merge?with=${a.other_id}`}>
+                  {a.name} and {a.other_name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {artists.length > 0 ? (
         <table>
           <thead>
@@ -88,7 +106,7 @@ export default async function ArtistsPage({ searchParams }: { searchParams: Prom
       ) : (
         <p className="hint">{q || chosen ? "No artists match." : "No artists yet."}</p>
       )}
-      {gallery.permissions.includes("inventory.work.write") && (
+      {edit && (
         <section className="card" aria-labelledby="add-artist">
           <h2 id="add-artist">Add an artist</h2>
           <ActionForm action={createArtist}>

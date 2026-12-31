@@ -34,6 +34,7 @@ const WORDS: Record<string, string> = {
   "post.automatic_off": "switched automatic posts off for",
   "file.add": "added a file to",
   "file.remove": "removed a file from",
+  "artist.merge": "merged another entry into artist",
   "artist.contact": "changed the contact of artist",
   "contact.consent": "noted what they said about news from contact",
   "contact.expire": "deleted, because nothing had happened for a long time, contact",

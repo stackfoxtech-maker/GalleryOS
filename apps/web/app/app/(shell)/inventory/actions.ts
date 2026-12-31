@@ -249,6 +249,17 @@ export async function removeArtistEntry(id: string, entryId: string, _: FormStat
   return { saved: "Removed." };
 }
 
+/** S-ART-01: the other entry of the same artist goes into the one that was chosen. */
+export async function mergeArtists(ids: [string, string], _: FormState, form: FormData): Promise<FormState> {
+  const keep = field(form, "keep");
+  const other = ids.find((id) => id !== keep);
+  if (!keep || !ids.includes(keep)) return { error: "Choose which one to keep." };
+  const res = await send(`/v1/artists/${keep}/merge`, "POST", { other_id: other });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  redirect(`/app/artists/${keep}`);
+}
+
 /** §11.5: this artist is the one on that public page, or gets a page of their own again. */
 export async function joinArtist(id: string, _: FormState, form: FormData): Promise<FormState> {
   const identity = field(form, "identity_id");

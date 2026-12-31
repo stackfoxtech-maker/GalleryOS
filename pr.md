@@ -1,14 +1,20 @@
-People can now change the email they sign in with, under **Privacy and emails → My data**. Until now a new address meant a new, empty account.
+## What
+An artist who was entered twice can become one entry (S-ART-01, "merge suggestions").
 
-- A code goes to the old address and another to the new one. Nothing changes until both are typed in, so an open session on a lost phone is not enough to take an account.
-- If the new address already has an account, the page looks the same as always and no code goes out. It never says that the account exists.
-- The person stays signed in. Galleries, saves, boards and messages stay theirs. The old address is free again.
-- A database trigger copies the new address to our own users table, so invitations and notices use it.
+- The artist list shows pairs that may be the same person: the same or nearly the same name, and no different birth years. Nothing merges by itself.
+- The merge page shows both entries and asks which one to keep. From an artist's record any other entry can be chosen by hand, for names that differ a lot.
+- Works, pictures, links, CV, files, draft agreements, printed codes and followers go to the kept entry. Its empty facts are filled in from the other one, notes are joined, and the other name is kept under "other names".
+- An entry with signed agreements, payouts or a bank account never goes into another one, because those papers name the person they were made with. If both have such papers, they cannot be merged.
+- The activity log says who merged what.
 
-**A setting that mattered:** `enable_confirmations` was off in the local Supabase configuration. With it off, Supabase ignores the double check, and the code from the new address alone was enough. It is on now, and the setup guides say to keep "Confirm email" and "Secure email change" on in hosted projects.
+## How
+`merge_artists` does it in one step inside the database. The API's own login still cannot delete an artist.
 
-One migration and one email template. Hosted projects need the template pasted in, like the sign-in one.
+## Limits
+- It cannot be undone; the page says so.
+- The public page of the entry that went away is no longer there if no other gallery uses it. Printed codes lead to the kept artist.
 
-**Checked:** 102 unit tests, 948 database tests, all 55 end-to-end suites (one new), and the whole change in a real browser on a phone size.
-
-**Not checked:** the settings of the hosted staging project. Phone numbers cannot be changed yet, because nobody signs in with one.
+## Checks
+- 21 new database tests, 969 in total; 102 unit tests.
+- 55 end-to-end suites. Two of them first failed because midnight in India passed during the run (a month and a weekday changed between two steps); both passed when run again.
+- Looked at the list and both merge pages, wide and on a phone.
