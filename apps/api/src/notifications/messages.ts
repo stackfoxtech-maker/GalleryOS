@@ -190,3 +190,43 @@ ${webUrl}/app/consignments/${a.id}
 `,
   };
 }
+
+const rupees = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(minor / 100);
+const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "UTC" });
+
+export function payoutDue(p: { payee_id: string; name: string; due_minor: number; pay_by: string }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `${rupees(p.due_minor)} is due to ${line(p.name, 60)}`,
+    text: `The buyer has paid and the time for a return has passed, so ${line(p.name)} is owed ${rupees(p.due_minor)}. The agreement says to pay by ${longDay(p.pay_by)}.
+
+Check the sales and prepare the statement:
+${webUrl}/app/payouts/to/${p.payee_id}
+`,
+  };
+}
+
+/** The payee's own copy: they have no account, so the figures are in the email itself. */
+export function payoutPaid(
+  p: { number: string; payee_name: string; payee_email: string; gallery_name: string; net_minor: number; tds_minor: number; tds_section: string | null; paid_on: string; reference: string },
+  items: { description: string; invoice: string | null; amount_minor: number }[],
+  replyTo: Email["replyTo"],
+): Email {
+  const rows = items.map((i) => `${line(i.description, 160)}${i.invoice ? `, ${i.invoice}` : ""}: ${rupees(i.amount_minor)}`);
+  if (p.tds_minor) rows.push(`Tax deducted at source, ${line(p.tds_section ?? "")}: ${rupees(-p.tds_minor)}`);
+  return {
+    to: [p.payee_email],
+    replyTo,
+    subject: `${line(p.gallery_name)} paid you ${rupees(p.net_minor)}`,
+    text: `Dear ${line(p.payee_name)},
+
+${line(p.gallery_name)} paid you ${rupees(p.net_minor)} on ${longDay(p.paid_on)}, reference ${line(p.reference)}. Statement ${p.number}:
+
+${rows.join("\n")}
+
+Total paid: ${rupees(p.net_minor)}
+
+If something looks wrong, reply to this email.
+`,
+  };
+}

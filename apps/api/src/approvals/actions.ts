@@ -1,5 +1,9 @@
 import { hasPermission, ownOnly, unlimited } from "../access/access.js";
+import { Problem } from "../common/problem.js";
+import { audit } from "../db/audit.js";
 import type { Tx } from "../db/db.service.js";
+import { emit } from "../db/outbox.js";
+import { uuidv7 } from "../db/uuid.js";
 
 interface ActionRule {
   entity: string;
@@ -7,10 +11,14 @@ interface ActionRule {
   /** A manager's grant, limited to their location, is not enough: "MGR within own limit". */
   all?: boolean;
   by?: (tx: Tx) => Promise<boolean>;
+  /** Approving takes a fresh sign-in (§6.8). */
+  fresh?: boolean;
 }
 
 /** Not only for the person's own records. */
 const wide = async (tx: Tx, key: string) => !(await ownOnly(tx, key));
+/** Asked for by the screen that prepares it (openRequest), not by itself. */
+const nobody = async () => false;
 
 /**
  * §6.7: what can be asked for, and the permission that approving it takes. `by` lets people ask who hold another
@@ -23,6 +31,8 @@ export const ACTIONS = {
   price: { entity: "artwork", needs: "inventory.price.write" },
   publish: { entity: "artwork", needs: "inventory.work.publish" },
   archive: { entity: "artwork", needs: "inventory.work.archive" },
+  payout: { entity: "payout", needs: "finance.payout.release", by: nobody, fresh: true },
+  bank_details: { entity: "payee", needs: "finance.bank.approve", by: nobody, fresh: true },
   // About the person who asks: they get the file.
   inventory_export: { entity: "user", needs: "inventory.export.run" },
   contact_export: { entity: "user", needs: "crm.contact.export" },
@@ -45,6 +55,23 @@ export async function mayRequest(tx: Tx): Promise<Action[]> {
   }
   return found;
 }
+
+/** Puts a question in the inbox. The caller has checked that the person may ask it. */
+export async function openRequest(tx: Tx, r: { action: Action; entityId: string; payload: Record<string, unknown>; summary: string; reason: string }): Promise<string> {
+  await expireRequests(tx);
+  const id = uuidv7();
+  const { rowCount } = await tx.query(
+    `INSERT INTO approvals (id, tenant_id, action, entity, entity_id, payload, summary, reason, requested_by)
+     VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, app_user()) ON CONFLICT DO NOTHING`,
+    [id, r.action, ACTIONS[r.action].entity, r.entityId, JSON.stringify(r.payload), r.summary, r.reason],
+  );
+  if (!rowCount) throw new Problem(409, "already_requested", "This is already waiting for approval");
+  await emit(tx, "approval.requested", id, {});
+  await audit(tx, "approval.request", "approval", id, { action: r.action, entity_id: r.entityId, ...r.payload });
+  return id;
+}
+
+export const expireRequests = (tx: Tx) => tx.query("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= now()");
 
 /** The people who can approve `action`. */
 export async function approvers(tx: Tx, action: Action): Promise<{ id: string; email: string | null }[]> {

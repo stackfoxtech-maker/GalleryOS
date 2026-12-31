@@ -42,17 +42,17 @@ UPDATE invoices SET status = 'issued', number = 'T/1', issued_at = now(), suppli
 SELECT lives_ok($$SELECT pg_temp.move(2, 3, 'delivery')$$, 'a sold work goes with its invoice');
 
 CREATE FUNCTION pg_temp.state() RETURNS text LANGUAGE sql AS $$ SELECT status FROM challans WHERE id = '00000000-0000-0000-0000-00000000dca1' $$;
-UPDATE challan_items SET awaited = false, returned_on = '2026-12-05' WHERE position = 1;
+UPDATE challan_items SET awaited = false, returned_on = '2026-12-05' WHERE challan_id = '00000000-0000-0000-0000-00000000dca1' AND position = 1;
 SELECT is(pg_temp.state(), 'part_returned', 'one back of three');
-UPDATE challan_items SET awaited = false, invoice_id = '00000000-0000-0000-0000-00000000f001' WHERE position = 2;
-UPDATE challan_items SET awaited = false, returned_on = '2026-12-05' WHERE position = 3;
+UPDATE challan_items SET awaited = false, invoice_id = '00000000-0000-0000-0000-00000000f001' WHERE challan_id = '00000000-0000-0000-0000-00000000dca1' AND position = 2;
+UPDATE challan_items SET awaited = false, returned_on = '2026-12-05' WHERE challan_id = '00000000-0000-0000-0000-00000000dca1' AND position = 3;
 SELECT is(pg_temp.state(), 'closed', 'all back or sold');
-UPDATE challan_items SET awaited = false, returned_on = NULL, invoice_id = '00000000-0000-0000-0000-00000000f001';
+UPDATE challan_items SET awaited = false, returned_on = NULL, invoice_id = '00000000-0000-0000-0000-00000000f001' WHERE challan_id = '00000000-0000-0000-0000-00000000dca1';
 SELECT is(pg_temp.state(), 'converted', 'all sold');
-UPDATE challan_items SET awaited = true, invoice_id = NULL;
+UPDATE challan_items SET awaited = true, invoice_id = NULL WHERE challan_id = '00000000-0000-0000-0000-00000000dca1';
 SELECT is(pg_temp.state(), 'open', 'and open again when the sale is credited');
-SELECT throws_ok($$UPDATE challan_items SET returned_on = now() WHERE position = 1$$, '23514', NULL, 'a work is not back and awaited at once');
-SELECT throws_ok($$UPDATE challans SET e_way_bill = '123'$$, '23514', NULL, 'an e-way bill number has 12 digits');
+SELECT throws_ok($$UPDATE challan_items SET returned_on = now() WHERE challan_id = '00000000-0000-0000-0000-00000000dca1' AND position = 1$$, '23514', NULL, 'a work is not back and awaited at once');
+SELECT throws_ok($$UPDATE challans SET e_way_bill = '123' WHERE id = '00000000-0000-0000-0000-00000000dca1'$$, '23514', NULL, 'an e-way bill number has 12 digits');
 
 GRANT USAGE ON SCHEMA extensions TO app;
 GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;

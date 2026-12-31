@@ -41,6 +41,7 @@ const TOPICS = {
   people: "Contacts and enquiries",
   sales: "Holds, invoices and payments",
   consignments: "Consignments and movements",
+  payouts: "Payouts and bank details",
   settings: "Settings",
 };
 
@@ -75,6 +76,13 @@ const WORDS: Record<string, string> = {
   "consignment.discard": "deleted a draft agreement",
   "consignment.replace": "replaced agreement",
   "consignment.end": "ended agreement",
+  "payout.prepare": "prepared statement",
+  "payout.release": "released the payout of statement",
+  "payout.paid": "recorded the payment of statement",
+  "payout.cancel": "cancelled statement",
+  "payout.hold": "held the payout for",
+  "payout.unhold": "ended the hold on the payout for",
+  "payout.bank_details": "approved the bank details of",
   "challan.create": "made challan",
   "challan.receive": "recorded works back on challan",
   "challan.update": "changed the transport of challan",

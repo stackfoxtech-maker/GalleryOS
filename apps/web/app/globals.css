@@ -217,7 +217,7 @@ button:disabled {
 /* S-DSH-01 workspace shell */
 .shell {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100vh;
 }
@@ -264,7 +264,7 @@ button:disabled {
   color: var(--text);
   text-decoration: none;
 }
-.rail a[aria-current="page"] {
+.rail a[aria-current] {
   background: var(--bg);
   font-weight: 600;
   box-shadow: inset 3px 0 0 var(--accent);
@@ -279,7 +279,13 @@ button:disabled {
 
 @media (max-width: 767px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr); /* or the menu widens the page instead of scrolling */
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+  .rail a {
+    white-space: nowrap;
   }
   .rail {
     border-right: 0;
@@ -359,8 +365,14 @@ details > summary {
   align-items: center;
   gap: var(--s-2);
 }
+details > summary::before {
+  content: "▸" / ""; /* flex drops the browser's own marker */
+}
 details[open] > summary {
   margin-bottom: var(--s-4);
+}
+details[open] > summary::before {
+  content: "▾" / "";
 }
 table {
   width: 100%;
@@ -582,7 +594,7 @@ td {
     grid-template-columns: 1fr;
   }
   /* the table head is hidden here */
-  .document td[data-label]::before {
+  td[data-label]::before {
     content: attr(data-label);
     color: var(--muted);
   }

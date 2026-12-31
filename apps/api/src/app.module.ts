@@ -40,6 +40,8 @@ import { InvoicesController } from "./sales/invoices.controller.js";
 import { InvoicesService } from "./sales/invoices.service.js";
 import { PaymentsController } from "./sales/payments.controller.js";
 import { PaymentsService } from "./sales/payments.service.js";
+import { PayoutsController } from "./payouts/payouts.controller.js";
+import { PayoutsService } from "./payouts/payouts.service.js";
 import { SecurityController } from "./security/security.controller.js";
 import { SecurityService } from "./security/security.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
@@ -76,7 +78,8 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ConsignmentsController,
     MovementsController,
     SigningController,
+    PayoutsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService],
 })
 export class AppModule {}

@@ -17,6 +17,7 @@ export const TOPICS = {
   inventory: ["artwork.%", "artist.%", "edition.%", "media.%", "import.%"],
   people: ["contact.%", "enquiry.%", "waitlist.%"],
   sales: ["hold.%", "invoice.%", "payment.%"],
+  payouts: ["payout.%"],
   consignments: ["consignment.%", "challan.%", "movement.%"],
   settings: ["tenant.%", "location.%", "tax_%"],
 } as const;
@@ -86,7 +87,7 @@ export class SecurityService {
     const { rows } = await tx.query(
       `SELECT l.id, l.at, l.action, l.entity, l.entity_id, l.diff,
               coalesce(u.display_name, CASE WHEN l.action IN ('consignment.sign','consignment.decline') THEN g.party_name END) AS person, -- they sign by link, without an account
-              coalesce(a.title, r.name, c.full_name, i.number, p.receipt_number, who.display_name, v.email, g.reference, d.number) AS about
+              coalesce(a.title, r.name, c.full_name, i.number, p.receipt_number, who.display_name, v.email, g.reference, d.number, o.number, b.holder_name) AS about
          FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
          LEFT JOIN artworks a ON l.entity = 'artwork' AND a.id = l.entity_id
          LEFT JOIN artists r ON l.entity = 'artist' AND r.id = l.entity_id
@@ -96,6 +97,8 @@ export class SecurityService {
          LEFT JOIN memberships m ON l.entity = 'membership' AND m.id = l.entity_id LEFT JOIN users who ON who.id = m.user_id
          LEFT JOIN consignments g ON l.entity = 'consignment' AND g.id = l.entity_id
          LEFT JOIN challans d ON l.entity = 'challan' AND d.id = l.entity_id
+         LEFT JOIN payouts o ON l.entity = 'payout' AND o.id = l.entity_id
+         LEFT JOIN payout_accounts b ON l.entity = 'payout_account' AND b.id = l.entity_id
          LEFT JOIN invitations v ON l.entity = 'invitation' AND v.id = l.entity_id
         WHERE l.tenant_id = app_tenant() AND ($1::text[] IS NULL OR l.action LIKE ANY ($1)) AND ($2::uuid IS NULL OR l.actor_id = $2)
           AND ($3::date IS NULL OR l.at >= $3::date::timestamp AT TIME ZONE 'Asia/Kolkata')

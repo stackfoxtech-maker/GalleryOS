@@ -4,12 +4,12 @@ import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
-import { uuidv7 } from "../db/uuid.js";
 import { ExportsService } from "../exports/exports.service.js";
 import { ArtworksService } from "../inventory/artworks.service.js";
 import { InvoicesService } from "../sales/invoices.service.js";
 import { PaymentsService, type Money } from "../sales/payments.service.js";
-import { ACTION_NAMES, ACTIONS, approvers, mayRequest, type Action } from "./actions.js";
+import { PayoutsService } from "../payouts/payouts.service.js";
+import { ACTION_NAMES, ACTIONS, approvers, expireRequests, mayRequest, openRequest, type Action } from "./actions.js";
 
 export interface ApprovalRequest {
   action: Action;
@@ -33,12 +33,13 @@ export class ApprovalsService {
     private readonly payments: PaymentsService,
     private readonly artworks: ArtworksService,
     private readonly exports: ExportsService,
+    private readonly payouts: PayoutsService,
   ) {}
 
   /** What the person can decide, and what they asked for themselves. */
   list(actor: Actor, open: boolean) {
     return this.db.tx(actor, async (tx) => {
-      await this.expire(tx);
+      await expireRequests(tx);
       const { rows } = await tx.query(
         `SELECT p.id, p.action, p.entity, p.entity_id, p.summary, p.reason, p.status, p.decision_note, p.single_approver, p.requested_at, p.expires_at, p.decided_at,
                 r.display_name AS requested_by, d.display_name AS decided_by, p.requested_by = app_user() AS mine, p.action = ANY ($1) AS can_decide
@@ -54,17 +55,8 @@ export class ApprovalsService {
   request(actor: Actor, input: ApprovalRequest) {
     return this.db.tx(actor, async (tx) => {
       if (!(await mayRequest(tx)).includes(input.action)) throw new Problem(403, "forbidden", "You do not have access to this", `You cannot ask for this (${input.action})`);
-      await this.expire(tx);
-      const id = uuidv7();
       const summary = await this.describe(tx, input);
-      const { rowCount } = await tx.query(
-        `INSERT INTO approvals (id, tenant_id, action, entity, entity_id, payload, summary, reason, requested_by)
-         VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, app_user()) ON CONFLICT DO NOTHING`,
-        [id, input.action, ACTIONS[input.action].entity, input.entityId, JSON.stringify(input.payload), summary, input.reason],
-      );
-      if (!rowCount) throw new Problem(409, "already_requested", "This is already waiting for approval");
-      await emit(tx, "approval.requested", id, {});
-      await audit(tx, "approval.request", "approval", id, { action: input.action, entity_id: input.entityId, ...input.payload });
+      const id = await openRequest(tx, { ...input, summary });
       return { id };
     });
   }
@@ -78,7 +70,7 @@ export class ApprovalsService {
       if (self && (await approvers(tx, action)).some((a) => a.id !== actor.userId)) {
         throw new Problem(403, "self_approval", "Someone else has to decide this", "You asked for it, and another person can approve it");
       }
-      if (self && approve) requireFresh(actor); // the single-approver rule, §6.7
+      if (approve && (self || "fresh" in ACTIONS[action])) requireFresh(actor); // self: the single-approver rule, §6.7
       await tx.query("UPDATE approvals SET status = $2, decided_by = app_user(), decided_at = now(), decision_note = $3, single_approver = $4 WHERE id = $1", [
         id, approve ? "approved" : "rejected", note, self,
       ]);
@@ -104,10 +96,6 @@ export class ApprovalsService {
     if (!row) throw NOT_FOUND;
     if (row.status !== "pending" || row.late) throw new Problem(409, "closed", "This request is closed", row.late ? "It ran out. Ask again if it is still needed" : `It was ${row.status}`);
     return row;
-  }
-
-  private async expire(tx: Tx) {
-    await tx.query("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= now()");
   }
 
   private async decides(tx: Tx): Promise<Action[]> {
@@ -139,6 +127,9 @@ export class ApprovalsService {
         const [kind, what] = action === "contact_export" ? (["contacts", "contacts"] as const) : (["inventory", "works"] as const);
         return `Let ${me.display_name} download a list of ${await this.exports.size(tx, kind)} ${what}`;
       }
+      case "payout":
+      case "bank_details":
+        throw NOT_FOUND; // asked for through openRequest
       default: {
         const w = (await tx.query("SELECT title, inventory_no, retail_price_minor FROM artworks WHERE id = $1", [entityId])).rows[0];
         if (!w) throw NOT_FOUND;
@@ -165,6 +156,10 @@ export class ApprovalsService {
         return this.artworks.setPublishedIn(tx, id, true);
       case "archive":
         return this.artworks.setArchivedIn(tx, id, true);
+      case "payout":
+        return this.payouts.releaseIn(tx, id);
+      case "bank_details":
+        return this.payouts.approveAccountIn(tx, payload.account_id as string);
       case "inventory_export":
         return this.exports.allowIn(tx, "inventory", id, approvalId);
       case "contact_export":

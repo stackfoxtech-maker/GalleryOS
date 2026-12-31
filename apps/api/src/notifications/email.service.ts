@@ -5,7 +5,7 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, payoutDue, payoutPaid, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -110,6 +110,27 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const row = (await tx.query("SELECT id, reference, party_name, ends_on::text AS ends_on FROM consignments WHERE id = $1 AND status = 'signed'", [id])).rows[0];
     const to = row ? await staff(tx, "consignment.agreement.write", null) : [];
     return to.length ? agreementExpiring(row, to, config.publicWebUrl) : null;
+  },
+
+  async "payout.due"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT s.payee_id, coalesce(a.name, c.full_name) AS name, sum(s.amount_minor)::bigint AS due_minor, min(s.pay_by)::text AS pay_by
+           FROM consigned_sales s LEFT JOIN artists a ON a.id = s.payee_id LEFT JOIN contacts c ON c.id = s.payee_id WHERE s.payee_id = $1 AND s.state = 'due' GROUP BY 1, 2`,
+        [id],
+      )
+    ).rows[0];
+    const to = row ? await staff(tx, "finance.payout.prepare", null) : [];
+    return to.length ? payoutDue(row, to, config.publicWebUrl) : null;
+  },
+  /** To the payee; their answer goes to the person who prepared it. */
+  async "payout.paid"(tx, id) {
+    const row = (
+      await tx.query("SELECT p.*, p.paid_on::text AS paid_on, u.display_name AS by, u.email AS by_email FROM payouts p JOIN users u ON u.id = p.prepared_by WHERE p.id = $1 AND p.status = 'paid'", [id])
+    ).rows[0];
+    if (!row?.payee_email) return null;
+    const items = (await tx.query("SELECT description, invoice, amount_minor FROM payout_items WHERE payout_id = $1 ORDER BY position", [id])).rows;
+    return payoutPaid(row, items, row.by_email ? { name: row.by, address: row.by_email } : undefined);
   },
 
   /** To the owners and the person who signed in. */

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { api, getContext } from "../../../lib/console";
 import { money } from "./invoices/invoice";
 import type { Due } from "./payments/payment";
+import type { PayeeRow } from "./payouts/page";
 import type { Approval } from "./approvals/page";
 import type { Hold } from "./holds/hold-table";
 import { when, type Enquiry } from "./inbox/enquiry";
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries, held, tax, due, asked] = await Promise.all([
+  const [settings, access, works, enquiries, held, tax, due, asked, payouts] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -32,11 +33,13 @@ export default async function DashboardPage() {
       : null,
     can("finance.payment.record") || can("finance.report.read") ? api<{ invoices: Due[] }>("/v1/payments/due", { tenant: gallery!.id }) : null,
     can("approvals.decide") ? api<{ approvals: Approval[] }>("/v1/approvals", { tenant: gallery!.id }) : null,
+    can("finance.payout.prepare") || can("finance.payout.release") ? api<{ payees: PayeeRow[] }>("/v1/payouts", { tenant: gallery!.id }) : null,
   ]);
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const owed = due?.invoices.filter((i) => i.status !== "cancelled") ?? [];
   const overdue = owed.filter((i) => i.overdue);
   const sum = (rows: Due[]) => money(rows.reduce((n, i) => n + i.total_minor - i.paid_minor, 0));
+  const toPay = payouts?.payees.filter((p) => p.due_minor > 0) ?? [];
   const toDecide = asked?.approvals.filter((a) => a.can_decide) ?? [];
   const steps = [
     { label: "Create your gallery", done: true },
@@ -118,6 +121,15 @@ export default async function DashboardPage() {
           {overdue.length > 0 && <p className="error">{sum(overdue)} of it is overdue.</p>}
           <p>
             <Link href="/app/payments">See payments</Link>
+          </p>
+        </section>
+      )}
+      {toPay.length > 0 && (
+        <section className="card" aria-labelledby="to-pay">
+          <h2 id="to-pay">Due to artists and owners: {money(toPay.reduce((n, p) => n + p.due_minor, 0))}</h2>
+          {toPay.some((p) => p.late) && <p className="error">Late: {toPay.filter((p) => p.late).map((p) => p.name).join(", ")}</p>}
+          <p>
+            <Link href="/app/payouts">See payouts</Link>
           </p>
         </section>
       )}
