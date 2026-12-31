@@ -91,7 +91,8 @@ export class DashboardService {
     const { report } = FIGURES[key] as About;
     if (report) return this.reports.allowed(tx, report);
     if (key === "posts" || key === "post_drafts") return mayDraft(tx, "marketing.post.publish");
-    const needs = { new_enquiries: "crm.contact.read", follow_ups: "crm.contact.read", holds: "sales.hold.write", drafts: "inventory.work.write", out: "consignment.challan.read" };
+    if (key === "drafts") return mayDraft(tx, "inventory.work.write");
+    const needs = { new_enquiries: "crm.contact.read", follow_ups: "crm.contact.read", holds: "sales.hold.write", out: "consignment.challan.read" };
     return hasPermission(tx, needs[key as keyof typeof needs]);
   }
 

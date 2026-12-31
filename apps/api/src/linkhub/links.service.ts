@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
 import { requirePermission } from "../access/access.js";
+import { mayChangeWork } from "../inventory/drafts.js";
 import { Poller } from "../common/poller.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
@@ -18,9 +19,9 @@ export const LANGUAGES = ["en", "hi"] as const;
 
 /** What links are about, by its part of the address. Only works have a story page. */
 export const ABOUT = {
-  artworks: { type: "artwork", from: "artworks", name: "title", open: "s.published_at IS NOT NULL" },
-  artists: { type: "artist", from: "artists", name: "name", open: "EXISTS (SELECT 1 FROM listed_artists l WHERE l.artist_id = s.id)" },
-  exhibitions: { type: "show", from: "exhibitions", name: "title", open: "s.published_at IS NOT NULL" },
+  artworks: { type: "artwork", from: "artworks", name: "title", open: "s.published_at IS NOT NULL", draft: "s.status = 'draft'" },
+  artists: { type: "artist", from: "artists", name: "name", open: "EXISTS (SELECT 1 FROM listed_artists l WHERE l.artist_id = s.id)", draft: "false" },
+  exhibitions: { type: "show", from: "exhibitions", name: "title", open: "s.published_at IS NOT NULL", draft: "false" },
 } as const;
 export type About = keyof typeof ABOUT;
 
@@ -96,10 +97,10 @@ export class LinksService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   list(actor: Actor, about: About, id: string) {
-    const { type, from, name, open } = ABOUT[about];
+    const { type, from, name, open, draft } = ABOUT[about];
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.read");
-      const { rows } = await tx.query(`SELECT s.${name} AS title, ${open} AS public FROM ${from} s WHERE s.id = $1`, [id]);
+      const { rows } = await tx.query(`SELECT s.${name} AS title, ${open} AS public, ${draft} AS draft FROM ${from} s WHERE s.id = $1`, [id]);
       if (!rows[0]) throw NOT_FOUND;
       const links = await tx.query(
         `SELECT l.id, l.provider, l.url, l.provider_ref, l.role, l.title, l.caption, l.language, l.transcript, l.captions, l.cover_media_id, l.visibility, l.rights_basis,
@@ -221,13 +222,14 @@ export class LinksService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async editable(tx: Tx, about: About, id: string): Promise<void> {
-    await requirePermission(tx, "inventory.link.write");
+    await (about === "artworks" ? mayChangeWork(tx, "inventory.link.write", id) : requirePermission(tx, "inventory.link.write"));
     if (!(await tx.query(`SELECT 1 FROM ${ABOUT[about].from} WHERE id = $1`, [id])).rowCount) throw NOT_FOUND;
   }
 
   private async own(tx: Tx, id: string) {
-    await requirePermission(tx, "inventory.link.write");
     const link = (await tx.query<{ subject_type: (typeof ABOUT)[About]["type"]; subject_id: string; provider: string; url: string | null; title: string; visibility: string; rights_basis: string }>("SELECT subject_type, subject_id, provider, url, title, visibility, rights_basis FROM media_links WHERE id = $1 FOR UPDATE", [id])).rows[0];
+    if (link?.subject_type === "artwork") await mayChangeWork(tx, "inventory.link.write", link.subject_id);
+    else await requirePermission(tx, "inventory.link.write");
     if (!link) throw NOT_FOUND;
     return link;
   }

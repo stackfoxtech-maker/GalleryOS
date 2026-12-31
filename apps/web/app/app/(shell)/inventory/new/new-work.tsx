@@ -43,6 +43,7 @@ interface Props {
   artists: ArtistOption[];
   currency: string;
   canPrice: boolean;
+  draftsOnly: boolean;
   canCost: boolean;
   canPublish: boolean;
 }

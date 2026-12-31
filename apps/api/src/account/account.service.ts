@@ -72,7 +72,7 @@ export class AccountService {
         user,
         galleries,
         invitations,
-        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting, off, second_factor },
+        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), may_draft_works: await mayDraft(tx, "inventory.work.write"), locations: locations.rows, support, visiting, off, second_factor },
       };
     });
   }

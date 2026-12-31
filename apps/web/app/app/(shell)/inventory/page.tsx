@@ -62,7 +62,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       <div className="page-head">
         <h1>Inventory</h1>
         <p className="row-actions">
-          {can("inventory.work.write") && (
+          {gallery.may_draft_works && (
             <Link href="/app/inventory/new" className="button">
               Add work
             </Link>

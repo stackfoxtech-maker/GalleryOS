@@ -4,6 +4,7 @@ import { ApiError, api, getContext } from "../../../../../../lib/console";
 import { ABOUT, ROLES, seenBy, siteOf, type About, type PublicLink } from "../../../../../../lib/links";
 import { MediaLink } from "../../../../../media-link";
 import { ActionForm } from "../../../../action-form";
+import { openTo } from "../../drafts";
 import { addLink, moveLink, permitLink, removeLink, saveLink } from "./actions";
 import { LinkFields, type Cover, type Saved } from "./fields";
 import { FileUpload } from "./file-upload";
@@ -16,7 +17,7 @@ export async function Links({ kind, params }: { kind: About; params: Promise<{ i
   const at = ABOUT[kind];
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("inventory.work.read")) redirect("/app");
-  let data: { about: { title: string; public: boolean }; links: Item[]; images: Cover[]; uploads: boolean };
+  let data: { about: { title: string; public: boolean; draft: boolean }; links: Item[]; images: Cover[]; uploads: boolean };
   try {
     data = await api(`/v1/${kind}/${encodeURIComponent(id)}/links`, { tenant: gallery.id });
   } catch (e) {
@@ -24,7 +25,7 @@ export async function Links({ kind, params }: { kind: About; params: Promise<{ i
     throw e;
   }
   const { about, links, images, uploads } = data;
-  const edit = gallery.permissions.includes("inventory.link.write");
+  const edit = openTo(gallery, "inventory.link.write", { status: about.draft ? "draft" : "", public: about.public });
   const where = (l: Item) =>
     l.consent_withdrawn_at ? "Permission withdrawn: nobody outside the gallery sees it" : l.health !== "ok" ? `Hidden: it ${l.health === "removed" ? "is gone from" : "does not open at"} ${siteOf(l)}` : seenBy(kind)[l.visibility];
   return (

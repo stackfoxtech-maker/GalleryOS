@@ -1,12 +1,10 @@
-The full export explains itself and has the attached files (PLT-013, S-SET-07).
+Interns prepare works as drafts for somebody else to finish (S-INV-03 "INT(draft)", §6.5 "D").
 
-**Fixed: the full export contained the payment provider's secret keys in plain text.** It opened every sealed column, those of connected services too, although a key must never be shown again after it is saved (S-SET-04). Only an owner can make a full export, and nothing is deployed, so no real key got out. The keys are now never read for an export.
+The role table always said interns may draft works, pictures and links, but every such request was refused.
 
-- **`schema/tables.csv`** says what each table holds and how many records it has.
-- **`schema/columns.csv`** says for every column what it holds, which record it links to and which values it can have. It is read from the database, so it cannot fall behind. A test fails when a new table has no description.
-- **`files/`** has the files kept with works, artists and contacts, and those sent in conversations. The first kind came out as unreadable text before; the second was missing.
-- One damaged file no longer stops the export. The table says which file could not be opened.
+- An intern can add works and artists, with pictures and links, also from the Create menu and offline.
+- Such a work is always a draft, without a price. Somebody else sets the availability and price, and publishes it. They find it under "Works still in draft" on the dashboard, as before.
+- The intern can change it while it is a draft that is not public. After that they can read it, and the API refuses changes.
+- Publishing, bulk changes, archiving and editing artists stay closed to interns.
 
-**Limits:** up to 200 MB of attached files, the newest first; the table says which were left out. Images stay links. Papers sent for verifying the gallery are not included.
-
-**Tests:** 102 unit tests (3 new), 926 database tests, all 52 end-to-end suites. They check that the description matches the files, that every attached file opens, and that no key is in the zip.
+**Tests:** 102 unit tests, all 53 end-to-end suites (one new), and the pages looked at wide and on a phone. No migration.

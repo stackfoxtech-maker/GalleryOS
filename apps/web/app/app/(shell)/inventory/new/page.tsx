@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Add work · Gallery OS" };
 /** S-INV-03 add a work. */
 export default async function NewArtworkPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
   const { user, gallery } = await getContext();
-  if (!gallery?.permissions.includes("inventory.work.write")) redirect("/app/inventory");
+  if (!gallery?.may_draft_works) redirect("/app/inventory");
   const { from } = await searchParams;
   // "Add a similar work": everything but the number, the story of this one object and its sale.
   const like = from
@@ -37,6 +37,7 @@ export default async function NewArtworkPage({ searchParams }: { searchParams: P
         work={like ? { ...like, inventory_no: "", status: "available", provenance: null, exhibition_history: null, history_public: false } : undefined}
         artists={artists.map(({ id, name, birth_year }) => ({ id, name, birth_year }))}
         currency={settings?.gallery.currency ?? "INR"}
+        draftsOnly={!gallery.permissions.includes("inventory.work.write")}
         canPrice={gallery.permissions.includes("inventory.price.write")}
         canCost={gallery.permissions.includes("inventory.cost.read")}
         canPublish={gallery.permissions.includes("inventory.work.publish")}

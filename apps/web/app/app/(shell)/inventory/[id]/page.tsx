@@ -14,6 +14,7 @@ import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
 import { ArtworkFields, cap, sizeText, STATUS_LABELS, type Artwork } from "../artwork-fields";
 import { money } from "../columns";
+import { openTo } from "../drafts";
 import { Images, type WorkImage } from "./images";
 
 export const metadata: Metadata = { title: "Work · Gallery OS" };
@@ -41,8 +42,10 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
     throw e;
   }
+  const openWork = { status: work.status, public: Boolean(work.published_at) };
+  const edit = openTo(gallery, "inventory.work.write", openWork);
   const [artists, shared, held, offers] = await Promise.all([
-    can("inventory.work.write") ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
+    edit ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
     api<Link_[]>(`/v1/short-links?target_type=artwork&target_id=${work.id}`, tenant),
     can("sales.hold.write") ? api<{ holds: Hold[]; waitlist: Waiting[] }>(`/v1/holds?artwork_id=${work.id}`, tenant) : null,
     can("sales.offer.write") ? api<{ offers: Offer[] }>(`/v1/offers?artwork_id=${work.id}`, tenant) : null,
@@ -85,7 +88,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
       </p>
       <p>
         <Link href={`/app/inventory/${work.id}/history`}>History</Link>: its shows, invoices and changes
-        {can("inventory.work.write") && (
+        {gallery.may_draft_works && (
           <>
             {" "}
             · <Link href={`/app/inventory/new?from=${work.id}`}>Add a similar work</Link>
@@ -176,7 +179,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      <Images kind="artworks" id={work.id} images={work.images} edit={can("inventory.media.write")} />
+      <Images kind="artworks" id={work.id} images={work.images} edit={openTo(gallery, "inventory.media.write", openWork)} />
 
       <section className="card stack" aria-labelledby="label">
         <h2 id="label">Wall label QR and NFC</h2>
@@ -213,7 +216,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      {can("inventory.work.write") && work.status !== "archived" && (
+      {edit && work.status !== "archived" && (
         <section className="card stack" aria-labelledby="details">
           <h2 id="details">Details</h2>
           <ActionForm action={saveArtwork.bind(null, work.id)}>
@@ -222,6 +225,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
               work={work}
               artists={artists}
               currency={work.currency}
+              draftsOnly={!can("inventory.work.write")}
               canPrice={can("inventory.price.write")}
               canCost={can("inventory.cost.read")}
             />
@@ -230,7 +234,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      {!can("inventory.work.write") && (
+      {!edit && (
         <section className="card stack" aria-labelledby="details">
           <h2 id="details">Details</h2>
           <dl className="facts">

@@ -23,6 +23,8 @@ export interface Context {
         /** What they have to ask someone else to approve. */
         may_request: string[];
         may_draft_posts: boolean;
+        /** Also true for who may do more; without inventory.work.write only drafts (openTo in inventory/drafts.ts). */
+        may_draft_works: boolean;
         /** The one this device works at comes first, so forms start with it. */
         locations: { id: string; name: string; kind: string }[];
         /** That one's id, when the person chose one. */

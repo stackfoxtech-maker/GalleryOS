@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { beyondTeam, hasPermission, ownOnly, requirePermission } from "../access/access.js";
+import { beyondTeam, hasPermission, mayDraft, ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
 import { STATE } from "../consignments/consignments.service.js";
@@ -149,9 +149,10 @@ export class ArtistsService {
     });
   }
 
+  /** Also for those who only prepare works: a draft needs its artist. */
   create(actor: Actor, input: ArtistInput) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.work.write");
+      if (!(await mayDraft(tx, "inventory.work.write"))) await requirePermission(tx, "inventory.work.write");
       const id = uuidv7();
       await tx.query(`INSERT INTO artists (id, tenant_id, ${COLUMNS.join(", ")}) VALUES ($1, app_tenant(), ${COLUMNS.map((_, i) => `$${i + 2}`).join(", ")})`, [id, ...COLUMNS.map((c) => input[c])]);
       await this.share(tx, id, input);

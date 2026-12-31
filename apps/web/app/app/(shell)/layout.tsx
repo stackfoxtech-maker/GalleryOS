@@ -60,6 +60,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
   if (!gallery) redirect("/app/new");
   if (gallery.second_factor.due) redirect("/app/second-factor");
   // Posts show to people who only draft them, too (S-MKT-07).
+  const creates = CREATE.filter((c) => !c.permission || gallery.permissions.includes(c.permission) || (c.permission === "inventory.work.write" && gallery.may_draft_works));
   const items = NAV.filter((item) => !item.permission || (item.permission === "posts" && gallery.may_draft_posts) || [item.permission].flat().some((p) => gallery.permissions.includes(p) || gallery.may_request.includes(p)));
 
   return (
@@ -115,7 +116,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         )}
         <span className="spacer" />
         <Link href="/help">Help</Link>
-        <CreateMenu items={CREATE.filter((c) => !c.permission || gallery.permissions.includes(c.permission))} />
+        <CreateMenu items={creates} />
         <form action={signOut}>
           <span className="hint">{user.display_name}</span>
           <button type="submit" className="button-quiet">
@@ -126,7 +127,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
       <Nav items={items} place={gallery.place} />
       <main id="main" className="page" tabIndex={-1}>
         <OfflineBanner />
-        {gallery.permissions.includes("inventory.work.write") && <SendDrafts key={gallery.id} tenant={gallery.id} user={user.id} />}
+        {gallery.may_draft_works && <SendDrafts key={gallery.id} tenant={gallery.id} user={user.id} />}
         {invitations.length > 0 && (
           <p className="banner" role="status">
             {invitations.length === 1 ? `${invitations[0]!.gallery} invited you to join.` : `${invitations.length} galleries invited you to join.`}{" "}

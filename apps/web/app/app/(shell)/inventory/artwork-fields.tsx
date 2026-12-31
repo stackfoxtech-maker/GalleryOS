@@ -83,6 +83,7 @@ export function ArtworkFields({
   artists,
   currency,
   canPrice,
+  draftsOnly = false,
   canCost,
 }: {
   work?: Partial<Artwork>;
@@ -91,6 +92,8 @@ export function ArtworkFields({
   artists: ArtistOption[];
   currency: string;
   canPrice: boolean;
+  /** They prepare works for somebody else to finish. */
+  draftsOnly?: boolean;
   canCost: boolean;
 }) {
   return (
@@ -176,13 +179,18 @@ export function ArtworkFields({
         <legend>Availability and price</legend>
         <div className="grid-3">
           <Field id="status" label="Availability">
-            <select id="status" name="status" defaultValue={work?.status ?? "available"}>
-              {[...new Set([...(work?.status ? [work.status] : []), ...EDITABLE_STATUSES])].map((s) => (
+            <select id="status" name="status" defaultValue={draftsOnly ? "draft" : (work?.status ?? "available")} aria-describedby={draftsOnly ? "status-hint" : undefined}>
+              {(draftsOnly ? ["draft"] : [...new Set([...(work?.status ? [work.status] : []), ...EDITABLE_STATUSES])]).map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
                 </option>
               ))}
             </select>
+            {draftsOnly && (
+              <span id="status-hint" className="hint">
+                Someone else sets the availability and the price, and publishes it.
+              </span>
+            )}
           </Field>
           <Field id="ownership" label="Ownership">
             <select id="ownership" name="ownership" defaultValue={work?.ownership ?? "owned"}>

@@ -11,6 +11,7 @@ import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
 import { editPost } from "../posts/edit.js";
 import { publicLinks } from "../linkhub/links.service.js";
 import { imageUrl, SIZES, uploadForm, verifyUpload } from "./cloudinary.js";
+import { mayChangeWork, mayWriteStatus } from "./drafts.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
 export const STYLES = ["abstract", "figurative", "realist", "impressionist", "expressionist", "surrealist", "minimalist", "conceptual", "pop", "neo_tantra", "miniature", "folk_tribal", "classical"] as const;
@@ -239,7 +240,7 @@ export class ArtworksService {
   /** A phone without a signal sends its works later and maybe twice, so it may choose the id: the second time finds the work of the first. */
   create(actor: Actor, input: ArtworkInput, id = uuidv7()) {
     return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.work.write");
+      await mayWriteStatus(tx, input.status);
       if ((await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id])).rowCount) return { id, existed: true };
       if (input.status === "on_hold") throw ON_HOLD_IS_SET;
       const canPrice = await hasPermission(tx, "inventory.price.write");
@@ -295,7 +296,8 @@ export class ArtworksService {
   }
 
   private async updateIn(tx: Tx, id: string, version: number, input: ArtworkInput) {
-    await requirePermission(tx, "inventory.work.write");
+    await mayChangeWork(tx, "inventory.work.write", id);
+    await mayWriteStatus(tx, input.status);
     const canPrice = await hasPermission(tx, "inventory.price.write");
     // Cost is written only by people who may also see it.
     const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
@@ -629,7 +631,7 @@ export class ArtworksService {
 /** Refuses unless the person may change the pictures of this record. A post's belong to whoever may write the post. */
 async function mayPicture(tx: Tx, subject: Pictured, subjectId: string): Promise<void> {
   if (subject === "post") return editPost(tx, subjectId);
-  await requirePermission(tx, "inventory.media.write");
+  await (subject === "artwork" ? mayChangeWork(tx, "inventory.media.write", subjectId) : requirePermission(tx, "inventory.media.write"));
   if (!(await tx.query(`SELECT 1 FROM ${PICTURED[subject]} WHERE id = $1`, [subjectId])).rowCount) throw NOT_FOUND;
 }
 
@@ -637,6 +639,7 @@ async function mayPicture(tx: Tx, subject: Pictured, subjectId: string): Promise
 async function mayChangeImage(tx: Tx, id: string): Promise<{ subject_type: string; subject_id: string } & Required<ImageFacts>> {
   const image = (await tx.query("SELECT subject_type, subject_id, alt_text, credit, role, visibility, rights_status, rights_expires_on::text AS rights_expires_on FROM media WHERE id = $1", [id])).rows[0];
   if (image?.subject_type === "post") await editPost(tx, image.subject_id);
+  else if (image?.subject_type === "artwork") await mayChangeWork(tx, "inventory.media.write", image.subject_id);
   else await requirePermission(tx, "inventory.media.write");
   if (!image) throw NOT_FOUND;
   return image;
