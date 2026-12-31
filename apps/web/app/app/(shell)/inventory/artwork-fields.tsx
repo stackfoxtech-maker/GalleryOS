@@ -14,6 +14,12 @@ export interface Artwork {
   height_mm: number | null;
   width_mm: number | null;
   depth_mm: number | null;
+  framed_height_mm: number | null;
+  framed_width_mm: number | null;
+  framed_depth_mm: number | null;
+  provenance: string | null;
+  exhibition_history: string | null;
+  history_public: boolean;
   edition_size: number;
   status: string;
   ownership: string;
@@ -43,7 +49,14 @@ const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "
 const EDITABLE_STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"];
 const cm = (mm: number | null | undefined) => (mm == null ? "" : String(mm / 10));
 const major = (minor: number | null | undefined) => (minor == null ? "" : String(minor / 100));
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1).replace(/_/g, " ");
+export const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1).replace(/_/g, " ");
+
+const inches = (mm: number) => (mm / 25.4).toLocaleString("en-IN", { maximumFractionDigits: 1 });
+/** "90 × 60 cm (35.4 × 23.6 in)", or empty when nobody measured it. */
+export function sizeText(...sides: (number | null)[]): string {
+  const mm = sides.filter((n): n is number => n != null);
+  return mm.length ? `${mm.map(cm).join(" × ")} cm (${mm.map(inches).join(" × ")} in)` : "";
+}
 
 function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -95,8 +108,8 @@ export function ArtworkFields({
           <Field id="year_made" label="Year">
             <input id="year_made" name="year_made" inputMode="numeric" defaultValue={work?.year_made ?? ""} maxLength={4} />
           </Field>
-          <Field id="inventory_no" label="Inventory number" hint={work ? undefined : "Leave empty for the next number."}>
-            <input id="inventory_no" name="inventory_no" defaultValue={work?.inventory_no} maxLength={40} aria-describedby={work ? undefined : "inventory_no-hint"} />
+          <Field id="inventory_no" label="Inventory number" hint={work?.inventory_no ? undefined : "Leave empty for the next number."}>
+            <input id="inventory_no" name="inventory_no" defaultValue={work?.inventory_no} maxLength={40} aria-describedby={work?.inventory_no ? undefined : "inventory_no-hint"} />
           </Field>
           <Field id="category" label="Category">
             <select id="category" name="category" defaultValue={work?.category ?? "painting"}>
@@ -124,6 +137,17 @@ export function ArtworkFields({
           </Field>
           <Field id="depth_cm" label="Depth (cm)">
             <input id="depth_cm" name="depth_cm" inputMode="decimal" defaultValue={cm(work?.depth_mm)} />
+          </Field>
+        </div>
+        <div className="grid-3">
+          <Field id="framed_height_cm" label="Framed height (cm)">
+            <input id="framed_height_cm" name="framed_height_cm" inputMode="decimal" defaultValue={cm(work?.framed_height_mm)} />
+          </Field>
+          <Field id="framed_width_cm" label="Framed width (cm)">
+            <input id="framed_width_cm" name="framed_width_cm" inputMode="decimal" defaultValue={cm(work?.framed_width_mm)} />
+          </Field>
+          <Field id="framed_depth_cm" label="Framed depth (cm)">
+            <input id="framed_depth_cm" name="framed_depth_cm" inputMode="decimal" defaultValue={cm(work?.framed_depth_mm)} />
           </Field>
         </div>
         <Field id="edition_size" label="Edition size" hint="1 for a unique work.">
@@ -194,6 +218,21 @@ export function ArtworkFields({
       <Field id="about" label="About the work" hint="Shown on the public page.">
         <textarea id="about" name="about" rows={5} maxLength={10000} defaultValue={work?.about ?? ""} aria-describedby="about-hint" />
       </Field>
+      <fieldset className="field">
+        <legend>Its past</legend>
+        <Field id="provenance" label="Provenance" hint="Who owned it, the newest first. One owner on a line.">
+          <textarea id="provenance" name="provenance" rows={3} maxLength={10000} defaultValue={work?.provenance ?? ""} aria-describedby="provenance-hint" />
+        </Field>
+        <Field id="exhibition_history" label="Exhibition history" hint="Where it was shown before. One show on a line. Shows you make here are listed in its history by themselves.">
+          <textarea id="exhibition_history" name="exhibition_history" rows={3} maxLength={10000} defaultValue={work?.exhibition_history ?? ""} aria-describedby="exhibition_history-hint" />
+        </Field>
+        <Field id="history_public" label="Who may read these" hint="Leave out names of private owners who have not agreed.">
+          <select id="history_public" name="history_public" defaultValue={String(work?.history_public ?? false)} aria-describedby="history_public-hint">
+            <option value="false">Only your team</option>
+            <option value="true">Everyone, on the public page</option>
+          </select>
+        </Field>
+      </fieldset>
       <Field id="ai_declaration" label="Use of AI in making the work">
         <select id="ai_declaration" name="ai_declaration" defaultValue={work?.ai_declaration ?? "none"}>
           <option value="none">None</option>

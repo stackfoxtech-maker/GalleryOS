@@ -33,6 +33,12 @@ export interface ArtworkInput {
   height_mm: number | null;
   width_mm: number | null;
   depth_mm: number | null;
+  framed_height_mm: number | null;
+  framed_width_mm: number | null;
+  framed_depth_mm: number | null;
+  provenance: string | null;
+  exhibition_history: string | null;
+  history_public: boolean;
   edition_size: number;
   status: (typeof STATUSES)[number] | "on_hold";
   ownership: (typeof OWNERSHIPS)[number];
@@ -69,10 +75,18 @@ export interface ImageFacts {
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
+/** For people, in the note about an edit that came too late. */
+const FIELD_NAMES: Record<string, string> = {
+  artist_id: "the artist", inventory_no: "the inventory number", title: "the title", year_made: "the year", medium: "the medium", about: "the story", category: "the category", height_mm: "the height",
+  width_mm: "the width", depth_mm: "the depth", edition_size: "the edition size", status: "the availability", ownership: "the ownership", cost_price_minor: "the cost", price_visibility: "who sees the price",
+  ai_declaration: "the use of AI", is_resale: "whether it is a resale", export_restriction: "the export rule", framed_height_mm: "the framed height", framed_width_mm: "the framed width",
+  framed_depth_mm: "the framed depth", provenance: "the provenance", exhibition_history: "the exhibition history", history_public: "whether its past is public", price: "the price",
+};
 const ON_HOLD_IS_SET = new Problem(400, "invalid_request", "The request is not valid", "status on_hold is set by placing a hold");
 const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
   a.category, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
-  a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.is_resale, a.export_restriction, a.published_at, a.version, a.updated_at`;
+  a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.is_resale, a.export_restriction,
+  a.framed_height_mm, a.framed_width_mm, a.framed_depth_mm, a.provenance, a.exhibition_history, a.history_public, a.published_at, a.version, a.updated_at`;
 
 function cloudinary() {
   if (!config.cloudinary) throw new Problem(503, "uploads_unavailable", "Image uploads are not set up", "Set CLOUDINARY_URL on the API");
@@ -98,6 +112,10 @@ interface BulkResult {
   after: Record<string, unknown>;
   error: string | null;
 }
+
+/** What an edit may change; the price is told on its own. */
+const EDITED = `artist_id, inventory_no, title, year_made, medium, about, category, height_mm, width_mm, depth_mm, edition_size, status, ownership, cost_price_minor, price_visibility,
+  ai_declaration, is_resale, export_restriction, framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history, history_public`;
 
 /** Thrown to roll a dry run back. */
 class DryRun extends Error {}
@@ -206,14 +224,16 @@ export class ArtworksService {
           await tx.query(
             `INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, year_made, medium, about, category,
                                    height_mm, width_mm, depth_mm, edition_size, status, ownership, retail_price_minor,
-                                   cost_price_minor, currency, price_visibility, ai_declaration, is_resale, export_restriction)
-             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, coalesce($21, false), coalesce($22, 'none'))`,
+                                   cost_price_minor, currency, price_visibility, ai_declaration, is_resale, export_restriction,
+                                   framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history, history_public)
+             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, coalesce($21, false), coalesce($22, 'none'), $23, $24, $25, $26, $27, $28)`,
             [
               id, input.artist_id, inventoryNo, withSuffix(slugify(`${artist.name} ${input.title}`)), input.title,
               input.year_made, input.medium, input.about, input.category, input.height_mm, input.width_mm,
               input.depth_mm, input.edition_size, input.status, input.ownership,
               canPrice ? (input.retail_price_minor ?? null) : null, canCost ? (input.cost_price_minor ?? null) : null, currency,
               input.price_visibility, input.ai_declaration, input.is_resale, input.export_restriction,
+              input.framed_height_mm, input.framed_width_mm, input.framed_depth_mm, input.provenance, input.exhibition_history, input.history_public,
             ],
           );
           break;
@@ -245,7 +265,7 @@ export class ArtworksService {
       throw new Problem(409, "on_agreement", "This work is on a signed consignment agreement", "Record its return or end the agreement before changing who owns it");
     }
     await this.checkHolds(tx, id, version, input);
-    const from = (await tx.query("SELECT retail_price_minor FROM artworks WHERE id = $1", [id])).rows[0]?.retail_price_minor;
+    const was = (await tx.query(`SELECT retail_price_minor AS price, ${EDITED} FROM artworks WHERE id = $1`, [id])).rows[0];
     const { rows } = await tx.query(
       `UPDATE artworks SET artist_id = $3, inventory_no = coalesce($4, inventory_no), title = $5, year_made = $6,
               medium = $7, about = $8, category = $9, height_mm = $10, width_mm = $11, depth_mm = $12,
@@ -253,14 +273,16 @@ export class ArtworksService {
               retail_price_minor = CASE WHEN $20 AND $22 THEN $16 ELSE retail_price_minor END,
               cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
               price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
-              export_restriction = coalesce($25, export_restriction), version = version + 1, updated_at = now()
-        WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING retail_price_minor`,
+              export_restriction = coalesce($25, export_restriction), framed_height_mm = $26, framed_width_mm = $27, framed_depth_mm = $28,
+              provenance = $29, exhibition_history = $30, history_public = $31, version = version + 1, updated_at = now()
+        WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version, retail_price_minor AS price, ${EDITED}`,
       [
         id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
         input.category, input.height_mm, input.width_mm, input.depth_mm, input.edition_size, input.status,
         input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
         input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
-        input.is_resale, input.export_restriction,
+        input.is_resale, input.export_restriction, input.framed_height_mm, input.framed_width_mm, input.framed_depth_mm,
+        input.provenance, input.exhibition_history, input.history_public,
       ],
     ).catch((e: { code?: string }) => {
       if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");
@@ -268,14 +290,60 @@ export class ArtworksService {
       throw e;
     });
     if (!rows[0]) {
-      const { rowCount } = await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id]);
-      if (!rowCount) throw NOT_FOUND;
-      throw new Problem(409, "stale_version", "Someone else changed this work", "Reload to see their changes, then edit again");
+      if (!was) throw NOT_FOUND;
+      throw new Problem(409, "stale_version", "Someone else changed this work", await this.since(tx, id, version));
     }
     await syncAvailability(tx, id); // a new edition size may free a copy or use up the last one
-    await audit(tx, "artwork.update", "artwork", id, input);
-    if (rows[0].retail_price_minor !== from) await audit(tx, "artwork.price", "artwork", id, { from, to: rows[0].retail_price_minor });
+    const { version: now, price, ...is } = rows[0];
+    const changed = Object.fromEntries(Object.entries(is).flatMap(([k, to]) => (to === was[k] ? [] : [[k, { from: was[k], to }]])));
+    if (Object.keys(changed).length) await audit(tx, "artwork.update", "artwork", id, { version: now, changed });
+    if (price !== was.price) await audit(tx, "artwork.price", "artwork", id, { from: was.price, to: price, version: now });
     return { id };
+  }
+
+  /** What others changed since that version, for the person whose edit is refused (S-INV-02 "with a visible diff"). */
+  private async since(tx: Tx, id: string, version: number): Promise<string> {
+    const { rows } = await tx.query<{ by: string | null; what: string[] }>(
+      `SELECT u.display_name AS by, array_agg(DISTINCT coalesce(k, 'price')) AS what
+         FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id LEFT JOIN LATERAL jsonb_object_keys(l.diff->'changed') k ON true
+        WHERE l.entity_id = $1 AND l.entity = 'artwork' AND (l.diff->>'version')::int > $2 GROUP BY 1 ORDER BY 1`,
+      [id, version],
+    );
+    const said = rows.map((r) => `${r.by ?? "Someone"} changed ${r.what.map((k) => FIELD_NAMES[k] ?? k).join(", ")}`).join("; ");
+    return `${said || "Its availability or place changed"}. Copy what you typed, reload the page, and edit again`;
+  }
+
+  /** S-INV-02 the activity of a work: its fields, price, pictures, links, copies, holds, moves and shows. */
+  history(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.read");
+      if (!(await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id])).rowCount) throw NOT_FOUND;
+      const [price, cost] = [await hasPermission(tx, "inventory.price.read"), await hasPermission(tx, "inventory.cost.read")];
+      // shortcut: the newest 200; add pages when a work's life gets longer.
+      const { rows } = await tx.query<{ id: string; at: Date; action: string; by: string | null; diff: Record<string, any> | null; artist: string | null; was_artist: string | null }>(
+        `SELECT l.id, l.at, l.action, u.display_name AS by, l.diff, n.name AS artist, o.name AS was_artist
+           FROM audit_log l LEFT JOIN users u ON u.id = l.actor_id
+           LEFT JOIN artists n ON n.id = (l.diff #>> '{changed,artist_id,to}')::uuid LEFT JOIN artists o ON o.id = (l.diff #>> '{changed,artist_id,from}')::uuid
+          WHERE l.tenant_id = app_tenant() AND ((l.diff ? 'artwork_id' AND l.diff->>'artwork_id' = $1::uuid::text) OR l.entity_id = ANY (
+                 ARRAY[$1::uuid] || ARRAY(SELECT e.id FROM editions e WHERE e.artwork_id = $1::uuid) || ARRAY(SELECT h.id FROM holds h JOIN editions e ON e.id = h.edition_id WHERE e.artwork_id = $1::uuid)))
+          ORDER BY l.at DESC, l.id DESC LIMIT 200`,
+        [id],
+      );
+      const entries = rows.flatMap(({ diff, artist, was_artist, ...e }) => {
+        if (e.action.endsWith(".price")) return price ? [{ ...e, changes: [{ field: "price", from: diff?.from ?? null, to: diff?.to ?? diff?.price_minor ?? null }] }] : [];
+        const changed = Object.entries((diff?.changed ?? {}) as Record<string, { from: unknown; to: unknown }>).filter(([k]) => k !== "cost_price_minor" || cost);
+        if (e.action === "artwork.update" && diff?.changed && !changed.length) return [];
+        return [{ ...e, changes: changed.map(([k, c]) => (k === "artist_id" ? { field: "artist", from: was_artist, to: artist } : { field: k, ...c })) }];
+      });
+      const shows = (
+        await tx.query(
+          `SELECT DISTINCT s.id, s.title, s.starts_on::text AS starts_on, s.ends_on::text AS ends_on FROM exhibition_works w JOIN exhibitions s ON s.id = w.exhibition_id JOIN editions e ON e.id = w.edition_id
+            WHERE e.artwork_id = $1 AND s.cancelled_at IS NULL ORDER BY starts_on DESC, s.id LIMIT 50`,
+          [id],
+        )
+      ).rows;
+      return { shows, entries };
+    });
   }
 
   /**
@@ -362,11 +430,11 @@ export class ArtworksService {
     await requirePermission(tx, "inventory.price.write");
     const { rows } = await tx.query(
       `UPDATE artworks a SET retail_price_minor = $2, version = version + 1, updated_at = now()
-         FROM (SELECT id, retail_price_minor FROM artworks WHERE id = $1 FOR UPDATE) old WHERE a.id = old.id AND a.status <> 'archived' RETURNING old.retail_price_minor AS was`,
+         FROM (SELECT id, retail_price_minor FROM artworks WHERE id = $1 FOR UPDATE) old WHERE a.id = old.id AND a.status <> 'archived' RETURNING old.retail_price_minor AS was, a.version`,
       [id, price],
     );
     if (!rows[0]) throw NOT_FOUND;
-    await audit(tx, "artwork.price", "artwork", id, { from: rows[0].was, to: price });
+    await audit(tx, "artwork.price", "artwork", id, { from: rows[0].was, to: price, version: rows[0].version });
     return { id };
   }
 
@@ -451,7 +519,7 @@ export class ArtworksService {
 
   updateImage(actor: Actor, id: string, facts: ImageFacts) {
     return this.db.tx(actor, async (tx) => {
-      const { subject_type, ...was } = await mayChangeImage(tx, id);
+      const { subject_type, subject_id, ...was } = await mayChangeImage(tx, id);
       const now: ImageFacts = { ...was, alt_text: facts.alt_text, credit: facts.credit };
       if (subject_type === "artwork") {
         Object.assign(now, Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== undefined)));
@@ -459,7 +527,7 @@ export class ArtworksService {
         if (now.role === "condition" && was.role !== "condition") now.visibility = "private";
       }
       await tx.query("UPDATE media SET alt_text = $2, credit = $3, role = $4, visibility = $5, rights_status = $6, rights_expires_on = $7 WHERE id = $1", [id, now.alt_text, now.credit, now.role, now.visibility, now.rights_status, now.rights_expires_on]);
-      await audit(tx, "media.update", "media", id, now);
+      await audit(tx, "media.update", "media", id, { ...now, [`${subject_type}_id`]: subject_id });
       return { id, visibility: now.visibility };
     });
   }
@@ -467,7 +535,7 @@ export class ArtworksService {
   /** Another file in the same place: words, order and the links that use it as their cover stay. */
   replaceImage(actor: Actor, id: string, image: NewImage) {
     return this.db.tx(actor, async (tx) => {
-      const { subject_id } = await mayChangeImage(tx, id);
+      const { subject_type, subject_id } = await mayChangeImage(tx, id);
       confirmUpload(actor, subject_id, image);
       const { rowCount } = await tx.query(
         `UPDATE media SET storage_key = $2, sha256 = decode($3, 'hex'), width_px = $4, height_px = $5
@@ -475,7 +543,7 @@ export class ArtworksService {
         [id, image.public_id, image.sha256, image.width, image.height],
       );
       if (!rowCount) throw new Problem(409, "upload_used", "This upload is already in use", "Upload the image again");
-      await audit(tx, "media.replace", "media", id, { storage_key: image.public_id });
+      await audit(tx, "media.replace", "media", id, { storage_key: image.public_id, [`${subject_type}_id`]: subject_id });
       return { id };
     });
   }
@@ -489,7 +557,7 @@ export class ArtworksService {
       ids.splice(at, 1);
       ids.splice(to === "first" ? 0 : Math.max(0, at + (to === "later" ? 1 : -1)), 0, id);
       await tx.query("UPDATE media SET sort_order = x.n FROM unnest($1::uuid[]) WITH ORDINALITY x(id, n) WHERE media.id = x.id", [ids]);
-      await audit(tx, "media.reorder", "media", id);
+      await audit(tx, "media.reorder", "media", id, { [`${subject_type}_id`]: subject_id });
       return { id };
     });
   }

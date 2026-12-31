@@ -46,6 +46,12 @@ export function artwork(body: Body): ArtworkInput {
     height_mm: int("height_mm", body?.height_mm, 1, MAX_MM),
     width_mm: int("width_mm", body?.width_mm, 1, MAX_MM),
     depth_mm: int("depth_mm", body?.depth_mm, 1, MAX_MM),
+    framed_height_mm: int("framed_height_mm", body?.framed_height_mm, 1, MAX_MM),
+    framed_width_mm: int("framed_width_mm", body?.framed_width_mm, 1, MAX_MM),
+    framed_depth_mm: int("framed_depth_mm", body?.framed_depth_mm, 1, MAX_MM),
+    provenance: text("provenance", body?.provenance, 10_000),
+    exhibition_history: text("exhibition_history", body?.exhibition_history, 10_000),
+    history_public: body?.history_public === true || body?.history_public === "true",
     edition_size: int("edition_size", body?.edition_size, 1, 100_000) ?? 1,
     status: oneOf("status", body?.status, [...STATUSES, "on_hold"] as const, "draft"),
     ownership: oneOf("ownership", body?.ownership, OWNERSHIPS, "owned"),
@@ -144,6 +150,12 @@ export class ArtworksController {
   @Header("Cache-Control", "no-store")
   get(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.works.get(actor, uuid("id", id));
+  }
+
+  @Get("artworks/:id/history")
+  @Header("Cache-Control", "no-store")
+  history(@CurrentActor() actor: Actor, @Param("id") id: string) {
+    return this.works.history(actor, uuid("id", id));
   }
 
   @Put("artworks/:id")

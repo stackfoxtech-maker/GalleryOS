@@ -24,6 +24,11 @@ interface PublicWork {
   height_mm: number | null;
   width_mm: number | null;
   depth_mm: number | null;
+  framed_height_mm: number | null;
+  framed_width_mm: number | null;
+  framed_depth_mm: number | null;
+  provenance: string | null;
+  exhibition_history: string | null;
   edition_size: number;
   status: Availability;
   ai_declaration: "none" | "assisted" | "generated";
@@ -46,8 +51,8 @@ const load = cache(async (slug: string): Promise<PublicWork | "gone" | null> => 
   return res.json();
 });
 
-function size(w: PublicWork): string | null {
-  const mm = [w.height_mm, w.width_mm, w.depth_mm].filter((n): n is number => n != null);
+function size(...sides: (number | null)[]): string | null {
+  const mm = sides.filter((n): n is number => n != null);
   if (!mm.length) return null;
   const cm = mm.map((n) => (n / 10).toLocaleString("en-IN", { maximumFractionDigits: 1 })).join(" × ");
   const inches = mm.map((n) => (n / 25.4).toLocaleString("en-IN", { maximumFractionDigits: 1 })).join(" × ");
@@ -61,7 +66,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const image = work.images[0]?.large;
   return {
     title: `${title} · ${work.gallery.name}`,
-    description: [work.medium, size(work), work.gallery.name].filter(Boolean).join(" · "),
+    description: [work.medium, size(work.height_mm, work.width_mm, work.depth_mm), work.gallery.name].filter(Boolean).join(" · "),
     openGraph: { title, type: "website", images: image ? [{ url: image, alt: work.images[0]?.alt ?? title }] : [] },
   };
 }
@@ -91,7 +96,8 @@ export default async function ArtworkPage({
     );
   }
   const [main, ...more] = work.images;
-  const dims = size(work);
+  const dims = size(work.height_mm, work.width_mm, work.depth_mm);
+  const framed = size(work.framed_height_mm, work.framed_width_mm, work.framed_depth_mm);
   const alt = (i: PublicWork["images"][number]) => i.alt || `${work.title} by ${work.artist.name}${i.role === "view" ? "" : `: ${IMAGE_ROLES[i.role]?.toLowerCase()}`}`;
   const jsonLd = {
     "@context": "https://schema.org",
@@ -157,6 +163,12 @@ export default async function ArtworkPage({
               <dd>{dims}</dd>
             </>
           )}
+          {framed && (
+            <>
+              <dt>Framed</dt>
+              <dd>{framed}</dd>
+            </>
+          )}
           {work.edition_size > 1 && (
             <>
               <dt>Edition</dt>
@@ -199,6 +211,15 @@ export default async function ArtworkPage({
               <p key={i}>{p}</p>
             ))}
           </section>
+        )}
+        {[["Provenance", work.provenance] as const, ["Exhibition history", work.exhibition_history] as const].map(
+          ([name, text]) =>
+            text && (
+              <section key={name}>
+                <h2>{name}</h2>
+                <p className="lines">{text}</p>
+              </section>
+            ),
         )}
         {work.links.length > 0 && (
           <section aria-labelledby="media">

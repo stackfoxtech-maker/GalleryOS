@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { Fragment } from "react";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { startPost } from "../../posts/actions";
@@ -8,7 +9,8 @@ import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-t
 import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
-import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
+import { ArtworkFields, cap, sizeText, STATUS_LABELS, type Artwork } from "../artwork-fields";
+import { money } from "../page";
 import { Images, type WorkImage } from "./images";
 
 export const metadata: Metadata = { title: "Work · Gallery OS" };
@@ -19,8 +21,7 @@ interface Link_ {
 }
 
 /**
- * S-INV-02 artwork record with S-INV-04 images and the wall-label QR of S-INV-08.
- * shortcut: no tabs for sales, documents or history yet; they come with their modules.
+ * S-INV-02 artwork record with S-INV-04 images and the wall-label QR of S-INV-08. Its links, copies, places and history are pages of their own.
  */
 export default async function ArtworkPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -75,6 +76,15 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
       </p>
       <p>
         <Link href={`/app/inventory/${work.id}/links`}>Videos and links</Link>, for its public page and its label
+      </p>
+      <p>
+        <Link href={`/app/inventory/${work.id}/history`}>History</Link>: its shows, invoices and changes
+        {can("inventory.work.write") && (
+          <>
+            {" "}
+            · <Link href={`/app/inventory/new?from=${work.id}`}>Add a similar work</Link>
+          </>
+        )}
       </p>
       {can("catalogue.publication.write") && !["returned", "archived"].includes(work.status) && (
         <p>
@@ -197,6 +207,35 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             />
             <button type="submit">Save changes</button>
           </ActionForm>
+        </section>
+      )}
+
+      {!can("inventory.work.write") && (
+        <section className="card stack" aria-labelledby="details">
+          <h2 id="details">Details</h2>
+          <dl className="facts">
+            {(
+              [
+                ["Medium", work.medium],
+                ["Size", sizeText(work.height_mm, work.width_mm, work.depth_mm)],
+                ["Framed", sizeText(work.framed_height_mm, work.framed_width_mm, work.framed_depth_mm)],
+                ["Price", work.retail_price_minor != null && money(work.retail_price_minor, work.currency)],
+                ["Price on the public page", cap(work.price_visibility)],
+                ["Ownership", cap(work.ownership)],
+                ["Provenance", work.provenance],
+                ["Exhibition history", work.exhibition_history],
+                ["About the work", work.about],
+              ] as const
+            ).map(
+              ([name, value]) =>
+                value && (
+                  <Fragment key={name}>
+                    <dt>{name}</dt>
+                    <dd className="lines">{value}</dd>
+                  </Fragment>
+                ),
+            )}
+          </dl>
         </section>
       )}
 

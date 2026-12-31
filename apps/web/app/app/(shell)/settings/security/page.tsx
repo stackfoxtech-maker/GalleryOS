@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { words } from "../../../../../lib/audit";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { when } from "../../inbox/enquiry";
@@ -45,70 +46,6 @@ const TOPICS = {
   settings: "Settings",
 };
 
-const PAST: Record<string, string> = {
-  create: "added", update: "changed", delete: "deleted", issue: "issued", request: "asked for", approve: "approved", reject: "rejected", cancel: "withdrew",
-  publish: "published", unpublish: "unpublished", archive: "archived", restore: "restored", merge: "merged", record: "recorded", refund: "refunded", extend: "extended", release: "released",
-};
-/** Said in full where "verb thing" is not clear; the rest are built, like "issued invoice". */
-const WORDS: Record<string, string> = {
-  "artwork.price": "changed the price of",
-  "edition.price": "changed the price of a copy",
-  "member.update": "changed the access of",
-  "invitation.create": "invited",
-  "invitation.resend": "invited again",
-  "invitation.revoke": "withdrew the invitation of",
-  "invitation.accept": "accepted the invitation",
-  "approval.approve": "approved a request",
-  "approval.reject": "rejected a request",
-  "approval.cancel": "withdrew a request",
-  "session.start": "signed in",
-  "session.end": "ended a session",
-  "export.create": "allowed an export",
-  "export.download": "downloaded an export",
-  "export.tax": "downloaded the tax or accounting files of",
-  "export.report": "downloaded a report of",
-  "integration.connect": "connected Razorpay",
-  "integration.webhook_secret": "made a new webhook secret for Razorpay",
-  "integration.disconnect": "disconnected Razorpay",
-  "payment_link.create": "made a payment link for invoice",
-  "payment_link.cancel": "cancelled the payment link of invoice",
-  "payment.online": "received an online payment",
-  "provider_item.resolve": "cleared a line of the Razorpay report",
-  "tax_period.lock": "locked a tax month of",
-  "export.audit_log": "downloaded this log",
-  "import.upload": "uploaded a file to import",
-  "import.run": "imported a file",
-  "import.undo": "undid an import",
-  "consignment.send": "sent for signature agreement",
-  "consignment.sign": "signed agreement",
-  "consignment.decline": "declined agreement",
-  "consignment.take_back": "took back agreement",
-  "consignment.discard": "deleted a draft agreement",
-  "consignment.replace": "replaced agreement",
-  "consignment.end": "ended agreement",
-  "payout.prepare": "prepared statement",
-  "payout.release": "released the payout of statement",
-  "payout.paid": "recorded the payment of statement",
-  "payout.cancel": "cancelled statement",
-  "payout.hold": "held the payout for",
-  "payout.unhold": "ended the hold on the payout for",
-  "payout.bank_details": "approved the bank details of",
-  "challan.create": "made challan",
-  "challan.receive": "recorded works back on challan",
-  "challan.update": "changed the transport of challan",
-  "challan.cancel": "cancelled challan",
-  "movement.record": "moved",
-  "movement.deliver": "delivered to the buyer",
-  "tenant.update": "changed the gallery's details",
-  "tenant.create": "created the gallery",
-  "support.allow": "let Gallery OS support look at the records",
-  "support.decline": "did not let Gallery OS support in",
-  "support.end": "ended the access of Gallery OS support",
-};
-function words(action: string) {
-  const [thing = "", verb = ""] = action.replaceAll("_", " ").split(".");
-  return WORDS[action] ?? (PAST[verb] ? `${PAST[verb]} ${thing}` : `${thing}: ${verb}`);
-}
 const rupees = (v: unknown) => (typeof v === "number" ? `₹${(v / 100).toLocaleString("en-IN")}` : "none");
 
 function Details({ entry: { action, diff } }: { entry: Entry }) {

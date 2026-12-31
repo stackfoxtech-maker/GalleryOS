@@ -11,13 +11,16 @@ function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: 
     height_mm: scaled(form, "height_cm", 10, "Height"),
     width_mm: scaled(form, "width_cm", 10, "Width"),
     depth_mm: scaled(form, "depth_cm", 10, "Depth"),
+    framed_height_mm: scaled(form, "framed_height_cm", 10, "Framed height"),
+    framed_width_mm: scaled(form, "framed_width_cm", 10, "Framed width"),
+    framed_depth_mm: scaled(form, "framed_depth_cm", 10, "Framed depth"),
     retail_price_minor: scaled(form, "price", 100, "Price"),
     cost_price_minor: scaled(form, "cost", 100, "Cost"),
   };
   const error = Object.values(numbers).find((v) => typeof v === "string");
   if (error) return { error: error as string };
   const body: Record<string, unknown> = { ...numbers };
-  for (const name of ["artist_id", "inventory_no", "title", "year_made", "medium", "about", "category", "edition_size", "status", "ownership", "price_visibility", "ai_declaration", "is_resale", "export_restriction"]) {
+  for (const name of ["artist_id", "inventory_no", "title", "year_made", "medium", "about", "category", "edition_size", "status", "ownership", "price_visibility", "ai_declaration", "is_resale", "export_restriction", "provenance", "exhibition_history", "history_public"]) {
     if (form.has(name)) body[name] = field(form, name); // the API keeps or defaults what is left out
   }
   // Without price permission the form has no price fields; the API keeps the stored prices.

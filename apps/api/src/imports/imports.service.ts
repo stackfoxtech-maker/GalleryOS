@@ -186,12 +186,14 @@ export class ImportsService {
     }));
     await tx.query(
       `INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, year_made, medium, about, category, height_mm, width_mm, depth_mm, edition_size,
-                             status, ownership, retail_price_minor, cost_price_minor, currency, price_visibility, ai_declaration, import_id)
+                             status, ownership, retail_price_minor, cost_price_minor, currency, price_visibility, ai_declaration, import_id,
+                             framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history)
        SELECT w.id, app_tenant(), w.artist_id, w.inventory_no, w.slug, w.title, w.year_made, w.medium, w.about, w.category, w.height_mm, w.width_mm, w.depth_mm, w.edition_size,
-              w.status, w.ownership, w.retail_price_minor, w.cost_price_minor, t.currency, w.price_visibility, w.ai_declaration, $2
+              w.status, w.ownership, w.retail_price_minor, w.cost_price_minor, t.currency, w.price_visibility, w.ai_declaration, $2,
+              w.framed_height_mm, w.framed_width_mm, w.framed_depth_mm, w.provenance, w.exhibition_history
          FROM jsonb_to_recordset($1::jsonb) AS w(id uuid, artist_id uuid, inventory_no text, slug text, title text, year_made int, medium text, about text, category text,
               height_mm int, width_mm int, depth_mm int, edition_size int, status text, ownership text, retail_price_minor bigint, cost_price_minor bigint,
-              price_visibility text, ai_declaration text) JOIN tenants t ON t.id = app_tenant()`,
+              price_visibility text, ai_declaration text, framed_height_mm int, framed_width_mm int, framed_depth_mm int, provenance text, exhibition_history text) JOIN tenants t ON t.id = app_tenant()`,
       [JSON.stringify(works), importId],
     );
     return good.flatMap((g, n) => (g.image ? [{ id: works[n]!.id, file: g.image }] : []));

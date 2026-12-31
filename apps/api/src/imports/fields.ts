@@ -34,12 +34,15 @@ export const FIELDS: Record<"works" | "contacts", Field[]> = {
     { key: "height", label: "Height", names: ["height", "h", "height (cm)", "height cm"] },
     { key: "width", label: "Width", names: ["width", "w", "width (cm)", "width cm"] },
     { key: "depth", label: "Depth", names: ["depth", "d", "depth (cm)", "depth cm"] },
+    { key: "framed", label: "Framed size in one column", names: ["framed size", "framed dimensions", "framed", "framed size (cm)", "framed dimensions (cm)"] },
     { key: "edition_size", label: "Edition size", names: ["edition size", "edition", "edition of"] },
     { key: "status", label: "Availability", names: ["status", "availability", "sale status"] },
     { key: "ownership", label: "Ownership", names: ["ownership", "owner", "consigned"] },
     { key: "price", label: "Price", names: ["price", "retail price", "list price", "retail", "price (inr)", "price inr"], needs: "inventory.price.write" },
     { key: "cost", label: "Cost price", names: ["cost", "cost price", "purchase price"], needs: "inventory.cost.read" },
     { key: "about", label: "Description", names: ["description", "about", "notes", "catalogue notes"] },
+    { key: "provenance", label: "Provenance", names: ["provenance", "ownership history"] },
+    { key: "exhibition_history", label: "Exhibition history", names: ["exhibition history", "exhibitions", "exhibited"] },
     { key: "image", label: "Image file name", names: ["image", "image file", "image filename", "image file name", "photo", "file name"] },
   ],
   contacts: [
@@ -132,6 +135,7 @@ export function workRow(row: string[], mapping: Mapping, options: Options): Work
   const get = reader(row, mapping);
   return attempt(() => {
     const [h, w, d] = sizes(get("dimensions"), options.unit);
+    const [fh, fw, fd] = sizes(get("framed"), options.unit);
     const status = get("status").toLowerCase();
     const known = status ? (STATUS.find(([re]) => re.test(status))?.[1] ?? refuse(`Availability "${get("status")}" is not one we know`)) : options.status;
     const year = /\b(1\d{3}|20\d{2})\b/.exec(get("year_made"))?.[1];
@@ -152,6 +156,11 @@ export function workRow(row: string[], mapping: Mapping, options: Options): Work
       height_mm: mm("Height", get("height"), options.unit) ?? h,
       width_mm: mm("Width", get("width"), options.unit) ?? w,
       depth_mm: mm("Depth", get("depth"), options.unit) ?? d,
+      framed_height_mm: fh,
+      framed_width_mm: fw,
+      framed_depth_mm: fd,
+      provenance: get("provenance"),
+      exhibition_history: get("exhibition_history"),
       edition_size: edition ?? 1,
       status: known,
       ownership: /consign|^yes$/i.test(get("ownership")) ? "consigned" : /loan/i.test(get("ownership")) ? "loan_in" : "owned",

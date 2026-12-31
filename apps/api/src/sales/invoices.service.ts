@@ -107,7 +107,7 @@ const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" :
 export class InvoicesService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { kind: string | null; status: string | null; overdue: boolean; before: string | null }) {
+  list(actor: Actor, filter: { kind: string | null; status: string | null; overdue: boolean; before: string | null; artwork: string | null }) {
     return this.db.tx(actor, async (tx) => {
       const limited = await this.reader(tx);
       const { rows } = await tx.query(
@@ -116,8 +116,9 @@ export class InvoicesService {
                 CASE WHEN i.kind = 'tax_invoice' THEN invoice_paid(i.id) END AS paid_minor
            FROM ${FROM} WHERE ${VISIBLE("$1")} AND ($2::text IS NULL OR i.kind = $2) AND ($3::text IS NULL OR i.status = $3) AND ($4::uuid IS NULL OR i.id < $4)
             AND (NOT $6 OR (i.kind = 'tax_invoice' AND i.status IN ('issued','part_paid') AND i.due_on < $5::date))
+            AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id = i.id AND l.artwork_id = $7))
           ORDER BY i.id DESC LIMIT 51`,
-        [limited, filter.kind, filter.status, filter.before, today(), filter.overdue],
+        [limited, filter.kind, filter.status, filter.before, today(), filter.overdue, filter.artwork],
       );
       const page = rows.slice(0, 50);
       return { invoices: page, next: rows.length > 50 ? page.at(-1)!.id : null };

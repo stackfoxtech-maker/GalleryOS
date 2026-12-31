@@ -65,12 +65,13 @@ export class InvoicesController {
 
   @Get()
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("overdue") overdue: unknown, @Query("before") before: unknown) {
+  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("overdue") overdue: unknown, @Query("before") before: unknown, @Query("artwork_id") artwork: unknown) {
     return this.invoices.list(actor, {
       kind: kind ? oneOf("kind", kind, [...KINDS, "credit_note"] as const) : null,
       status: status ? oneOf("status", status, STATUSES) : null,
       overdue: Boolean(overdue),
       before: before ? uuid("before", before) : null,
+      artwork: artwork ? uuid("artwork_id", artwork) : null,
     });
   }
 
