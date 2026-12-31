@@ -4,7 +4,8 @@ import { Poller } from "../common/poller.js";
 import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
-import { approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { signingSeal } from "../consignments/document.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -48,6 +49,13 @@ async function hold(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
   return rows[0] && to.length ? holdEmail(rows[0], ended, to, config.publicWebUrl) : null;
 }
 
+async function agreementAnswer(tx: Tx, id: string): Promise<Email | null> {
+  const row = (await tx.query("SELECT id, status, reference, party_name, signed_name, decline_reason, sent_by FROM consignments WHERE id = $1", [id])).rows[0];
+  if (!row || !["signed", "declined"].includes(row.status)) return null;
+  const to = await staff(tx, "consignment.agreement.write", row.sent_by);
+  return to.length ? agreementAnswered(row, to, `${config.publicWebUrl}/app/consignments/${row.id}`) : null;
+}
+
 /** What each event sends; null when there is no longer anything to say. */
 const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
   async "invitation.sent"(tx, id) {
@@ -82,6 +90,26 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
       )
     ).rows[0];
     return row?.email ? approvalAnswer(row, [row.email], config.publicWebUrl) : null;
+  },
+
+  async "consignment.sent"(tx, id) {
+    const row = (
+      await tx.query("SELECT c.id, c.version, c.reference, c.party_name, c.party_email, t.name AS gallery FROM consignments c JOIN tenants t ON t.id = c.tenant_id WHERE c.id = $1 AND c.status = 'sent'", [id])
+    ).rows[0];
+    return row?.party_email ? agreementToSign(row, `${config.publicWebUrl}/sign/${row.id}/${signingSeal(config.fieldKey, row.id, row.version)}`) : null;
+  },
+  /** Apart from the gallery's notice, so neither side sees the other's addresses. */
+  async "consignment.copy"(tx, id) {
+    const row = (await tx.query("SELECT id, version, reference, party_name, party_email FROM consignments WHERE id = $1 AND signed_at IS NOT NULL", [id])).rows[0];
+    return row?.party_email ? agreementCopy(row, `${config.publicWebUrl}/sign/${row.id}/${signingSeal(config.fieldKey, row.id, row.version)}`) : null;
+  },
+  /** To the person who sent it, or whoever may write agreements when they have left. */
+  "consignment.signed": agreementAnswer,
+  "consignment.declined": agreementAnswer,
+  async "consignment.expiring"(tx, id) {
+    const row = (await tx.query("SELECT id, reference, party_name, ends_on::text AS ends_on FROM consignments WHERE id = $1 AND status = 'signed'", [id])).rows[0];
+    const to = row ? await staff(tx, "consignment.agreement.write", null) : [];
+    return to.length ? agreementExpiring(row, to, config.publicWebUrl) : null;
   },
 
   /** To the owners and the person who signed in. */

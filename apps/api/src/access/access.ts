@@ -52,6 +52,11 @@ export async function ownOnly(tx: Tx, key: string): Promise<boolean> {
   return (await scopes(tx, key)).every((s) => ["own", "booth", "self"].includes(s));
 }
 
+/** True when some grant of `key` covers the whole gallery or a location, not only a team's or one's own records: who sees an agreement's money (§6.6). */
+export async function beyondTeam(tx: Tx, key: string): Promise<boolean> {
+  return (await scopes(tx, key)).some((s) => s === "all" || s === "location");
+}
+
 /** True when some grant of `key` has no limit at all, e.g. a director approving any discount, but not a manager. */
 export async function unlimited(tx: Tx, key: string): Promise<boolean> {
   return (await scopes(tx, key)).includes("all");

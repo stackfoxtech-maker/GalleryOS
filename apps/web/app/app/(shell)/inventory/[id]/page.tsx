@@ -6,6 +6,7 @@ import { ActionForm } from "../../../action-form";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
 import { AskApproval } from "../../approvals/ask";
 import { imageAction, makeQr, saveArtwork, saveImage, setArchived, setPublished } from "../actions";
+import { day } from "../../invoices/invoice";
 import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
 import { ImageUpload } from "./image-upload";
 
@@ -37,7 +38,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
   const can = (key: string) => gallery.permissions.includes(key);
   const asks = (action: string) => gallery.may_request.includes(action);
   const tenant = { tenant: gallery.id };
-  let work: Artwork & { images: Image[]; missing_to_publish: string[] };
+  let work: Artwork & { images: Image[]; missing_to_publish: string[]; agreement?: { id: string; reference: string; party_name: string; ends_on: string | null } | null };
   try {
     work = await api(`/v1/artworks/${encodeURIComponent(id)}`, tenant);
   } catch (e) {
@@ -76,6 +77,18 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
           " · Not public"
         )}
       </p>
+
+      {work.agreement && (
+        <p>
+          On consignment from {work.agreement.party_name}, agreement <Link href={`/app/consignments/${work.agreement.id}`}>{work.agreement.reference}</Link>
+          {work.agreement.ends_on && ` until ${day(work.agreement.ends_on)}`}.
+        </p>
+      )}
+      {work.agreement === null && !["sold", "returned", "archived"].includes(work.status) && (
+        <p className="banner banner-warn">
+          This work is consigned, but no signed agreement covers it today, so it cannot be sold. <Link href="/app/consignments">See consignments</Link>
+        </p>
+      )}
 
       {(can("inventory.work.publish") || (asks("publish") && !work.published_at)) && work.status !== "archived" && (
         <section className="card stack" aria-labelledby="publishing">

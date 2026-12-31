@@ -128,3 +128,65 @@ ${webUrl}/app/settings/security
 `,
   };
 }
+
+export function agreementToSign(a: { reference: string; party_name: string; party_email: string; gallery: string }, link: string): Email {
+  return {
+    to: [a.party_email],
+    subject: `${line(a.gallery)} sent you a consignment agreement`,
+    text: `Dear ${line(a.party_name)},
+
+${line(a.gallery)} asks you to read and sign consignment agreement ${a.reference}:
+${link}
+
+You can sign it there, or decline and say why. The link is only for you and works for 30 days.
+`,
+  };
+}
+
+export function agreementCopy(a: { reference: string; party_name: string; party_email: string }, link: string): Email {
+  return {
+    to: [a.party_email],
+    subject: `Your copy: consignment agreement ${a.reference}`,
+    text: `Dear ${line(a.party_name)},
+
+Consignment agreement ${a.reference} is signed. Read or print your copy here:
+${link}
+`,
+  };
+}
+
+export function agreementAnswered(
+  a: { reference: string; status: string; party_name: string; signed_name: string | null; decline_reason: string | null },
+  to: string[],
+  link: string,
+): Email {
+  const signed = a.status === "signed";
+  return {
+    to,
+    subject: `${signed ? "Signed" : "Declined"}: consignment agreement ${a.reference}`,
+    text: signed
+      ? `${line(a.signed_name ?? a.party_name)} signed consignment agreement ${a.reference}. Read or print it here:
+${link}
+`
+      : `${line(a.party_name)} declined consignment agreement ${a.reference}:
+
+${a.decline_reason ?? ""}
+
+Change it and send it again:
+${link}
+`,
+  };
+}
+
+export function agreementExpiring(a: { id: string; reference: string; party_name: string; ends_on: string }, to: string[], webUrl: string): Email {
+  const until = new Date(`${a.ends_on}T00:00:00Z`).toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "UTC" });
+  return {
+    to,
+    subject: `Ends on ${until}: agreement ${a.reference} with ${line(a.party_name, 60)}`,
+    text: `Consignment agreement ${a.reference} with ${line(a.party_name)} ends on ${until}. After that its works cannot be sold.
+
+Renew it or return the works:
+${webUrl}/app/consignments/${a.id}
+`,
+  };
+}

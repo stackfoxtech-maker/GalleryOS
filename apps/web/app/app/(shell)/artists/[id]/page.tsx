@@ -14,10 +14,10 @@ interface Artist {
   name: string;
   birth_year: number | null;
   bio: string | null;
-  works: { id: string; inventory_no: string; title: string; year_made: number | null; status: string; published_at: string | null }[];
+  works: { id: string; inventory_no: string; title: string; year_made: number | null; status: string; published_at: string | null; no_agreement: boolean }[];
 }
 
-/** S-ART-02 artist record. shortcut: works and profile only; agreements, statements, shows and press come later. */
+/** S-ART-02 artist record. shortcut: works and profile only; statements, shows and press come later. */
 export default async function ArtistPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { gallery } = await getContext();
@@ -47,13 +47,17 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
                   {w.year_made && `, ${w.year_made}`} · {w.inventory_no} · {STATUS_LABELS[w.status]}
                   {w.published_at && " · Public"}
                 </span>
+                {w.no_agreement && <span className="error"> Consigned without a signed agreement</span>}
               </li>
             ))}
           </ul>
         ) : (
           <p className="hint">No works yet.</p>
         )}
-        {gallery.permissions.includes("inventory.work.write") && <Link href="/app/inventory/new">Add a work</Link>}
+        <p className="row-actions">
+          {gallery.permissions.includes("inventory.work.write") && <Link href="/app/inventory/new">Add a work</Link>}
+          {gallery.permissions.includes("consignment.agreement.write") && <Link href={`/app/consignments/new?artist=${artist.id}`}>New consignment agreement</Link>}
+        </p>
       </section>
       {gallery.permissions.includes("inventory.work.write") && (
         <section className="card stack" aria-labelledby="profile">

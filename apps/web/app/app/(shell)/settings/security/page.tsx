@@ -40,6 +40,7 @@ const TOPICS = {
   inventory: "Inventory",
   people: "Contacts and enquiries",
   sales: "Holds, invoices and payments",
+  consignments: "Consignments",
   settings: "Settings",
 };
 
@@ -67,6 +68,13 @@ const WORDS: Record<string, string> = {
   "import.upload": "uploaded a file to import",
   "import.run": "imported a file",
   "import.undo": "undid an import",
+  "consignment.send": "sent for signature agreement",
+  "consignment.sign": "signed agreement",
+  "consignment.decline": "declined agreement",
+  "consignment.take_back": "took back agreement",
+  "consignment.discard": "deleted a draft agreement",
+  "consignment.replace": "replaced agreement",
+  "consignment.end": "ended agreement",
   "tenant.update": "changed the gallery's details",
   "tenant.create": "created the gallery",
 };

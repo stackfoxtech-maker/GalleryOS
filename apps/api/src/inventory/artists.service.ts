@@ -40,7 +40,8 @@ export class ArtistsService {
       const artist = (await tx.query("SELECT id, name, birth_year, bio FROM artists WHERE id = $1", [id])).rows[0];
       if (!artist) throw new Problem(404, "not_found", "Not found");
       const works = await tx.query(
-        `SELECT id, inventory_no, title, year_made, status, published_at FROM artworks
+        `SELECT id, inventory_no, title, year_made, status, published_at,
+                ownership = 'consigned' AND status NOT IN ('sold','returned') AND active_agreement(id) IS NULL AS no_agreement FROM artworks
           WHERE artist_id = $1 AND status <> 'archived' ORDER BY created_at DESC`,
         [id],
       );

@@ -149,7 +149,12 @@ export class ArtworksService {
         )
       ).rows.map(({ storage_key, ...m }) => ({ ...m, thumb: url(storage_key, "thumb"), large: url(storage_key, "large") }));
       const show = await visibility(tx);
-      return { ...show(work), images, missing_to_publish: missingToPublish(work, images.length) };
+      // S-INV-02 "consigned: owner and agreement shown", to those who may see agreements.
+      const agreement =
+        work.ownership === "consigned" && (await hasPermission(tx, "consignment.agreement.read"))
+          ? ((await tx.query("SELECT id, reference, party_name, ends_on::text AS ends_on FROM consignments WHERE id = active_agreement($1)", [id])).rows[0] ?? null)
+          : undefined;
+      return { ...show(work), images, missing_to_publish: missingToPublish(work, images.length), agreement };
     });
   }
 
@@ -211,6 +216,9 @@ export class ArtworksService {
     const canPrice = await hasPermission(tx, "inventory.price.write");
     // Cost is written only by people who may also see it.
     const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
+    if (input.ownership !== "consigned" && (await tx.query("SELECT 1 FROM artworks WHERE id = $1 AND ownership = 'consigned' AND active_agreement(id) IS NOT NULL", [id])).rowCount) {
+      throw new Problem(409, "on_agreement", "This work is on a signed consignment agreement", "Record its return or end the agreement before changing who owns it");
+    }
     await this.checkHolds(tx, id, version, input);
     const from = (await tx.query("SELECT retail_price_minor FROM artworks WHERE id = $1", [id])).rows[0]?.retail_price_minor;
     const { rows } = await tx.query(

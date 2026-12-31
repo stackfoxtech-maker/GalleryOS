@@ -565,6 +565,14 @@ td {
 .signature {
   text-align: right;
 }
+.signing {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: var(--s-6) var(--s-4);
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
 @media (max-width: 767px) {
   .document {
     padding: var(--s-4);
@@ -572,6 +580,11 @@ td {
   .document > header,
   .parties {
     grid-template-columns: 1fr;
+  }
+  /* the table head is hidden here */
+  .document td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
   }
 }
 @page {

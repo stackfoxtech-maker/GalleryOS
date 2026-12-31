@@ -304,6 +304,7 @@ export class InvoicesService {
     const pan = await this.buyerPan(tx, invoice, now.totals.total_minor);
     const number = await nextNumber(tx, now.gstin, now.fy, invoice.kind);
     await this.writeTotals(tx, invoice, now);
+    if (sale) await tx.query("UPDATE invoice_lines SET consignment_id = active_agreement(artwork_id) WHERE invoice_id = $1 AND artwork_id IS NOT NULL", [id]); // for the payout
     await tx.query(
       `UPDATE invoices i SET status = 'issued', number = $2, issued_at = now(), supplier_name = $3, supplier_address = l.address, payment_details = $4,
               lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce((i.schedule -> -1 ->> 'due_on')::date, i.due_on, $8::date + $9::int)
@@ -543,14 +544,15 @@ export class InvoicesService {
   }
 
   private async workProblems(tx: Tx, invoice: Invoice, lines: Line[], exported: boolean): Promise<string[]> {
-    const { rows } = await tx.query<{ title: string; status: string; kind: string; export_restriction: string; held: boolean }>(
-      `SELECT a.title, a.status, e.kind, a.export_restriction,
+    const { rows } = await tx.query<{ title: string; status: string; kind: string; export_restriction: string; held: boolean; uncovered: boolean }>(
+      `SELECT a.title, a.status, e.kind, a.export_restriction, a.ownership = 'consigned' AND active_agreement(a.id) IS NULL AS uncovered,
               EXISTS (SELECT 1 FROM holds h JOIN contacts x ON x.id = h.contact_id WHERE h.edition_id = l.id AND ${LIVE} AND h.contact_id <> $2) AS held
          FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id`,
       [lines.flatMap((l) => l.edition_id ?? []), invoice.contact_id],
     );
     return rows.flatMap((w) => [
       ...(w.held ? [`${w.title} is on hold for someone else`] : []),
+      ...(w.uncovered ? [`${w.title} is consigned but no signed agreement covers it today: see Consignments`] : []),
       ...(["available", "on_hold", "reserved"].includes(w.status) || (w.kind !== "numbered" && w.status === "sold") ? [] : [`${w.title} is ${w.status.replace(/_/g, " ")}, not available`]),
       ...(exported && w.export_restriction !== "none" ? [`${w.title} is an antiquity or art treasure and cannot be exported`] : []),
     ]);
