@@ -243,11 +243,17 @@ button:disabled {
 }
 .topbar form {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: var(--s-2);
 }
+.topbar form .hint {
+  overflow-wrap: anywhere;
+}
 .topbar select {
   width: auto;
+  max-width: min(100%, 16rem);
 }
 .rail {
   border-right: 1px solid var(--line);

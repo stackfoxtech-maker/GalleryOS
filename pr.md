@@ -1,21 +1,8 @@
 ## What
-The last two gaps from the check of every Release 1 screen.
+In a gallery with several places or a long name, the picker in the top bar did not fit on a phone: every console page scrolled sideways and the "Open" button was off the screen. The pickers now wrap and have a largest width.
 
-**Email alerts for owners (S-SET-06 "alert rules").** On the Security page an owner chooses what all owners hear about by email:
-- bank details approved, or online payments connected or disconnected (on from the start)
-- somebody invited, a role changed, or support let in
-- data, reports or tax files downloaded
-- prices changed
-
-What happens within five minutes comes in one email. It says who and how often, with a link to the log, and no names of works, buyers or amounts. A change to the alerts themselves is logged and always emailed, so nobody can quietly turn them off; it also asks for a recent sign-in.
-
-**Picture size on the artworks page (S-PUB-02 "grid density").** Small, medium or large. The choice is in the address and stays with filters, sorting and pages.
-
-## How
-A trigger on the activity log raises the alert, so whatever is logged can be heard of, whichever part of the system wrote it.
-
-Search engines now index only the plain artworks page and one page per medium; sorted copies were indexable before.
+Found by the full browser run over the finished Release 1.
 
 ## Checks
-- 12 new database tests, 981 in total; 103 unit tests; all 56 end-to-end suites passed.
-- Looked at both pages, wide and on a phone.
+- A gallery with 2 places, a second gallery with a 62-character name and a long user name: no sideways scroll at 390, 820 and 1280 pixels.
+- The browser scripts for the main path, the create menu and ticking works pass, and six public pages still fit.
