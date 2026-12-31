@@ -262,7 +262,7 @@ export default async function ArtistPage({ params }: { params: Promise<{ id: str
         <h2 id="public">Public page</h2>
         {artist.page.slug ? (
           <p>
-            <Link href={`/artist/${artist.page.slug}`}>See the page</Link>
+            <Link href={`/artist/${artist.page.slug}`}>See the page</Link> · <Link href={`/app/share?type=artist&id=${artist.id}`}>Links to share</Link>
             {artist.page.others.length > 0 && <span className="hint"> · Also shown by {artist.page.others.join(", ")}</span>}
           </p>
         ) : (

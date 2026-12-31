@@ -20,6 +20,7 @@ export const metadata: Metadata = { title: "Work · Gallery OS" };
 interface Link_ {
   code: string;
   url: string;
+  channel: string | null;
 }
 
 /**
@@ -39,12 +40,13 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
     throw e;
   }
-  const [artists, links, held, offers] = await Promise.all([
+  const [artists, shared, held, offers] = await Promise.all([
     can("inventory.work.write") ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
     api<Link_[]>(`/v1/short-links?target_type=artwork&target_id=${work.id}`, tenant),
     can("sales.hold.write") ? api<{ holds: Hold[]; waitlist: Waiting[] }>(`/v1/holds?artwork_id=${work.id}`, tenant) : null,
     can("sales.offer.write") ? api<{ offers: Offer[] }>(`/v1/offers?artwork_id=${work.id}`, tenant) : null,
   ]);
+  const links = shared.filter((l) => l.channel === "wall"); // the others are on the page of links to share
   const qr = links[0] ? await api<string>(`/v1/short-links/${links[0].code}/qr.svg`, tenant) : null;
   const publicUrl = `/artwork/${work.slug}`;
 
@@ -78,7 +80,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         {work.places.length ? work.places.map((p) => (work.edition_size > 1 ? `${p.name} (${p.copies})` : p.name)).join(", ") : "not recorded yet"}
       </p>
       <p>
-        <Link href={`/app/inventory/${work.id}/links`}>Videos and links</Link>, for its public page and its label
+        <Link href={`/app/inventory/${work.id}/links`}>Videos and links</Link>, for its public page and its label · <Link href={`/app/share?type=artwork&id=${work.id}`}>Links to share</Link>
       </p>
       <p>
         <Link href={`/app/inventory/${work.id}/history`}>History</Link>: its shows, invoices and changes

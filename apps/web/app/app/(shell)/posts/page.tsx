@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { POST_TYPES } from "../../../(public)/post-card";
 import { api, getContext } from "../../../../lib/console";
+import { ActionForm } from "../../action-form";
+import { setAutomatic } from "./actions";
 
 export const metadata: Metadata = { title: "Posts · Gallery OS" };
 
@@ -26,7 +28,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   if (!gallery?.may_draft_posts) redirect("/app");
   const asked = (await searchParams).status;
   const status = asked && asked in TABS ? (asked as keyof typeof TABS) : "live";
-  const posts = await api<Row[]>(`/v1/posts?status=${status}`, { tenant: gallery.id });
+  const [posts, automatic] = await Promise.all([api<Row[]>(`/v1/posts?status=${status}`, { tenant: gallery.id }), api<{ on: boolean }>("/v1/posts/automatic", { tenant: gallery.id })]);
   return (
     <>
       <div className="page-head">
@@ -79,6 +81,21 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           <p>{status === "live" ? "Publishing a work or a show makes a post by itself. Write your own to say more." : "No posts in this list."}</p>
         </section>
       )}
+      <section className="card stack" aria-labelledby="automatic">
+        <h2 id="automatic">Automatic posts: {automatic.on ? "on" : "off"}</h2>
+        <p>
+          {automatic.on
+            ? "When you publish a work or a show, and on the day of an opening, Gallery OS posts it for you. All new works of a day share one post."
+            : "Publishing a work or a show makes no post. You can still write your own."}
+        </p>
+        {gallery.permissions.includes("marketing.post.publish") && (
+          <ActionForm action={setAutomatic.bind(null, !automatic.on)}>
+            <button type="submit" className="button-quiet">
+              {automatic.on ? "Switch off" : "Switch on"}
+            </button>
+          </ActionForm>
+        )}
+      </section>
     </>
   );
 }

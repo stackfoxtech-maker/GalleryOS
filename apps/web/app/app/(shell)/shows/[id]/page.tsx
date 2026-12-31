@@ -83,6 +83,12 @@ export default async function ShowPage({ params, searchParams }: { params: Promi
         </ActionForm>
       )}
 
+      {show.published && (
+        <p>
+          <Link href={`/app/share?type=show&id=${show.id}`}>Links and QR codes to share</Link>
+        </p>
+      )}
+
       <section className="card stack" aria-labelledby="works">
         <h2 id="works">Works ({show.works.length})</h2>
         {show.works.length > 0 && gallery.permissions.includes("catalogue.publication.write") && (

@@ -9,6 +9,10 @@ export interface Story {
   code: string;
   gallery: { name: string; slug: string | null; phone: string | null };
   target: { type: "artwork" | "artist" | "show" | "gallery"; id: string };
+  /** The public page of what the link is to, while it has one. */
+  page: string | null;
+  channel: string | null;
+  placement: string | null;
   tag?: { verdict: Verdict };
   /** Present when the link is to a published work. */
   artwork?: {
@@ -29,7 +33,7 @@ export type Lang = "en" | "hi";
 
 const TEXT: Record<
   Lang,
-  { status: Record<string, string>; onRequest: string; ask: string; artist: string; about: string; thanks: string; askGallery: string; gallery: string; call: string; media: Words; tags: Record<Verdict, string> }
+  { status: Record<string, string>; onRequest: string; ask: string; artist: string; about: string; thanks: string; askGallery: string; gallery: string; page: string; call: string; media: Words; tags: Record<Verdict, string> }
 > = {
   en: {
     status: { on_hold: "On hold", reserved: "Reserved", sold: "Sold", on_loan: "On loan", not_for_sale: "Not for sale" },
@@ -40,6 +44,7 @@ const TEXT: Record<
     thanks: "Thank you for scanning",
     askGallery: "This has no page yet. The gallery can tell you more.",
     gallery: "See the gallery",
+    page: "Open the page",
     call: "Call {phone}",
     media: ENGLISH,
     // The bible (§16.8) requires saying that a tag proves the tag, not the artwork.
@@ -60,6 +65,7 @@ const TEXT: Record<
     thanks: "स्कैन करने के लिए धन्यवाद",
     askGallery: "इसका पेज अभी नहीं है। गैलरी आपको और बता सकती है।",
     gallery: "गैलरी देखें",
+    page: "पेज खोलें",
     call: "{phone} पर कॉल करें",
     media: { play: "चलाएँ", from: "यह {site} से चलता है, जो कुकी लगा सकता है।", open: "{site} पर खोलें", transcript: "लिखित रूप पढ़ें" },
     tags: {
@@ -132,7 +138,15 @@ export function StoryView({ story, first }: { story: Story; first: Lang }) {
       ) : (
         <>
           <h1>{t.thanks}</h1>
-          <p>{t.askGallery}</p>
+          {story.page ? (
+            <p>
+              <a href={story.page} className="button">
+                {t.page}
+              </a>
+            </p>
+          ) : (
+            <p>{t.askGallery}</p>
+          )}
           {story.gallery.slug && (
             <p>
               <a href={`/g/${story.gallery.slug}`} className="button">

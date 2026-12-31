@@ -145,6 +145,23 @@ export class PostsService {
     });
   }
 
+  automatic(actor: Actor) {
+    return this.db.tx(actor, async (tx) => {
+      await this.drafter(tx);
+      return (await tx.query("SELECT auto_posts AS on FROM tenants WHERE id = app_tenant()")).rows[0] as { on: boolean };
+    });
+  }
+
+  /** What is published while they are off is not announced later. */
+  setAutomatic(actor: Actor, on: boolean) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, KEY);
+      await tx.query("UPDATE tenants SET auto_posts = $1 WHERE id = app_tenant()", [on]);
+      await audit(tx, on ? "post.automatic_on" : "post.automatic_off", "tenant", actor.tenantId!);
+      return { on };
+    });
+  }
+
   private async drafter(tx: Tx) {
     if (!(await mayDraft(tx, KEY))) await requirePermission(tx, KEY);
   }

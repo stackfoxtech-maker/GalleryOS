@@ -12,6 +12,13 @@ export async function startPost(from: "artwork_id" | "show_id", id: string, _: F
   redirect(`/app/posts/${res.data!.id}`);
 }
 
+export async function setAutomatic(on: boolean, _: FormState): Promise<FormState> {
+  const res = await send("/v1/posts/automatic", "PUT", { on });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app/posts");
+  return { saved: on ? "Automatic posts are on." : "Automatic posts are off." };
+}
+
 async function change(id: string, path: string, method: string, body: unknown, saved: string): Promise<FormState> {
   const res = await send(`/v1/posts/${id}${path}`, method, body);
   if (res.error) return { error: res.error };

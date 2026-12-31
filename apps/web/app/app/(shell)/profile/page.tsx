@@ -80,6 +80,7 @@ export default async function ProfilePage() {
         <p className="row-actions">
           <Link href="/app/profile/preview">Preview</Link>
           {p.state === "published" && <Link href={`/g/${p.slug}`}>See the public page</Link>}
+          <Link href="/app/share">Links and QR codes to share</Link>
         </p>
       </div>
       <section className="card stack" aria-labelledby="state">

@@ -30,6 +30,8 @@ const WORDS: Record<string, string> = {
   "offer.accept": "agreed on an offer",
   "offer.decline": "closed an offer with a no",
   "offer.expire": "ended an offer that ran out",
+  "post.automatic_on": "switched automatic posts on for",
+  "post.automatic_off": "switched automatic posts off for",
   "file.add": "added a file to",
   "file.remove": "removed a file from",
   "artist.contact": "changed the contact of artist",

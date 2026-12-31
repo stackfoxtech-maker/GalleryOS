@@ -41,8 +41,8 @@ GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;
 SET LOCAL ROLE app;
 
 -- A visitor: no tenant set.
-SELECT results_eq($$SELECT gallery_name, target_type FROM open_short_link('AAAA2222', 'qr', false)$$,
-                  $$VALUES ('Gallery A', 'artwork')$$, 'a visitor opens a link without a tenant');
+SELECT results_eq($$SELECT gallery_name, target_type, channel, placement FROM open_short_link('AAAA2222', 'qr', false)$$,
+                  $$VALUES ('Gallery A', 'artwork', 'wall', 'label')$$, 'a visitor opens a link without a tenant, and the page knows where it was put');
 SELECT is_empty($$SELECT * FROM open_short_link('ZZZZ9999', 'qr', false)$$, 'an unknown code opens nothing');
 SELECT is_empty($$SELECT * FROM open_short_link('BBBB3333', 'qr', false)$$,
                 'a suspended gallery''s links open nothing');

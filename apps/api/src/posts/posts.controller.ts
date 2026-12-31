@@ -32,6 +32,19 @@ export class PostsController {
     return this.posts.create(actor, { artwork_id: body?.artwork_id ? uuid("artwork_id", body.artwork_id) : null, show_id: body?.show_id ? uuid("show_id", body.show_id) : null });
   }
 
+  /** FED-008: the posts that publishing makes by itself. */
+  @Get("automatic")
+  @Header("Cache-Control", "no-store")
+  automatic(@CurrentActor() actor: Actor) {
+    return this.posts.automatic(actor);
+  }
+
+  @Put("automatic")
+  setAutomatic(@CurrentActor() actor: Actor, @Body() body: Json) {
+    if (typeof body?.on !== "boolean") invalid("on must be true or false");
+    return this.posts.setAutomatic(actor, body!.on as boolean);
+  }
+
   @Get(":id")
   @Header("Cache-Control", "no-store")
   get(@CurrentActor() actor: Actor, @Param("id") id: string) {

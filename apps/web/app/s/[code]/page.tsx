@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { CHANNELS, tagged } from "../../../lib/channels";
 import { StoryView, type Story } from "./story";
 
 interface Props {
@@ -14,7 +15,7 @@ export const metadata: Metadata = { robots: { index: false } };
  * S-PUB-18: what a visitor sees after scanning a wall label or tapping a tag. Every open is recorded,
  * so nothing here is cached.
  * A published work tells its story; anything else shows only the gallery and how to reach it (S-INV-08).
- * shortcut: artist and show codes show the gallery; their own stories come when links can belong to them.
+ * A link that was pressed on a screen, or that leads to an artist, a show or the gallery, goes on to the public page.
  */
 export default async function StoryPage({ params, searchParams }: Props) {
   const [{ code }, { src, e, c, lang }, requestHeaders] = await Promise.all([params, searchParams, headers()]);
@@ -27,6 +28,8 @@ export default async function StoryPage({ params, searchParams }: Props) {
   });
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error(`story ${code}: API returned ${res.status}`);
+  const story = (await res.json()) as Story;
+  if (story.page && !story.tag && (story.target.type !== "artwork" || CHANNELS[story.channel ?? ""]?.online)) redirect(tagged(story.page, story));
   // A label printed in Hindi opens in Hindi; otherwise the phone's own language decides.
-  return <StoryView story={(await res.json()) as Story} first={/^hi\b/i.test(lang ?? requestHeaders.get("accept-language") ?? "") ? "hi" : "en"} />;
+  return <StoryView story={story} first={/^hi\b/i.test(lang ?? requestHeaders.get("accept-language") ?? "") ? "hi" : "en"} />;
 }

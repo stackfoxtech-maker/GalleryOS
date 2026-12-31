@@ -1,7 +1,7 @@
 -- Posts, system posts, follows and reactions (S-MKT-07, S-PUB-14, S-PUB-15).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(30);
+SELECT plan(34);
 
 INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000001a1', 'one@posts.test'), ('00000000-0000-0000-0000-0000000001a2', 'two@posts.test');
 INSERT INTO tenants (id, name, slug, status) VALUES
@@ -79,6 +79,26 @@ SELECT is_empty($$SELECT 1 FROM listed_posts WHERE type = 'new_works' AND tenant
 UPDATE posts SET status = 'removed' WHERE type = 'new_works';
 UPDATE artworks SET published_at = now() WHERE inventory_no = 'A-3';
 SELECT is_empty($$SELECT 1 FROM listed_posts WHERE type = 'new_works' AND tenant_id = app_tenant()$$, 'a removed day stays removed');
+
+-- FED-008: a gallery that has switched the automatic posts off.
+SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000b', true);
+UPDATE tenants SET auto_posts = false WHERE id = app_tenant();
+INSERT INTO artists (id, tenant_id, name) VALUES ('00000000-0000-0000-0000-0000000006b0', app_tenant(), 'Artist B');
+INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, status, published_at) VALUES
+    ('00000000-0000-0000-0000-0000000007b1', app_tenant(), '00000000-0000-0000-0000-0000000006b0', 'B-1', 'test-b-1', 'One', 'available', NULL),
+    ('00000000-0000-0000-0000-0000000007b2', app_tenant(), '00000000-0000-0000-0000-0000000006b0', 'B-2', 'test-b-2', 'Two', 'available', NULL);
+INSERT INTO exhibitions (id, tenant_id, slug, title, starts_on, ends_on, opening_at, venue_name, venue_address, venue_city)
+VALUES ('00000000-0000-0000-0000-0000000005b1', app_tenant(), 'test-show-b1', 'Show B', today_in('Asia/Kolkata'), today_in('Asia/Kolkata') + 5, now(), 'Hall', '9 Road', 'Goa');
+UPDATE artworks SET published_at = now() WHERE inventory_no = 'B-1';
+UPDATE exhibitions SET published_at = now();
+SELECT tend_feed();
+SELECT is_empty('SELECT 1 FROM posts', 'nothing is posted by itself while the switch is off');
+UPDATE tenants SET auto_posts = true WHERE id = app_tenant();
+SELECT is_empty('SELECT 1 FROM posts', 'switching it on announces nothing from before');
+UPDATE artworks SET published_at = now() WHERE inventory_no = 'B-2';
+SELECT results_eq('SELECT artwork_id FROM post_works', $$VALUES ('00000000-0000-0000-0000-0000000007b2'::uuid)$$, 'the next work is announced');
+SELECT tend_feed();
+SELECT is((SELECT count(*)::int FROM posts WHERE type = 'opening_tonight'), 1, 'and so is an opening today');
 RESET ROLE;
 UPDATE tenants SET status = 'suspended' WHERE id = '00000000-0000-0000-0000-00000000000a';
 SELECT is_empty($$SELECT 1 FROM listed_posts WHERE tenant_id = '00000000-0000-0000-0000-00000000000a'$$, 'a suspended gallery''s posts leave the feed');
