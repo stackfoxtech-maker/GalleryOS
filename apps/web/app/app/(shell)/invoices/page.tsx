@@ -6,15 +6,15 @@ import { day, KIND_LABELS, money, STATUS_LABELS, type Invoice } from "./invoice"
 
 export const metadata: Metadata = { title: "Invoices · Gallery OS" };
 
-type Row = Pick<Invoice, "id" | "kind" | "number" | "status" | "buyer_name" | "total_minor" | "due_on" | "issued_at"> & { created_at: string };
+type Row = Pick<Invoice, "id" | "kind" | "number" | "status" | "buyer_name" | "total_minor" | "due_on" | "issued_at"> & { created_at: string; paid_minor: number | null; overdue: boolean };
 
-/** S-SAL-02 invoices. shortcut: due, overdue and paid totals, ageing and reminders come with payments. */
+/** S-SAL-02 invoices. shortcut: no ageing buckets or automatic reminders. */
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ kind?: string; status?: string; before?: string }> }) {
   const { gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
   if (!gallery || !(can("sales.invoice.draft") || can("finance.report.read"))) redirect("/app");
   const { kind, status, before } = await searchParams;
-  const query = new URLSearchParams(Object.entries({ kind, status, before }).filter((e): e is [string, string] => Boolean(e[1])));
+  const query = new URLSearchParams(Object.entries({ kind, status: status === "overdue" ? "" : status, overdue: status === "overdue" ? "1" : "", before }).filter((e): e is [string, string] => Boolean(e[1])));
   const { invoices, next } = await api<{ invoices: Row[]; next: string | null }>(`/v1/invoices?${query}`, { tenant: gallery.id });
 
   return (
@@ -44,7 +44,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         </label>
         <select id="status" name="status" defaultValue={status ?? ""}>
           <option value="">Any status</option>
-          {(["draft", "issued", "cancelled"] as const).map((s) => (
+          <option value="overdue">Overdue</option>
+          {(["draft", "issued", "part_paid", "paid", "cancelled"] as const).map((s) => (
             <option key={s} value={s}>
               {STATUS_LABELS[s]}
             </option>
@@ -74,7 +75,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 </td>
                 <td>{i.buyer_name}</td>
                 <td>{money(i.total_minor)}</td>
-                <td>{STATUS_LABELS[i.status]}</td>
+                <td>
+                  {STATUS_LABELS[i.status]}
+                  {i.status === "part_paid" && `, ${money(i.total_minor - i.paid_minor!)} owed`}
+                  {i.overdue && <span className="error"> Overdue since {day(i.due_on!)}</span>}
+                </td>
                 <td>{day(i.issued_at ?? i.created_at)}</td>
               </tr>
             ))}
@@ -88,7 +93,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       )}
       {next && (
         <p>
-          <Link href={`/app/invoices?${new URLSearchParams({ ...Object.fromEntries(query), before: next })}`}>More documents</Link>
+          <Link href={`/app/invoices?${new URLSearchParams({ ...(kind && { kind }), ...(status && { status }), before: next })}`}>More documents</Link>
         </p>
       )}
     </>

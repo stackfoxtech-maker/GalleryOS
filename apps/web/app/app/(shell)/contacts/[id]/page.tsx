@@ -18,7 +18,7 @@ interface Details extends Contact {
 
 interface Entry {
   id: string;
-  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note";
+  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note" | "payment" | "refund";
   at: string;
   body: string | null;
   artwork: string | null;
@@ -40,6 +40,8 @@ const KINDS: Record<Entry["kind"], string> = {
   proforma: "Proforma",
   tax_invoice: "Invoice",
   credit_note: "Credit note",
+  payment: "Paid",
+  refund: "Refunded",
 };
 
 /** S-CRM-02 contact 360. shortcut: no views, offers, owned works, relationships, important dates or PAN yet. */

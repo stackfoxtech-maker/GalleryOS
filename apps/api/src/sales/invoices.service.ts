@@ -7,7 +7,8 @@ import { checkContact, VISIBLE } from "../crm/contacts.service.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
-import { documentNumber, financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
+import { nextNumber, post } from "../finance/ledger.js";
+import { financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
 import { copyRow, LIVE, syncAvailability } from "./availability.js";
 
 export const KINDS = ["quote", "proforma", "tax_invoice"] as const;
@@ -31,7 +32,15 @@ export interface InvoiceInput {
   place_of_supply: string | null;
   due_on: string | null;
   terms: string | null;
+  schedule: Instalment[];
   lines: LineInput[];
+}
+
+/** FIN-007/010: a deposit, a milestone or the balance. */
+export interface Instalment {
+  label: string;
+  due_on: string;
+  amount_minor: number;
 }
 
 interface Invoice {
@@ -51,6 +60,11 @@ interface Invoice {
   place_of_supply: string | null;
   total_minor: number;
   due_on: string | null;
+  schedule: Instalment[];
+  taxable_minor: number;
+  cgst_minor: number;
+  sgst_minor: number;
+  igst_minor: number;
   version: number;
 }
 
@@ -74,7 +88,7 @@ interface Settings {
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const HEADER = `i.id, i.kind, i.status, i.supply_type, i.location_id, i.gstin, i.fy, i.number, i.supplier_name, i.supplier_address, i.buyer_name,
   i.buyer_address, i.buyer_gstin, i.buyer_tax_id_kind, i.place_of_supply, i.lut_number, i.currency, i.taxable_minor, i.cgst_minor, i.sgst_minor,
-  i.igst_minor, i.tax_minor, i.total_minor, i.due_on::text, i.terms, i.payment_details, i.reference_id, i.issued_at, i.created_at, i.version`;
+  i.igst_minor, i.tax_minor, i.total_minor, i.due_on::text, i.terms, i.schedule, i.payment_details, i.reference_id, i.issued_at, i.created_at, i.version`;
 // An issued document keeps the contact it was made for; after a merge that record points to the one kept.
 const FROM = `invoices i JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)`;
 const MAX_MINOR = 1e15;
@@ -86,21 +100,23 @@ const defaultHsn = (category: string) => (category === "painting" || category ==
  * S-SAL-02/03: quotes, proformas, tax invoices and credit notes.
  * A draft's tax is worked out afresh each time it is shown and when it is issued, so it always uses today's rate;
  * an issued document never changes again (the database refuses it).
- * shortcut: INR only, whole credit notes only, no margin scheme, e-invoice number, deposits, reminders or
- * sending by email; payments and receipts come with S-SAL-04.
+ * shortcut: INR only, whole credit notes only, no margin scheme, e-invoice number, reminders or sending by email.
  */
 @Injectable()
 export class InvoicesService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { kind: string | null; status: string | null; before: string | null }) {
+  list(actor: Actor, filter: { kind: string | null; status: string | null; overdue: boolean; before: string | null }) {
     return this.db.tx(actor, async (tx) => {
       const limited = await this.reader(tx);
       const { rows } = await tx.query(
-        `SELECT i.id, i.kind, i.number, i.status, i.buyer_name, i.total_minor, i.currency, i.due_on::text, i.issued_at, i.created_at
+        `SELECT i.id, i.kind, i.number, i.status, i.buyer_name, i.total_minor, i.currency, i.due_on::text, i.issued_at, i.created_at,
+                i.kind = 'tax_invoice' AND i.status IN ('issued','part_paid') AND i.due_on < $5::date AS overdue,
+                CASE WHEN i.kind = 'tax_invoice' THEN invoice_paid(i.id) END AS paid_minor
            FROM ${FROM} WHERE ${VISIBLE("$1")} AND ($2::text IS NULL OR i.kind = $2) AND ($3::text IS NULL OR i.status = $3) AND ($4::uuid IS NULL OR i.id < $4)
+            AND (NOT $6 OR (i.kind = 'tax_invoice' AND i.status IN ('issued','part_paid') AND i.due_on < $5::date))
           ORDER BY i.id DESC LIMIT 51`,
-        [limited, filter.kind, filter.status, filter.before],
+        [limited, filter.kind, filter.status, filter.before, today(), filter.overdue],
       );
       const page = rows.slice(0, 50);
       return { invoices: page, next: rows.length > 50 ? page.at(-1)!.id : null };
@@ -127,7 +143,14 @@ export class InvoicesService {
             [id],
           )
         ).rows;
-        return { ...invoice, lines, flags, place: placeName(invoice.place_of_supply) };
+        const payments = (
+          await tx.query(
+            `SELECT p.id, p.receipt_number, p.method, p.amount_minor, p.received_on::text, coalesce((SELECT sum(amount_minor) FROM refunds WHERE payment_id = p.id), 0)::bigint AS refunded_minor
+               FROM payments p WHERE p.invoice_id = $1 AND p.status IN ('captured','refunded') ORDER BY p.received_on, p.id`,
+            [id],
+          )
+        ).rows;
+        return { ...invoice, lines, flags, payments, place: placeName(invoice.place_of_supply) };
       }
       const lines = await this.lines(tx, id);
       const now = await this.compute(tx, invoice, lines);
@@ -188,8 +211,8 @@ export class InvoicesService {
       }
       await tx.query(
         `UPDATE invoices SET location_id = $2, gstin = $3, supply_type = $4, buyer_name = $5, buyer_address = $6, buyer_gstin = $7, place_of_supply = $8,
-                due_on = $9, terms = $10 WHERE id = $1`,
-        [id, input.location_id, location.gstin, input.supply_type, input.buyer_name, input.buyer_address, input.buyer_gstin, input.place_of_supply, input.due_on, input.terms],
+                due_on = $9, terms = $10, schedule = $11 WHERE id = $1`,
+        [id, input.location_id, location.gstin, input.supply_type, input.buyer_name, input.buyer_address, input.buyer_gstin, input.place_of_supply, input.due_on, input.terms, JSON.stringify(input.schedule)],
       );
       await tx.query("DELETE FROM invoice_lines WHERE invoice_id = $1 AND NOT id = ANY ($2::uuid[])", [id, input.lines.flatMap((l) => l.id ?? [])]);
       for (const [position, l] of input.lines.entries()) {
@@ -270,11 +293,11 @@ export class InvoicesService {
 
       const sale = invoice.kind === "tax_invoice";
       const pan = await this.buyerPan(tx, invoice, now.totals.total_minor);
-      const number = await this.nextNumber(tx, now.gstin, now.fy, invoice.kind);
+      const number = await nextNumber(tx, now.gstin, now.fy, invoice.kind);
       await this.writeTotals(tx, invoice, now);
       await tx.query(
         `UPDATE invoices i SET status = 'issued', number = $2, issued_at = now(), supplier_name = $3, supplier_address = l.address, payment_details = $4,
-                lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce(i.due_on, $8::date + $9::int)
+                lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce((i.schedule -> -1 ->> 'due_on')::date, i.due_on, $8::date + $9::int)
            FROM locations l WHERE i.id = $1 AND l.id = i.location_id`,
         [
           id, number, now.settings.legal_name, now.settings.payment_details, now.lut, pan.needed ? pan.kind : null,
@@ -282,6 +305,8 @@ export class InvoicesService {
         ],
       );
       if (sale) {
+        const t = now.totals;
+        await post(tx, "invoice", id, today(), { receivable: t.total_minor, sales: -t.taxable_minor, cgst: -t.cgst_minor, sgst: -t.sgst_minor, igst: -t.igst_minor });
         for (const l of lines.filter((x) => x.edition_id)) {
           await tx.query("UPDATE holds h SET released_at = now(), release_reason = 'sold' WHERE h.edition_id = $1 AND h.released_at IS NULL", [l.edition_id]);
         }
@@ -294,14 +319,14 @@ export class InvoicesService {
 
   /**
    * Cancels an issued invoice with a credit note for all of it, at the tax it was issued with, and puts its works
-   * back on sale. The two documents both stay.
+   * back on sale. The two documents both stay. Money already paid is then owed back to the buyer: see refunds.
    */
   credit(actor: Actor, id: string, reason: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "sales.creditnote.issue");
       const invoice = await this.lock(tx, id);
-      if (invoice.kind !== "tax_invoice" || invoice.status !== "issued") {
-        throw new Problem(409, "not_creditable", "This document cannot be credited", "Only an issued, unpaid tax invoice can");
+      if (invoice.kind !== "tax_invoice" || !["issued", "part_paid", "paid"].includes(invoice.status)) {
+        throw new Problem(409, "not_creditable", "This document cannot be credited", "Only an issued tax invoice can, once");
       }
       const works = await this.lockWorks(tx, await this.lines(tx, id));
       const note = uuidv7();
@@ -320,8 +345,11 @@ export class InvoicesService {
                 cgst_minor, sgst_minor, igst_minor FROM invoice_lines WHERE invoice_id = $2`,
         [note, id],
       );
-      const number = await this.nextNumber(tx, invoice.gstin, fy, "credit_note");
+      const number = await nextNumber(tx, invoice.gstin, fy, "credit_note");
       await tx.query("UPDATE invoices SET status = 'issued', number = $2, issued_at = now() WHERE id = $1", [note, number]);
+      await post(tx, "invoice", note, today(), {
+        receivable: -invoice.total_minor, sales: invoice.taxable_minor, cgst: invoice.cgst_minor, sgst: invoice.sgst_minor, igst: invoice.igst_minor,
+      });
       await tx.query("UPDATE invoice_lines SET open_sale = false WHERE invoice_id = $1", [id]);
       await tx.query("UPDATE invoices SET status = 'cancelled' WHERE id = $1", [id]);
       await tx.query("UPDATE artworks SET status = 'available', version = version + 1, updated_at = now() WHERE id = ANY ($1::uuid[]) AND status = 'sold'", [works]);
@@ -474,6 +502,9 @@ export class InvoicesService {
       !settings.legal_name && "Add the gallery's legal name in Settings",
       !location.address && "Add the gallery location's address in Settings",
       totals.total_minor === 0 && lines.length > 0 && "The total is zero",
+      invoice.schedule.length > 0 &&
+        invoice.schedule.reduce((n, s) => n + s.amount_minor, 0) !== totals.total_minor &&
+        "The payment schedule does not add up to the total",
     );
     // Over the discount limit only someone who may approve discounts can issue (§6.7). A price below the work's own counts as a discount.
     const listed = new Map(
@@ -548,15 +579,5 @@ export class InvoicesService {
       "UPDATE invoices SET gstin = $2, fy = $3, taxable_minor = $4, cgst_minor = $5, sgst_minor = $6, igst_minor = $7, version = version + 1 WHERE id = $1",
       [invoice.id, now.gstin, now.fy, t.taxable_minor, t.cgst_minor, t.sgst_minor, t.igst_minor],
     );
-  }
-
-  /** AC-06: the next number, with no gap: the row stays locked until this issue commits, and a failed one gives it back. */
-  private async nextNumber(tx: Tx, gstin: string | null, fy: string, kind: string): Promise<string> {
-    const { rows } = await tx.query<{ n: number }>(
-      `INSERT INTO invoice_series (tenant_id, gstin, fy, kind, next_no) VALUES (app_tenant(), coalesce($1, ''), $2, $3, 2)
-       ON CONFLICT (tenant_id, gstin, fy, kind) DO UPDATE SET next_no = invoice_series.next_no + 1 RETURNING next_no - 1 AS n`,
-      [gstin, fy, kind],
-    );
-    return documentNumber(kind, fy, rows[0]!.n);
   }
 }

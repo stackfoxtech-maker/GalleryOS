@@ -37,6 +37,7 @@ export interface Invoice {
   total_minor: number;
   due_on: string | null;
   terms: string | null;
+  schedule: { label: string; due_on: string; amount_minor: number }[];
   payment_details: string | null;
   issued_at: string | null;
   version: number;
@@ -48,6 +49,8 @@ export interface Invoice {
   credit_note_number: string | null;
   lines: InvoiceLine[];
   flags: { code: string; status: string }[];
+  /** Issued documents only. */
+  payments?: { id: string; receipt_number: string; method: string; amount_minor: number; refunded_minor: number; received_on: string }[];
 }
 
 /** What a draft also comes with: everything its editor needs, and what still stops it from being issued. */

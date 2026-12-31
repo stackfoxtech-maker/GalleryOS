@@ -130,6 +130,26 @@ export function Editor({ draft, canDraft, canIssue }: { draft: Draft; canDraft: 
               <LineFields key={line.id} i={i} line={line} rates={draft.rates} />
             ))}
             <LineFields key={`new-${draft.lines.length}`} i={draft.lines.length} rates={draft.rates} />
+            <details className="field" open={draft.schedule.length > 0}>
+              <summary>Pay in parts: a deposit, milestones, the balance</summary>
+              {[0, 1, 2, 3].map((i) => (
+                <div className="grid-3" key={i}>
+                  <div className="field">
+                    <label htmlFor={`pay-${i}-label`}>Payment {i + 1}</label>
+                    <input id={`pay-${i}-label`} name={`pay-${i}-label`} defaultValue={draft.schedule[i]?.label} maxLength={60} placeholder={i === 0 ? "Deposit" : "Balance"} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`pay-${i}-due`}>Due</label>
+                    <input id={`pay-${i}-due`} name={`pay-${i}-due`} type="date" defaultValue={draft.schedule[i]?.due_on} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`pay-${i}-amount`}>Amount with GST (₹)</label>
+                    <input id={`pay-${i}-amount`} name={`pay-${i}-amount`} inputMode="decimal" defaultValue={draft.schedule[i] && rupees(draft.schedule[i]!.amount_minor)} />
+                  </div>
+                </div>
+              ))}
+              <p className="hint">Together they must make the total.</p>
+            </details>
             <div className="field">
               <label htmlFor="terms">Delivery and other terms</label>
               <textarea id="terms" name="terms" rows={3} defaultValue={draft.terms ?? ""} maxLength={2000} />

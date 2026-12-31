@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { creditInvoice, duplicateInvoice } from "../actions";
-import { KIND_LABELS, STATUS_LABELS, type Draft, type Invoice } from "../invoice";
+import { day, KIND_LABELS, money, STATUS_LABELS, type Draft, type Invoice } from "../invoice";
 import { Document } from "./document";
 import { Editor } from "./editor";
 import { PrintButton } from "./print-button";
@@ -24,6 +24,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
     throw e;
   }
   const kind = KIND_LABELS[invoice.kind];
+  const payments = invoice.payments ?? [];
+  const paid = payments.reduce((n, p) => n + p.amount_minor - p.refunded_minor, 0);
 
   return (
     <>
@@ -62,6 +64,36 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           </p>
           <Document invoice={invoice} />
           <div className="no-print">
+            {invoice.kind === "tax_invoice" && (
+              <section className="card stack" aria-labelledby="payments">
+                <h2 id="payments">Payments</h2>
+                <p>
+                  {invoice.status === "cancelled"
+                    ? paid > 0
+                      ? `${money(paid)} has to go back to the buyer.`
+                      : "Nothing is owed."
+                    : `${money(paid)} paid, ${money(invoice.total_minor - paid)} owed.`}
+                </p>
+                {payments.length > 0 && (
+                  <ul>
+                    {payments.map((p) => (
+                      <li key={p.id}>
+                        {can("finance.payment.record") || can("finance.report.read") ? <Link href={`/app/payments/${p.id}`}>{p.receipt_number}</Link> : p.receipt_number}:{" "}
+                        {money(p.amount_minor)} on {day(p.received_on)}
+                        {p.refunded_minor > 0 && `, ${money(p.refunded_minor)} refunded`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {can("finance.payment.record") && ["issued", "part_paid"].includes(invoice.status) && (
+                  <p>
+                    <Link href={`/app/payments/new?invoice=${invoice.id}`} className="button">
+                      Record a payment
+                    </Link>
+                  </p>
+                )}
+              </section>
+            )}
             {can("sales.invoice.draft") && invoice.kind !== "credit_note" && (
               <section className="card stack" aria-labelledby="copy">
                 <h2 id="copy">Copy to a new draft</h2>
@@ -80,10 +112,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 </ActionForm>
               </section>
             )}
-            {can("sales.creditnote.issue") && invoice.kind === "tax_invoice" && invoice.status === "issued" && (
+            {can("sales.creditnote.issue") && invoice.kind === "tax_invoice" && invoice.status !== "cancelled" && (
               <section className="card stack" aria-labelledby="credit">
                 <h2 id="credit">Cancel with a credit note</h2>
-                <p>Credits the whole invoice and puts its works back on sale. This cannot be undone.</p>
+                <p>Credits the whole invoice and puts its works back on sale. This cannot be undone.{paid > 0 && ` ${money(paid)} then has to go back to the buyer.`}</p>
                 <ActionForm action={creditInvoice.bind(null, invoice.id)}>
                   <div className="field">
                     <label htmlFor="reason">Reason, printed on the credit note</label>

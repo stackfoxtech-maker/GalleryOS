@@ -18,6 +18,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/inbox", label: "Inbox", permission: "crm.contact.read" },
   { href: "/app/holds", label: "Holds", permission: "sales.hold.write" },
   { href: "/app/invoices", label: "Invoices", permission: ["sales.invoice.draft", "finance.report.read"] },
+  { href: "/app/payments", label: "Payments", permission: ["finance.payment.record", "finance.report.read"] },
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
   { href: "/app/settings/finance", label: "Tax and invoicing", permission: "finance.tax.configure" },
   { href: "/app/settings/access", label: "Users and access", permission: "settings.access.manage" },

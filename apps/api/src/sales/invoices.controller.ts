@@ -5,11 +5,12 @@ import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { FOREIGN, STATES } from "../finance/tax.js";
 import { validGstin, validPan } from "../settings/tax-ids.js";
-import { InvoicesService, KINDS, STATUSES, type InvoiceInput, type LineInput } from "./invoices.service.js";
+import { InvoicesService, KINDS, STATUSES, type InvoiceInput, type Instalment, type LineInput } from "./invoices.service.js";
 
 type Body = Record<string, unknown> | undefined;
 const MAX_MINOR = 1e12; // ₹1,000 crore a piece
 const MAX_LINES = 100;
+const MAX_INSTALMENTS = 12;
 
 function line(value: unknown, i: number): LineInput {
   const l = (typeof value === "object" && value ? value : {}) as Record<string, unknown>;
@@ -21,6 +22,17 @@ function line(value: unknown, i: number): LineInput {
   const discount = int(`${at}: discount_minor`, l.discount_minor, 0, MAX_MINOR * 1000) ?? 0;
   if (discount > qty * unit) invalid(`${at}: the discount is more than the price`);
   return { id: l.id ? uuid(`${at}: id`, l.id) : null, description: text(`${at}: description`, l.description, 500, true)!, hsn, qty, unit_minor: unit, discount_minor: discount };
+}
+
+function schedule(value: unknown): Instalment[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_INSTALMENTS) invalid(`schedule must be a list of up to ${MAX_INSTALMENTS}`);
+  const found = value.map((v: unknown, i) => {
+    const s = (typeof v === "object" && v ? v : {}) as Record<string, unknown>;
+    const at = `instalment ${i + 1}`;
+    return { label: text(`${at}: label`, s.label, 60, true)!, due_on: calendarDay(`${at}: due_on`, s.due_on), amount_minor: int(`${at}: amount_minor`, s.amount_minor, 1, MAX_MINOR * 1000, true)! };
+  });
+  return found.sort((a, b) => a.due_on.localeCompare(b.due_on));
 }
 
 function invoice(body: Body): InvoiceInput {
@@ -39,6 +51,7 @@ function invoice(body: Body): InvoiceInput {
     place_of_supply: supply === "export" ? FOREIGN : place,
     due_on: body?.due_on ? calendarDay("due_on", body.due_on) : null,
     terms: text("terms", body?.terms, 2000),
+    schedule: schedule(body!.schedule),
     lines: (body!.lines as unknown[]).map(line),
   };
 }
@@ -51,10 +64,11 @@ export class InvoicesController {
 
   @Get()
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("before") before: unknown) {
+  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("overdue") overdue: unknown, @Query("before") before: unknown) {
     return this.invoices.list(actor, {
       kind: kind ? oneOf("kind", kind, [...KINDS, "credit_note"] as const) : null,
       status: status ? oneOf("status", status, STATUSES) : null,
+      overdue: Boolean(overdue),
       before: before ? uuid("before", before) : null,
     });
   }

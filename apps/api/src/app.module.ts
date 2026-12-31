@@ -23,6 +23,8 @@ import { HoldsController } from "./sales/holds.controller.js";
 import { HoldsService } from "./sales/holds.service.js";
 import { InvoicesController } from "./sales/invoices.controller.js";
 import { InvoicesService } from "./sales/invoices.service.js";
+import { PaymentsController } from "./sales/payments.controller.js";
+import { PaymentsService } from "./sales/payments.service.js";
 import { SettingsController } from "./settings/settings.controller.js";
 import { SettingsService } from "./settings/settings.service.js";
 import { TaxSettingsController } from "./settings/tax-settings.controller.js";
@@ -47,7 +49,8 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     HoldsController,
     TaxSettingsController,
     InvoicesController,
+    PaymentsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService],
 })
 export class AppModule {}

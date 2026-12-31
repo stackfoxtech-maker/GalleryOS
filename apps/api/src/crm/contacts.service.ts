@@ -154,6 +154,11 @@ export class ContactsService {
            UNION ALL
            SELECT i.id, i.kind, i.issued_at, i.number, NULL, NULL, NULL
              FROM invoices i WHERE i.status <> 'draft' AND i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
+           UNION ALL
+           SELECT m.id, m.kind, m.created_at, to_char(m.amount / 100.0, 'FM"₹"999999999999990.00') || ', ' || i.number, NULL, NULL, NULL
+             FROM (SELECT id, 'payment' AS kind, created_at, amount_minor AS amount, invoice_id FROM payments WHERE status IN ('captured','refunded')
+                   UNION ALL SELECT r.id, 'refund', r.created_at, r.amount_minor, p.invoice_id FROM refunds r JOIN payments p ON p.id = r.payment_id) m
+             JOIN invoices i ON i.id = m.invoice_id WHERE i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
          ) t ORDER BY at DESC, id DESC LIMIT 100`,
         [id],
       );

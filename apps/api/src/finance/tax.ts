@@ -44,7 +44,7 @@ export function lineTax(taxable: number, rateBps: number, mode: TaxMode): Tax {
   return { cgst: half, sgst: half, igst: 0 };
 }
 
-const PREFIX: Record<string, string> = { quote: "QT", proforma: "PI", tax_invoice: "INV", credit_note: "CN" };
+const PREFIX: Record<string, string> = { quote: "QT", proforma: "PI", tax_invoice: "INV", credit_note: "CN", receipt: "RCT" };
 
 /** The Indian financial year (April to March) of a day given as YYYY-MM-DD: '2026-27'. */
 export function financialYear(day: string): string {

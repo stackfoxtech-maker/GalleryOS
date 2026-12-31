@@ -106,6 +106,21 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
         </tbody>
       </table>
       <Totals invoice={i} inter={inter} />
+      {i.schedule.length > 0 && i.kind !== "credit_note" && (
+        <section aria-label="Payment schedule">
+          <h3>Payment schedule</h3>
+          <dl className="facts">
+            {i.schedule.map((s) => (
+              <div key={s.label + s.due_on} style={{ display: "contents" }}>
+                <dt>
+                  {s.label}, by {day(s.due_on)}
+                </dt>
+                <dd>{money(s.amount_minor)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       {i.terms && (
         <section aria-label={i.kind === "credit_note" ? "Reason" : "Terms"}>
           <h3>{i.kind === "credit_note" ? "Reason" : "Terms"}</h3>

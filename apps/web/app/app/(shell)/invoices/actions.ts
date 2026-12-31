@@ -29,6 +29,20 @@ function lines(form: FormData): { lines?: unknown[]; error?: string } {
   return { lines: found };
 }
 
+const INSTALMENTS = 4;
+/** The payment schedule: rows left blank are skipped. */
+function schedule(form: FormData): { schedule?: unknown[]; error?: string } {
+  const found: unknown[] = [];
+  for (let i = 0; i < INSTALMENTS; i++) {
+    const label = field(form, `pay-${i}-label`);
+    const amount = scaled(form, `pay-${i}-amount`, 100, `Payment ${i + 1}: amount`);
+    if (typeof amount === "string") return { error: amount };
+    if (!label && !amount) continue;
+    found.push({ label: label || `Payment ${i + 1}`, due_on: field(form, `pay-${i}-due`), amount_minor: amount });
+  }
+  return { schedule: found };
+}
+
 async function change(id: string, path: string, method: string, body: unknown, saved: string): Promise<FormState> {
   const res = await send(`/v1/invoices/${id}${path}`, method, body);
   if (res.error) return { error: res.error };
@@ -39,6 +53,8 @@ async function change(id: string, path: string, method: string, body: unknown, s
 export async function saveInvoice(id: string, _: FormState, form: FormData): Promise<FormState> {
   const parsed = lines(form);
   if (parsed.error) return { error: parsed.error };
+  const plan = schedule(form);
+  if (plan.error) return { error: plan.error };
   const place = field(form, "place_of_supply");
   return change(
     id,
@@ -54,6 +70,7 @@ export async function saveInvoice(id: string, _: FormState, form: FormData): Pro
       buyer_gstin: field(form, "buyer_gstin"),
       due_on: field(form, "due_on"),
       terms: field(form, "terms"),
+      schedule: plan.schedule,
       lines: parsed.lines,
     },
     "Saved.",
