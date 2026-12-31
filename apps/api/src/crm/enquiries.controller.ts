@@ -28,6 +28,7 @@ export class EnquiriesController {
       phone: phone("phone", body?.phone),
       message: text("message", body?.message, 2000, true)!,
       via: typeof body?.via === "string" ? normalizeCode(body.via) : null, // attribution only: a bad code is dropped
+      waitlist: body?.waitlist === true,
     });
   }
 

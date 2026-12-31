@@ -1,8 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACCESS_COOKIE, REFRESH_COOKIE, needsRefresh, refreshSession, sessionCookies, type Session } from "./lib/auth";
 
+/** S-PUB-03 "deleted returns 410", which a page cannot answer itself. Asked only when the page itself is opened, not when a link to it is prefetched. */
+async function archived(req: NextRequest): Promise<boolean> {
+  const slug = /^\/artwork\/([a-z0-9-]{1,60})$/.exec(req.nextUrl.pathname)?.[1];
+  if (!slug || (req.headers.get("sec-fetch-dest") ?? "document") !== "document") return false;
+  const res = await fetch(`${process.env.API_URL}/v1/public/artworks/${slug}`, { method: "HEAD", cache: "no-store" }).catch(() => null);
+  return res?.status === 410;
+}
+
 /** Console routes need a session; public pages only use one. Renews the access token shortly before it expires. */
 export async function proxy(req: NextRequest) {
+  if (await archived(req)) return NextResponse.rewrite(req.nextUrl, { status: 410 }); // the page says it in words
   if (!needsRefresh(req.cookies.get(ACCESS_COOKIE)?.value)) return NextResponse.next();
 
   const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;

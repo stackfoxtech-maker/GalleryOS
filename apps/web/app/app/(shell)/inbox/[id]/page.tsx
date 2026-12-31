@@ -38,7 +38,7 @@ export default async function EnquiryPage({ params, searchParams }: { params: Pr
   const [{ id }, { use }] = await Promise.all([params, searchParams]);
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("crm.contact.read")) redirect("/app");
-  let enquiry: Enquiry & { consents: Consent[]; thread_id: string | null };
+  let enquiry: Enquiry & { consents: Consent[]; thread_id: string | null; on_waitlist: boolean };
   try {
     enquiry = await api(`/v1/enquiries/${encodeURIComponent(id)}`, { tenant: gallery.id });
   } catch (e) {
@@ -61,6 +61,7 @@ export default async function EnquiryPage({ params, searchParams }: { params: Pr
       <h1>{contact.name}</h1>
       <p className="hint">
         {STAGE_LABELS[enquiry.stage]}
+        {enquiry.on_waitlist && " · On the waitlist"}
         {enquiry.first_reply_at ? ` · Replied ${when(enquiry.first_reply_at)}` : " · Not replied yet"}
         {thread?.waiting_since && ` · Waiting ${waited(thread.waiting_since).toLowerCase()}`}
         {thread?.spam && " · Spam"}

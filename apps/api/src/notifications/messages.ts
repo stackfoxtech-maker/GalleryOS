@@ -159,6 +159,18 @@ ${webUrl}/app/inventory/${h.artwork_id}
   };
 }
 
+/** To the first person on a waitlist, when a hold ran out. */
+export function workFree(w: { slug: string; artwork: string; artist: string; gallery: string; email: string }, webUrl: string): Email {
+  return {
+    to: [w.email],
+    subject: `Available again: ${line(w.artwork)}`,
+    text: `${line(w.artwork)} by ${line(w.artist)} at ${line(w.gallery)} is available again, and you are first on its waitlist. It is not held for you: tell the gallery if you still want it.
+
+${webUrl}/artwork/${w.slug}
+`,
+  };
+}
+
 export interface OfferDetails {
   id: string;
   artwork: string;

@@ -9,7 +9,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -53,6 +53,20 @@ async function hold(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
   );
   const to = rows[0] ? await staff(tx, "sales.hold.write", rows[0].owner_id) : [];
   return rows[0] && to.length ? holdEmail(rows[0], ended, to, config.publicWebUrl) : null;
+}
+
+/** S-SAL-01 "auto release and notify waitlist": the first who waits, when they have an account and can open the work. */
+async function waitlistFree(tx: Tx, id: string): Promise<Email | null> {
+  const row = (
+    await tx.query(
+      `SELECT w.slug, w.title AS artwork, w.artist_name AS artist, w.gallery_name AS gallery, f.email
+         FROM listed_works w, LATERAL (SELECT u.email, c.erasure_requested_at FROM waitlist q JOIN contacts c ON c.id = q.contact_id LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+                                         WHERE q.artwork_id = w.id ORDER BY q.id LIMIT 1) f
+        WHERE w.id = $1 AND w.status = 'available' AND f.email IS NOT NULL AND f.erasure_requested_at IS NULL`,
+      [id],
+    )
+  ).rows[0];
+  return row ? workFree(row, config.publicWebUrl) : null;
 }
 
 async function offer(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
@@ -104,6 +118,7 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
 
   "hold.expiring": (tx, id) => hold(tx, id, false),
   "hold.expired": (tx, id) => hold(tx, id, true),
+  "waitlist.free": waitlistFree,
   "offer.expiring": (tx, id) => offer(tx, id, false),
   "offer.expired": (tx, id) => offer(tx, id, true),
 

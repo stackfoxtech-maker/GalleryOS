@@ -15,6 +15,7 @@ const OPTIONAL: Record<string, MailKind> = {
   "thread.waiting": "reminders",
   "hold.expiring": "reminders",
   "hold.expired": "reminders",
+  "waitlist.free": "reminders",
   "offer.expiring": "reminders",
   "offer.expired": "reminders",
   "consignment.expiring": "reminders",

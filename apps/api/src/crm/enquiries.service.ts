@@ -23,6 +23,8 @@ export interface NewEnquiry {
   message: string;
   /** The short link the visitor came through, if any (LHB-009). */
   via: string | null;
+  /** Tell them when a work that is held, reserved or sold is free again. */
+  waitlist: boolean;
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Enquiry not found");
@@ -108,6 +110,13 @@ export class EnquiriesService {
         [ids.at(-1), contactId, work, input.via ? JSON.stringify({ link_id: input.via }) : null, input.message, input.name, input.phone, message],
       );
     }
+    if (input.waitlist) {
+      await tx.query(
+        `INSERT INTO waitlist (id, tenant_id, artwork_id, contact_id, added_by) SELECT gen_random_uuid(), app_tenant(), a.id, $2, app_user()
+           FROM artworks a WHERE a.id = ANY ($1::uuid[]) AND a.status IN ('on_hold','reserved','sold') ON CONFLICT (artwork_id, contact_id) DO NOTHING`,
+        [works, contactId],
+      );
+    }
     if (held) await hold(tx, message); // its email goes out when a moderator lets it through
     else if (!thread.spam) await emit(tx, "enquiry.received", ids[0]!, { artwork_id: works[0], contact_id: contactId });
     return { id: ids[0]!, thread_id: thread.id };
@@ -157,7 +166,8 @@ export class EnquiriesService {
   }
 
   private async find(tx: Tx, id: string) {
-    const { rows } = await tx.query(`SELECT ${ROW}, e.contact_id, (SELECT m.thread_id FROM messages m WHERE m.id = e.message_id) AS thread_id FROM ${FROM} WHERE e.id = $1 AND ${VISIBLE("$2")}`, [
+    const { rows } = await tx.query(`SELECT ${ROW}, e.contact_id, (SELECT m.thread_id FROM messages m WHERE m.id = e.message_id) AS thread_id,
+      EXISTS (SELECT 1 FROM waitlist w WHERE w.artwork_id = e.artwork_id AND w.contact_id = e.contact_id) AS on_waitlist FROM ${FROM} WHERE e.id = $1 AND ${VISIBLE("$2")}`, [
       id,
       await ownOnly(tx, "crm.contact.read"),
     ]);

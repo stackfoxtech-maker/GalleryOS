@@ -8,6 +8,7 @@ export interface EnquiryValues {
   email: string;
   phone: string;
   message: string;
+  waitlist: boolean;
   consent: boolean;
 }
 
@@ -36,6 +37,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     email: field("email").toLowerCase(),
     phone: field("phone"),
     message: field("message"),
+    waitlist: form.get("waitlist") === "yes",
     consent: form.get("consent") === "yes",
   };
   const sentTo = field("sent_to") || undefined;
@@ -82,6 +84,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
       name: values.name,
       phone: values.phone,
       message: values.message,
+      waitlist: values.waitlist,
       via: field("via") || undefined,
       share_contact: true,
       notice_version: NOTICE_VERSION,

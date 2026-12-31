@@ -1,7 +1,7 @@
 -- Artists, artworks and media: tenant walls, and what the public artwork page may reveal (S-PUB-03).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(14);
+SELECT plan(15);
 
 INSERT INTO tenants (id, name, slug) VALUES
     ('00000000-0000-0000-0000-00000000000a', 'Gallery A', 'gallery-a'),
@@ -18,11 +18,15 @@ INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, statu
     ('00000000-0000-0000-0000-0000000007a3', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000006a0',
      'A-3', 'asha-draft', 'Unpublished', 'available', 100, NULL, 'public', NULL),
     ('00000000-0000-0000-0000-0000000007a4', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000006a0',
-     'A-4', 'asha-archived', 'Archived', 'archived', 100, NULL, 'public', now()),
+     'A-4', 'asha-archived', 'Archived', 'archived', 100, NULL, 'public', NULL),
+    ('00000000-0000-0000-0000-0000000007a6', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000006a0',
+     'A-6', 'asha-never', 'Archived, never shown', 'archived', 100, NULL, 'public', NULL),
     ('00000000-0000-0000-0000-0000000007a5', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000006a0',
      'A-5', 'asha-sold', 'Sold', 'sold', 9999999, NULL, 'public', now()),
     ('00000000-0000-0000-0000-0000000007b1', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000006b0',
      'B-1', 'bala-work', 'B work', 'available', 100, NULL, 'public', now());
+INSERT INTO audit_log (id, tenant_id, action, entity, entity_id) VALUES
+    (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', 'artwork.publish', 'artwork', '00000000-0000-0000-0000-0000000007a4');
 INSERT INTO media (id, tenant_id, subject_type, subject_id, kind, storage_key, sha256, alt_text, sort_order) VALUES
     (gen_random_uuid(), '00000000-0000-0000-0000-00000000000a', 'artwork', '00000000-0000-0000-0000-0000000007a1', 'image',
      'a/7a1/second', '\x00', 'second', 1),
@@ -49,6 +53,7 @@ SELECT ok(public_artwork('asha-shown')::text NOT LIKE '%1234567%', 'cost is neve
 SELECT ok(public_artwork('asha-sold')->'price' = 'null'::jsonb, 'a sold work shows no price');
 SELECT is(public_artwork('asha-draft'), NULL, 'an unpublished work is not found');
 SELECT is(public_artwork('asha-archived'), '{"gone": true}'::jsonb, 'an archived work is gone');
+SELECT is(public_artwork('asha-never'), NULL, 'unless visitors never saw it');
 SELECT is(public_artwork(NULL, '00000000-0000-0000-0000-0000000007a1')->>'title', 'Shown', 'a short link finds a work by id');
 SELECT is_empty('SELECT 1 FROM artworks', 'visitors cannot read the artworks table');
 

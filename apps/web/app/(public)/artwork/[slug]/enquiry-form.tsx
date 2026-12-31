@@ -9,12 +9,14 @@ interface Props {
   gallery: string;
   /** The short link the visitor came through, passed on for attribution. */
   via?: string;
+  /** The work is taken, so they can ask to hear when it is free again. */
+  waitlist?: boolean;
   /** Email of the visitor's live session; they then skip the code. */
   signedInAs: string | null;
 }
 
 /** Submitting by hand keeps what was typed when React would reset the form; without JavaScript it still posts. */
-export function EnquiryForm({ about, gallery, via, signedInAs }: Props) {
+export function EnquiryForm({ about, gallery, via, waitlist = false, signedInAs }: Props) {
   const [state, dispatch, pending] = useActionState(enquire, { step: "details" } as EnquiryState);
   const v = state.values;
   if (state.step === "sent") {
@@ -61,6 +63,14 @@ export function EnquiryForm({ about, gallery, via, signedInAs }: Props) {
             <label htmlFor="enq-message">Message</label>
             <textarea id="enq-message" name="message" rows={4} maxLength={2000} required defaultValue={v?.message} />
           </div>
+          {waitlist && (
+            <div className="choices field">
+              <label>
+                <input type="checkbox" name="waitlist" value="yes" defaultChecked={v?.waitlist} />
+                Put me on the waitlist: tell me if this work is free again.
+              </label>
+            </div>
+          )}
           <div className="choices field">
             <label>
               <input type="checkbox" name="consent" value="yes" defaultChecked={v?.consent} required />

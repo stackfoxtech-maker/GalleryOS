@@ -1,9 +1,14 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ACCESS_COOKIE, sessionEmail } from "../../lib/auth";
+import { siteUrl } from "../../lib/public";
 import { CATEGORIES } from "./browse";
 import { SearchBox } from "./search-box";
+
+/** Each page is one address, whatever is filtered or came along in the query. */
+export const generateMetadata = (): Metadata => ({ metadataBase: new URL(siteUrl()), alternates: { canonical: "./" } });
 
 /** The frame of every page a visitor sees: H1 and H17 of §9.1. */
 export default async function PublicLayout({ children }: { children: ReactNode }) {

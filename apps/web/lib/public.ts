@@ -14,3 +14,9 @@ export const jsonLd = (data: unknown) => ({ __html: JSON.stringify(data).replace
 
 /** Free text with blank lines between paragraphs. */
 export const paragraphs = (text: string) => text.split(/\n{2,}/);
+
+/** Opens a chat with this number, with `text` already typed. */
+export const whatsapp = (number: string, text?: string) => `https://wa.me/${number.replace(/\D/g, "")}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+
+/** Where this site is, for addresses that other sites and search engines keep. */
+export const siteUrl = () => process.env.SITE_URL ?? "http://localhost:3000";

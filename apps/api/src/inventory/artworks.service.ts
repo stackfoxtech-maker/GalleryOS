@@ -9,7 +9,7 @@ import { uuidv7 } from "../db/uuid.js";
 import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
 import { editPost } from "../posts/edit.js";
 import { publicLinks } from "../linkhub/links.service.js";
-import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
+import { imageUrl, SIZES, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
 /** What pictures belong to, and its table. */
@@ -93,7 +93,7 @@ function cloudinary() {
   return config.cloudinary;
 }
 
-const url = (key: string, size: "thumb" | "large") => (config.cloudinary ? imageUrl(config.cloudinary, key, size) : null);
+const url = (key: string, size: keyof typeof SIZES) => (config.cloudinary ? imageUrl(config.cloudinary, key, size) : null);
 
 export interface BulkChange {
   status: ArtworkInput["status"] | null;
@@ -586,7 +586,7 @@ export class ArtworksService {
     return {
       ...work,
       links,
-      images: work.images.map(({ key, ...m }: { key: string }) => ({ ...m, thumb: url(key, "thumb"), large: url(key, "large") })),
+      images: work.images.map(({ key, ...m }: { key: string }) => ({ ...m, thumb: url(key, "thumb"), large: url(key, "large"), zoom: url(key, "zoom") })),
     };
   }
 }

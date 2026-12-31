@@ -7,13 +7,14 @@ import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
 import { IMAGE_ROLES } from "../../../../lib/images";
 import type { PublicLink } from "../../../../lib/links";
 import { LABELS, type Label } from "../../../../lib/moderation";
-import { jsonLd as script } from "../../../../lib/public";
+import { jsonLd as script, publicApi, siteUrl, whatsapp } from "../../../../lib/public";
 import { MediaLink } from "../../../media-link";
 import { ReportLink } from "../../report-link";
 import { SaveButton } from "../../save-button";
 import { ShareButton } from "../../share-button";
-import { priceLine, type Availability } from "../../work-card";
+import { priceLine, WorkGrid, type Availability, type Work } from "../../work-card";
 import { EnquiryForm } from "./enquiry-form";
+import { Viewer } from "./viewer";
 
 interface PublicWork {
   slug: string;
@@ -37,8 +38,10 @@ interface PublicWork {
   price: { minor: number; currency: string } | null;
   artist: { name: string; birth_year: number | null; bio: string | null; slug: string | null };
   /** No slug while the gallery has no public profile. */
-  gallery: { name: string; slug: string | null; verified: boolean };
-  images: { width: number | null; height: number | null; role: string; alt: string | null; credit: string | null; thumb: string | null; large: string | null }[];
+  gallery: { name: string; slug: string | null; verified: boolean; whatsapp: string | null };
+  /** The gallery's own number for it. */
+  code: string;
+  images: { width: number | null; height: number | null; role: string; alt: string | null; credit: string | null; thumb: string | null; large: string | null; zoom: string | null }[];
   links: PublicLink[];
 }
 
@@ -74,8 +77,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 /**
  * S-PUB-03 artwork detail. The API sends no price unless the gallery shows it, so none can leak into the
  * page, its metadata or JSON-LD.
- * shortcut: WhatsApp, make offer, buy, deep zoom, similar works and the waitlist come
- * later; an archived work shows a notice with status 200, not 410.
+ * An archived work answers 410 (proxy.ts). shortcut: make offer, buy, similar works and the passport come in R2.
  */
 export default async function ArtworkPage({
   params,
@@ -95,7 +97,10 @@ export default async function ArtworkPage({
       </main>
     );
   }
-  const [main, ...more] = work.images;
+  const main = work.images[0];
+  const others = work.artist.slug ? ((await publicApi<{ works: Work[] }>(`/artists/${work.artist.slug}`))?.works.filter((w) => w.slug !== work.slug).slice(0, 8) ?? []) : [];
+  const address = `${siteUrl()}/artwork/${work.slug}`;
+  const waits = ["on_hold", "reserved", "sold"].includes(work.status);
   const dims = size(work.height_mm, work.width_mm, work.depth_mm);
   const framed = size(work.framed_height_mm, work.framed_width_mm, work.framed_depth_mm);
   const alt = (i: PublicWork["images"][number]) => i.alt || `${work.title} by ${work.artist.name}${i.role === "view" ? "" : `: ${IMAGE_ROLES[i.role]?.toLowerCase()}`}`;
@@ -110,29 +115,15 @@ export default async function ArtworkPage({
     ...(work.width_mm && { width: { "@type": "QuantitativeValue", value: work.width_mm / 10, unitCode: "CMT" } }),
     ...(main?.large && { image: main.large }),
     ...(work.edition_size > 1 && { artEdition: work.edition_size }),
+    url: address,
+    ...(work.price && { offers: { "@type": "Offer", price: work.price.minor / 100, priceCurrency: work.price.currency, availability: "https://schema.org/InStock", url: address } }),
   };
 
   return (
     <main id="main" className="artwork" tabIndex={-1}>
       <script type="application/ld+json" dangerouslySetInnerHTML={script(jsonLd)} />
       <div className="artwork-media">
-        {main?.large && (
-          <figure>
-            <img src={main.large} alt={alt(main)} width={main.width ?? undefined} height={main.height ?? undefined} />
-            {main.credit && <figcaption className="hint">Photo: {main.credit}</figcaption>}
-          </figure>
-        )}
-        {more.length > 0 && (
-          <ul className="artwork-thumbs">
-            {more.map((i, n) => (
-              <li key={n}>
-                <a href={i.large ?? undefined}>
-                  <img src={i.thumb ?? undefined} alt={alt(i)} loading="lazy" />
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
+        <Viewer pictures={work.images.map((i) => ({ ...i, alt: alt(i) }))} />
       </div>
       <div className="artwork-info">
         <p className="hint">
@@ -194,11 +185,21 @@ export default async function ArtworkPage({
         <div className="row-actions">
           <SaveButton slug={work.slug} title={work.title} />
           <ShareButton path={`/artwork/${work.slug}`} title={`${work.title} by ${work.artist.name}`} />
+          {work.gallery.whatsapp && (
+            <a
+              href={whatsapp(work.gallery.whatsapp, `Hello, I would like to know more about "${work.title}" by ${work.artist.name} (${work.code}).\n${address}`)}
+              className="button button-quiet"
+              rel="noreferrer"
+            >
+              Ask on WhatsApp
+            </a>
+          )}
         </div>
         <section aria-labelledby="enquire">
-          <h2 id="enquire">Ask about this work</h2>
+          <h2 id="enquire">{waits ? "Ask, or join the waitlist" : "Ask about this work"}</h2>
           <EnquiryForm
             about={{ artwork: work.slug }}
+            waitlist={waits}
             gallery={work.gallery.name}
             via={typeof via === "string" ? via : undefined}
             signedInAs={sessionEmail(jar.get(ACCESS_COOKIE)?.value)}
@@ -239,6 +240,12 @@ export default async function ArtworkPage({
           <ReportLink type="artwork" target={work.slug} />
         </p>
       </div>
+      {others.length > 0 && (
+        <section className="artwork-more" aria-labelledby="more">
+          <h2 id="more">More by {work.artist.name}</h2>
+          <WorkGrid works={others} rail />
+        </section>
+      )}
     </main>
   );
 }

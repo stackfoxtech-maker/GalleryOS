@@ -199,7 +199,8 @@ export class HoldsService {
       const ended = (await tx.query("SELECT 1 FROM holds WHERE id = $1 AND released_at IS NULL AND upper(period) <= now()", [id])).rowCount;
       if (ended) {
         await this.close(tx, id, artworkId, "expired");
-        return emit(tx, "hold.expired", id);
+        await emit(tx, "hold.expired", id);
+        return emit(tx, "waitlist.free", artworkId);
       }
       const alerted = await tx.query(
         `UPDATE holds SET expiring_notified_at = now()

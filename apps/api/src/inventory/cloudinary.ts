@@ -44,7 +44,7 @@ export function verifyUpload(account: CloudinaryAccount, publicId: string, versi
 }
 
 /** Resized copies. Cloudinary leaves EXIF (GPS included) out of transformed images unless fl_keep_* is set; S-INV-04 requires it, so check on each new account. */
-export const SIZES = { thumb: "c_limit,w_480/f_auto,q_auto", large: "c_limit,w_1600/f_auto,q_auto" } as const;
+export const SIZES = { thumb: "c_limit,w_480/f_auto,q_auto", large: "c_limit,w_1600/f_auto,q_auto", zoom: "c_limit,h_4096,w_4096/f_auto,q_auto" } as const;
 
 /** Cloudinary's delivery signature: the URL path after it, then the secret; SHA-1, URL-safe base64, 8 characters. */
 export function deliverySignature(transformation: string, publicId: string, secret: string): string {
