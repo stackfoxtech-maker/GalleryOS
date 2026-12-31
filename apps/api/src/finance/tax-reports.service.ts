@@ -115,10 +115,10 @@ export class TaxReportsService {
 
   private async entries(tx: Tx, month: string): Promise<Entry[]> {
     const { rows } = await tx.query<Entry>(
-      `SELECT e.journal_id, e.source, e.account, e.debit_minor - e.credit_minor AS amount_minor, e.entry_on::text AS day, coalesce(p.receipt_number, o.number, i.number) AS number,
-              coalesce(o.payee_name, i.buyer_name) AS party, coalesce(i.kind = 'credit_note', false) AS credit_note
+      `SELECT e.journal_id, e.source, e.account, e.debit_minor - e.credit_minor AS amount_minor, e.entry_on::text AS day, coalesce(p.receipt_number, o.number, i.number, s.settlement_ref) AS number,
+              coalesce(o.payee_name, i.buyer_name, 'Razorpay ' || s.provider_ref) AS party, coalesce(i.kind = 'credit_note', false) AS credit_note
          FROM ledger_entries e LEFT JOIN refunds r ON e.source = 'refund' AND r.id = e.source_id LEFT JOIN payments p ON p.id = CASE e.source WHEN 'payment' THEN e.source_id ELSE r.payment_id END
-         LEFT JOIN payouts o ON e.source = 'payout' AND o.id = e.source_id LEFT JOIN invoices i ON i.id = CASE e.source WHEN 'invoice' THEN e.source_id ELSE p.invoice_id END
+         LEFT JOIN payouts o ON e.source = 'payout' AND o.id = e.source_id LEFT JOIN provider_items s ON e.source = 'settlement' AND s.id = e.source_id LEFT JOIN invoices i ON i.id = CASE e.source WHEN 'invoice' THEN e.source_id ELSE p.invoice_id END
         WHERE e.entry_on >= $1::date AND e.entry_on < $1::date + interval '1 month' ORDER BY e.entry_on, e.journal_id, e.debit_minor = 0, e.id`,
       [`${month}-01`],
     );

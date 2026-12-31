@@ -230,3 +230,33 @@ If something looks wrong, reply to this email.
 `,
   };
 }
+
+/** To the buyer. The gallery's name is in the subject, and an answer goes to the person who made the link. */
+export function paymentLink(l: { url: string; amount_minor: number; expires_at: Date; number: string; gallery: string; buyer_name: string; email: string }, replyTo: Email["replyTo"]): Email {
+  const until = l.expires_at.toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" });
+  return {
+    to: [l.email],
+    replyTo,
+    subject: `Pay ${rupees(l.amount_minor)} to ${line(l.gallery, 80)}, invoice ${l.number}`,
+    text: `Dear ${line(l.buyer_name)},
+
+Please pay ${rupees(l.amount_minor)} to ${line(l.gallery)} for invoice ${l.number}. You can pay by UPI, card or net banking until ${until}:
+${l.url}
+
+The page is Razorpay's, and the money goes to the gallery's own account. Questions? Reply to this email.
+`,
+  };
+}
+
+export function paymentReceived(p: { id: string; amount_minor: number; buyer_name: string; number: string; owed_minor: number; cancelled: boolean }, to: string[], webUrl: string): Email {
+  const after = p.cancelled ? "This invoice was cancelled before the money came in, so it has to go back to the buyer." : p.owed_minor > 0 ? `${rupees(p.owed_minor)} is still owed.` : p.owed_minor < 0 ? `That is ${rupees(-p.owed_minor)} too much. It has to go back to the buyer.` : "The invoice is paid in full.";
+  return {
+    to,
+    subject: `${line(p.buyer_name, 60)} paid ${rupees(p.amount_minor)} online for ${p.number}`,
+    text: `${line(p.buyer_name)} paid ${rupees(p.amount_minor)} for invoice ${p.number}. ${after}
+
+See the receipt:
+${webUrl}/app/payments/${p.id}
+`,
+  };
+}

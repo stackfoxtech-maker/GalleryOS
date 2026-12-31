@@ -34,7 +34,7 @@ export interface Doc {
 }
 export interface Entry {
   journal_id: string;
-  source: "invoice" | "payment" | "refund" | "payout";
+  source: "invoice" | "payment" | "refund" | "payout" | "settlement";
   account: string;
   /** Debits are positive, credits negative. */
   amount_minor: number;
@@ -170,6 +170,7 @@ export function gstr1(docs: Doc[], b2clAbove: number): Record<string, string> {
 const LEDGERS: Record<string, [name: string, group: string]> = {
   sales: ["Art Sales", "Sales Accounts"], cgst: ["Output CGST", "Duties & Taxes"], sgst: ["Output SGST", "Duties & Taxes"], igst: ["Output IGST", "Duties & Taxes"],
   cash: ["Cash", "Cash-in-Hand"], bank: ["Gallery Bank Account", "Bank Accounts"], artist_share: ["Artists' Share of Sales", "Direct Expenses"], tds_payable: ["TDS Payable", "Duties & Taxes"],
+  gateway: ["Razorpay Balance", "Current Assets"], gateway_fees: ["Payment Gateway Fees", "Indirect Expenses"], gateway_gst: ["GST on Payment Gateway Fees", "Duties & Taxes"],
 };
 const xml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, "");
 /** A buyer's own ledger, never one of ours that happens to have the same name. */
@@ -189,7 +190,7 @@ export function tally(entries: Entry[]): Record<string, string> {
   };
   const vouchers = group(entries, (e) => e.journal_id, (): Entry[] => [], (r, e) => void r.push(e)).map((journal) => {
     const first = journal[0]!;
-    const type = { invoice: first.credit_note ? "Credit Note" : "Sales", payment: "Receipt", refund: "Payment", payout: "Payment" }[first.source];
+    const type = { invoice: first.credit_note ? "Credit Note" : "Sales", payment: "Receipt", refund: "Payment", payout: "Payment", settlement: "Journal" }[first.source];
     const rows = journal.map(
       (e) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${xml(name(e))}</LEDGERNAME><ISDEEMEDPOSITIVE>${e.amount_minor > 0 ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${(-e.amount_minor / 100).toFixed(2)}</AMOUNT></ALLLEDGERENTRIES.LIST>`,
     );

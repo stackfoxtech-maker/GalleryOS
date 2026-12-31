@@ -42,4 +42,6 @@ export const config = {
   fieldKey: key32("FIELD_ENCRYPTION_KEY"),
   cloudinary: cloudinary("CLOUDINARY_URL"),
   email: email(),
+  // Another address only to test against a stand-in.
+  razorpayUrl: process.env.RAZORPAY_URL ?? "https://api.razorpay.com",
 };

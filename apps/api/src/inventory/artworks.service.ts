@@ -86,7 +86,8 @@ class DryRun extends Error {}
 
 /** Who may see what: prices need inventory.price.read and cost needs inventory.cost.read (S-INV-01). */
 async function visibility(tx: Tx) {
-  const [price, cost] = await Promise.all([hasPermission(tx, "inventory.price.read"), hasPermission(tx, "inventory.cost.read")]);
+  const price = await hasPermission(tx, "inventory.price.read");
+  const cost = await hasPermission(tx, "inventory.cost.read");
   return <T extends { retail_price_minor?: unknown; cost_price_minor?: unknown }>(row: T): T => {
     const out = { ...row };
     if (!price) delete out.retail_price_minor;

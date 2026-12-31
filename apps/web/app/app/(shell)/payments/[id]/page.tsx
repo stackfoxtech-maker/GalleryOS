@@ -117,14 +117,14 @@ export default async function PaymentPage({ params }: { params: Promise<{ id: st
           <h2 id="refund">Refund</h2>
           {can("finance.refund.approve") ? (
             <ActionForm action={refundPayment.bind(null, p.id)}>
-              <p>Record money you have given back. This does not send any money.</p>
-              <MoneyFields max={left} method={p.method} />
+              <p>{p.refunds_online ? "Razorpay sends this money back to the buyer the way they paid. That cannot be undone." : "Record money you have given back. This does not send any money."}</p>
+              <MoneyFields max={left} method={p.method} online={p.refunds_online} />
               <div className="field">
                 <label htmlFor="reason">Reason</label>
                 <input id="reason" name="reason" maxLength={500} required />
               </div>
               <button type="submit" className="button-quiet">
-                Record refund
+                {p.refunds_online ? "Refund through Razorpay" : "Record refund"}
               </button>
             </ActionForm>
           ) : (
@@ -132,7 +132,7 @@ export default async function PaymentPage({ params }: { params: Promise<{ id: st
           )}
           {gallery.may_request.includes("refund") && (
             <AskApproval action="refund" entityId={p.id}>
-              <MoneyFields max={left} method={p.method} />
+              <MoneyFields max={left} method={p.method} online={p.refunds_online} />
             </AskApproval>
           )}
         </section>

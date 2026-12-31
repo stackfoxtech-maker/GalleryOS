@@ -2,10 +2,10 @@ import type { Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { documentNumber } from "./tax.js";
 
-export type Account = "receivable" | "sales" | "cgst" | "sgst" | "igst" | "cash" | "bank" | "artist_share" | "tds_payable";
+export type Account = "receivable" | "sales" | "cgst" | "sgst" | "igst" | "cash" | "bank" | "artist_share" | "tds_payable" | "gateway" | "gateway_fees" | "gateway_gst";
 
 /** Posts one balanced journal. Positive amounts are debits, negative ones credits; the database refuses a journal that does not add up to zero. A day in a locked month counts in the next open one. */
-export async function post(tx: Tx, source: "invoice" | "payment" | "refund" | "payout", sourceId: string, day: string, amounts: Partial<Record<Account, number>>) {
+export async function post(tx: Tx, source: "invoice" | "payment" | "refund" | "payout" | "settlement", sourceId: string, day: string, amounts: Partial<Record<Account, number>>) {
   const journal = uuidv7();
   for (const [account, amount] of Object.entries(amounts)) {
     if (!amount) continue;

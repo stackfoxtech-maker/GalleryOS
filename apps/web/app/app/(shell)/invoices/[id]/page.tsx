@@ -8,6 +8,7 @@ import { creditInvoice, duplicateInvoice } from "../actions";
 import { day, KIND_LABELS, money, STATUS_LABELS, type Draft, type Invoice } from "../invoice";
 import { Document } from "./document";
 import { Editor } from "./editor";
+import { PaymentLink } from "./payment-link";
 import { PrintButton } from "./print-button";
 
 export const metadata: Metadata = { title: "Invoice · Gallery OS" };
@@ -95,6 +96,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 )}
               </section>
             )}
+            {can("finance.payment.record") && invoice.kind === "tax_invoice" && <PaymentLink tenant={gallery.id} invoiceId={invoice.id} owed={["issued", "part_paid"].includes(invoice.status) ? invoice.total_minor - paid : 0} />}
             {can("sales.invoice.draft") && invoice.kind !== "credit_note" && (
               <section className="card stack" aria-labelledby="copy">
                 <h2 id="copy">Copy to a new draft</h2>

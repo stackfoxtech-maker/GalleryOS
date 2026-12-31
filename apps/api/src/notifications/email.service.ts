@@ -5,7 +5,7 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, payoutDue, payoutPaid, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -131,6 +131,30 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     if (!row?.payee_email) return null;
     const items = (await tx.query("SELECT description, invoice, amount_minor FROM payout_items WHERE payout_id = $1 ORDER BY position", [id])).rows;
     return payoutPaid(row, items, row.by_email ? { name: row.by, address: row.by_email } : undefined);
+  },
+
+  async "payment_link.sent"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT l.url, l.amount_minor, l.expires_at, i.number, i.supplier_name AS gallery, i.buyer_name, c.email, u.display_name AS by, u.email AS by_email
+           FROM payment_links l JOIN invoices i ON i.id = l.invoice_id JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id) JOIN users u ON u.id = l.created_by
+          WHERE l.id = $1 AND l.status = 'open'`,
+        [id],
+      )
+    ).rows[0];
+    return row?.email ? paymentLink(row, row.by_email ? { name: row.by, address: row.by_email } : undefined) : null;
+  },
+  /** To the buyer's advisor, or everyone who takes payments. */
+  async "payment.received"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT p.id, p.amount_minor, i.buyer_name, i.number, i.total_minor - invoice_paid(i.id) AS owed_minor, i.status = 'cancelled' AS cancelled, c.advisor_id
+           FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id) WHERE p.id = $1`,
+        [id],
+      )
+    ).rows[0];
+    const to = row ? await staff(tx, "finance.payment.record", row.advisor_id) : [];
+    return to.length ? paymentReceived(row, to, config.publicWebUrl) : null;
   },
 
   /** To the owners and the person who signed in. */

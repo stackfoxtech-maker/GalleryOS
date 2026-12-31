@@ -28,6 +28,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },
   { href: "/app/settings/finance", label: "Tax and invoicing", permission: "finance.tax.configure" },
   { href: "/app/settings/access", label: "Users and access", permission: "settings.access.manage" },
+  { href: "/app/settings/integrations", label: "Integrations", permission: "settings.integration.manage" },
   { href: "/app/settings/data", label: "Import and export", permission: ["inventory.import.run", "data.export.full", "inventory_export", "contact_export"] },
   { href: "/app/settings/security", label: "Security" },
 ];

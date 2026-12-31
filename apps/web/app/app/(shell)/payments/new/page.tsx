@@ -20,7 +20,7 @@ export default async function NewPaymentPage({ searchParams }: { searchParams: P
     if (e instanceof ApiError && e.status === 400) notFound();
     throw e;
   }
-  if (!due || due.status === "cancelled") {
+  if (!due || !["issued", "part_paid"].includes(due.status)) {
     return (
       <>
         <h1>Nothing is owed on this invoice</h1>
