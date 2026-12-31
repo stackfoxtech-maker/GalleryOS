@@ -1,4 +1,5 @@
 import { ActionForm } from "../../../action-form";
+import { AskApproval } from "../../approvals/ask";
 import { addWork, deleteDraft, issueInvoice, saveBuyerTaxId, saveInvoice } from "../actions";
 import { KIND_LABELS, money, type Draft } from "../invoice";
 import { Totals } from "./document";
@@ -61,7 +62,7 @@ function LineFields({ i, line, rates }: { i: number; line?: Draft["lines"][numbe
 }
 
 /** S-SAL-03 the draft editor: save as often as needed; issuing gives it a number and closes it for good. */
-export function Editor({ draft, canDraft, canIssue }: { draft: Draft; canDraft: boolean; canIssue: boolean }) {
+export function Editor({ draft, canDraft, canIssue, mayAsk }: { draft: Draft; canDraft: boolean; canIssue: boolean; mayAsk: boolean }) {
   const kind = KIND_LABELS[draft.kind].toLowerCase();
   return (
     <>
@@ -214,6 +215,7 @@ export function Editor({ draft, canDraft, canIssue }: { draft: Draft; canDraft: 
                 <li key={p}>{p}</li>
               ))}
             </ul>
+            {draft.discount_only && mayAsk && <AskApproval action="discount" entityId={draft.id} payload={{ total_minor: draft.total_minor }} label="Ask a director to approve and issue it" />}
           </div>
         ) : canIssue ? (
           <ActionForm action={issueInvoice.bind(null, draft.id, draft.total_minor)}>

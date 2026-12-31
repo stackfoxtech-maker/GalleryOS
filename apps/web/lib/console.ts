@@ -19,6 +19,8 @@ export interface Context {
     | (GallerySummary & {
         roles: { code: string; name: string }[];
         permissions: string[];
+        /** What they have to ask someone else to approve. */
+        may_request: string[];
         locations: { id: string; name: string; kind: string }[];
       })
     | null;

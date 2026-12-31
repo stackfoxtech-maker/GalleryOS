@@ -86,3 +86,32 @@ ${webUrl}/app/inventory/${h.artwork_id}
 `,
   };
 }
+
+export function approvalRequest(a: { summary: string; reason: string; by: string }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `${line(a.by)} asks: ${line(a.summary, 120)}`,
+    text: `${line(a.by)} asks for your approval:
+
+${line(a.summary, 300)}
+
+Reason: ${a.reason}
+
+Approve or reject it:
+${webUrl}/app/approvals
+`,
+  };
+}
+
+export function approvalAnswer(a: { summary: string; status: string; note: string | null; by: string }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `${a.status === "approved" ? "Approved" : "Not approved"}: ${line(a.summary, 120)}`,
+    text: `${line(a.by)} ${a.status === "approved" ? "approved your request, and it is done" : "rejected your request"}:
+
+${line(a.summary, 300)}
+${a.note ? `\n${a.note}\n` : ""}
+${webUrl}/app/approvals
+`,
+  };
+}

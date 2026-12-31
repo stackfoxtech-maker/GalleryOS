@@ -115,30 +115,39 @@ export class PaymentsService {
 
   /** §6.7: only those who may approve a refund make one. The invoice owes the money again, unless it was cancelled. */
   refund(actor: Actor, paymentId: string, money: Money, reason: string) {
-    return refusing(() =>
-      this.db.tx(actor, async (tx) => {
-        await requirePermission(tx, "finance.refund.approve");
-        const payment = (await tx.query("SELECT invoice_id, amount_minor FROM payments WHERE id = $1", [paymentId])).rows[0];
-        if (!payment) throw NOT_FOUND;
-        await this.invoice(tx, payment.invoice_id);
-        const known = (await tx.query("SELECT id, payment_id, amount_minor FROM refunds WHERE request_id = $1", [money.key])).rows[0];
-        if (known) {
-          if (known.payment_id === paymentId && known.amount_minor === money.amount) return { id: known.id };
-          throw new Problem(409, "id_used", "This form was already used", "Reload the page to refund again");
-        }
-        const id = uuidv7();
-        await tx.query(
-          `INSERT INTO refunds (id, tenant_id, payment_id, amount_minor, method, refunded_on, reference, reason, request_id, created_by)
-           VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, app_user())`,
-          [id, paymentId, money.amount, money.method, money.day, money.reference, reason, money.key],
-        );
-        await tx.query("UPDATE payments SET status = 'refunded' WHERE id = $1 AND amount_minor = (SELECT sum(amount_minor) FROM refunds WHERE payment_id = $1)", [paymentId]);
-        await post(tx, "refund", id, money.day, { receivable: money.amount, [moneyAccount(money.method)]: -money.amount });
-        await this.settle(tx, payment.invoice_id);
-        await audit(tx, "payment.refund", "payment", paymentId, { refund_id: id, amount_minor: money.amount, method: money.method, reason });
-        return { id };
-      }),
-    );
+    return this.db.tx(actor, (tx) => this.refundIn(tx, paymentId, money, reason));
+  }
+
+  refundIn(tx: Tx, paymentId: string, money: Money, reason: string) {
+    return refusing(async () => {
+      await requirePermission(tx, "finance.refund.approve");
+      const payment = (await tx.query("SELECT invoice_id, amount_minor FROM payments WHERE id = $1", [paymentId])).rows[0];
+      if (!payment) throw NOT_FOUND;
+      await this.invoice(tx, payment.invoice_id);
+      const known = (await tx.query("SELECT id, payment_id, amount_minor FROM refunds WHERE request_id = $1", [money.key])).rows[0];
+      if (known) {
+        if (known.payment_id === paymentId && known.amount_minor === money.amount) return { id: known.id };
+        throw new Problem(409, "id_used", "This form was already used", "Reload the page to refund again");
+      }
+      const id = uuidv7();
+      await tx.query(
+        `INSERT INTO refunds (id, tenant_id, payment_id, amount_minor, method, refunded_on, reference, reason, request_id, created_by)
+         VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, app_user())`,
+        [id, paymentId, money.amount, money.method, money.day, money.reference, reason, money.key],
+      );
+      await tx.query("UPDATE payments SET status = 'refunded' WHERE id = $1 AND amount_minor = (SELECT sum(amount_minor) FROM refunds WHERE payment_id = $1)", [paymentId]);
+      await post(tx, "refund", id, money.day, { receivable: money.amount, [moneyAccount(money.method)]: -money.amount });
+      await this.settle(tx, payment.invoice_id);
+      await audit(tx, "payment.refund", "payment", paymentId, { refund_id: id, amount_minor: money.amount, method: money.method, reason });
+      return { id };
+    });
+  }
+
+  /** A payment the person may see. */
+  async find(tx: Tx, id: string): Promise<{ receipt_number: string; buyer_name: string }> {
+    const { rows } = await tx.query(`SELECT ${PAYMENT} FROM ${FROM} WHERE p.id = $1 AND ${VISIBLE("$2")}`, [id, await this.reader(tx)]);
+    if (!rows[0]) throw NOT_FOUND;
+    return rows[0];
   }
 
   /** Puts the invoice's status in step with its payments. */

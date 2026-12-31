@@ -56,7 +56,6 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
         <select id="status-filter" name="status" defaultValue={status ?? ""}>
           <option value="">Any availability</option>
           {Object.entries(STATUS_LABELS)
-            .filter(([s]) => s !== "archived")
             .map(([s, label]) => (
               <option key={s} value={s}>
                 {label}

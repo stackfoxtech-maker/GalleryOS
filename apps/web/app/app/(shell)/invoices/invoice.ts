@@ -60,6 +60,8 @@ export interface Draft extends Invoice {
   rates: { hsn: string; description: string; rate_bps: number }[];
   buyer_pan: { needed: boolean; kind: "pan" | "declaration" | null };
   problems: string[];
+  /** Only the size of a discount is in the way, which someone else can approve. */
+  discount_only: boolean;
 }
 
 export const KIND_LABELS = { quote: "Quote", proforma: "Proforma invoice", tax_invoice: "Invoice", credit_note: "Credit note" } as const;

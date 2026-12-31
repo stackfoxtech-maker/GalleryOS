@@ -46,9 +46,9 @@ INSERT INTO memberships (id, tenant_id, user_id, status) VALUES
      '00000000-0000-0000-0000-0000000000b1', 'active');
 INSERT INTO roles (id, tenant_id, code, name, default_scope) VALUES
     ('00000000-0000-0000-0000-0000000003b0', '00000000-0000-0000-0000-00000000000b', 'B_CUSTOM', 'B only', 'all');
-INSERT INTO approvals (id, tenant_id, action, entity, entity_id, requested_by) VALUES
+INSERT INTO approvals (id, tenant_id, action, entity, entity_id, requested_by, summary) VALUES
     ('00000000-0000-0000-0000-0000000004a0', '00000000-0000-0000-0000-00000000000a', 'refund', 'invoice',
-     gen_random_uuid(), '00000000-0000-0000-0000-0000000000a1');
+     gen_random_uuid(), '00000000-0000-0000-0000-0000000000a1', 'x');
 
 -- Act as the API inside tenant A --------------------------------------------------------------
 -- Both grants roll back with the test: pgTAP lives in extensions, and PostgreSQL 16+ needs an explicit

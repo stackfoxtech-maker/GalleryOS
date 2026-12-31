@@ -5,6 +5,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { day, money } from "../../invoices/invoice";
 import { PrintButton } from "../../invoices/[id]/print-button";
+import { AskApproval } from "../../approvals/ask";
 import { refundPayment } from "../actions";
 import { METHODS, MoneyFields, PAYMENT_STATUS, type Payment } from "../payment";
 
@@ -128,6 +129,11 @@ export default async function PaymentPage({ params }: { params: Promise<{ id: st
             </ActionForm>
           ) : (
             <p>Only the owner or a director can refund a payment.</p>
+          )}
+          {gallery.may_request.includes("refund") && (
+            <AskApproval action="refund" entityId={p.id}>
+              <MoneyFields max={left} method={p.method} />
+            </AskApproval>
           )}
         </section>
       )}

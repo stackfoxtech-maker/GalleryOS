@@ -105,7 +105,7 @@ export class ArtworksService {
                   ORDER BY m.sort_order, m.id LIMIT 1) AS image
            FROM artworks a JOIN artists r ON r.id = a.artist_id
           WHERE ($1::text IS NULL OR a.title ILIKE '%' || $1 || '%' OR r.name ILIKE '%' || $1 || '%' OR a.inventory_no ILIKE $1 || '%')
-            AND ($2::text IS NULL OR a.status = $2) AND a.status <> 'archived'
+            AND ($2::text IS NULL OR a.status = $2) AND (a.status <> 'archived' OR $2 = 'archived')
             AND ($3::uuid IS NULL OR a.id < $3)
           ORDER BY a.id DESC LIMIT 51`,
         [filter.q, filter.status, filter.before],
@@ -251,19 +251,60 @@ export class ArtworksService {
   }
 
   setPublished(actor: Actor, id: string, publish: boolean) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "inventory.work.publish");
-      const work = (await tx.query("SELECT * FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
-      if (!work) throw NOT_FOUND;
-      if (publish) {
-        const images = (await tx.query("SELECT 1 FROM media WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image'", [id])).rowCount ?? 0;
-        const missing = missingToPublish(work, images);
-        if (missing.length) throw new Problem(422, "not_ready", "This work cannot be published yet", `Add ${missing.join(", ")}`);
-      }
-      await tx.query(`UPDATE artworks SET published_at = ${publish ? "coalesce(published_at, now())" : "NULL"}, updated_at = now() WHERE id = $1`, [id]);
-      await audit(tx, publish ? "artwork.publish" : "artwork.unpublish", "artwork", id);
-      return { id, published: publish, slug: work.slug };
-    });
+    return this.db.tx(actor, (tx) => this.setPublishedIn(tx, id, publish));
+  }
+
+  /** A new price on its own: how a manager's approved request is carried out (§6.7). */
+  async setPriceIn(tx: Tx, id: string, price: number) {
+    await requirePermission(tx, "inventory.price.write");
+    const { rowCount } = await tx.query("UPDATE artworks SET retail_price_minor = $2, version = version + 1, updated_at = now() WHERE id = $1 AND status <> 'archived'", [id, price]);
+    if (!rowCount) throw NOT_FOUND;
+    await audit(tx, "artwork.price", "artwork", id, { retail_price_minor: price });
+    return { id };
+  }
+
+  /** Archiving takes a work off every list and its public page. Restoring brings it back as a draft. */
+  setArchived(actor: Actor, id: string, archive: boolean) {
+    return this.db.tx(actor, (tx) => this.setArchivedIn(tx, id, archive));
+  }
+
+  async setArchivedIn(tx: Tx, id: string, archive: boolean) {
+    await requirePermission(tx, "inventory.work.archive");
+    const work = (await tx.query("SELECT status FROM artworks WHERE id = $1 FOR UPDATE", [id])).rows[0];
+    if (!work) throw NOT_FOUND;
+    if ((work.status === "archived") === archive) return { id };
+    if (archive) {
+      const busy = await tx.query(
+        `SELECT 1 FROM editions e WHERE e.artwork_id = $1 AND (EXISTS (SELECT 1 FROM holds h WHERE h.edition_id = e.id AND ${LIVE})
+            OR EXISTS (SELECT 1 FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id WHERE l.edition_id = e.id AND l.open_sale AND i.status = 'draft'))`,
+        [id],
+      );
+      if (busy.rowCount) throw new Problem(409, "in_use", "This work is on hold or on a draft invoice", "Release the hold or remove it from the draft first");
+    }
+    await tx.query(
+      `UPDATE artworks a SET status = $2, published_at = NULL, version = version + 1, updated_at = now() WHERE id = $1`,
+      [id, archive ? "archived" : "draft"],
+    );
+    if (!archive) {
+      // A copy sold on an invoice stays sold.
+      await tx.query(`UPDATE artworks a SET status = 'sold' WHERE id = $1 AND edition_size <= (SELECT count(*) FROM editions e WHERE e.artwork_id = a.id AND ${SOLD})`, [id]);
+    }
+    await audit(tx, archive ? "artwork.archive" : "artwork.restore", "artwork", id);
+    return { id };
+  }
+
+  async setPublishedIn(tx: Tx, id: string, publish: boolean) {
+    await requirePermission(tx, "inventory.work.publish");
+    const work = (await tx.query("SELECT * FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [id])).rows[0];
+    if (!work) throw NOT_FOUND;
+    if (publish) {
+      const images = (await tx.query("SELECT 1 FROM media WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image'", [id])).rowCount ?? 0;
+      const missing = missingToPublish(work, images);
+      if (missing.length) throw new Problem(422, "not_ready", "This work cannot be published yet", `Add ${missing.join(", ")}`);
+    }
+    await tx.query(`UPDATE artworks SET published_at = ${publish ? "coalesce(published_at, now())" : "NULL"}, updated_at = now() WHERE id = $1`, [id]);
+    await audit(tx, publish ? "artwork.publish" : "artwork.unpublish", "artwork", id);
+    return { id, published: publish, slug: work.slug };
   }
 
   // --- images (S-INV-04; bible: /v1/media presign and complete) ---------------------------------------

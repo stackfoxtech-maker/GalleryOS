@@ -7,11 +7,12 @@ import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
 
 /**
- * The rail, in bible order. An item with a permission shows only to people who have it (or any of several); the API still checks
+ * The rail, in bible order. An item with a permission shows only to people who have it, or may ask for it (or any of several); the API still checks
  * every request. Each module adds its screens here as it ships.
  */
 const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app", label: "Dashboard" },
+  { href: "/app/approvals", label: "Approvals", permission: ["approvals.decide", "credit_note", "refund", "discount", "price", "publish", "archive"] },
   { href: "/app/inventory", label: "Inventory", permission: "inventory.work.read" },
   { href: "/app/artists", label: "Artists", permission: "inventory.work.read" },
   { href: "/app/contacts", label: "Contacts", permission: "crm.contact.read" },
@@ -32,7 +33,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
   if (!gallery) redirect("/app/new");
-  const items = NAV.filter((item) => !item.permission || [item.permission].flat().some((p) => gallery.permissions.includes(p)));
+  const items = NAV.filter((item) => !item.permission || [item.permission].flat().some((p) => gallery.permissions.includes(p) || gallery.may_request.includes(p)));
 
   return (
     <div className="shell">

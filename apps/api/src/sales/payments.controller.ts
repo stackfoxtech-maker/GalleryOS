@@ -7,9 +7,9 @@ import { today } from "../finance/tax.js";
 import { METHODS, PaymentsService, type Money } from "./payments.service.js";
 
 type Body = Record<string, unknown> | undefined;
-const MAX_MINOR = 1e12;
+export const MAX_MINOR = 1e12;
 
-function money(body: Body): Money {
+export function moneyInput(body: Body): Money {
   const day = calendarDay("day", body?.day);
   if (day > today()) invalid("day must be today or earlier");
   return {
@@ -47,11 +47,11 @@ export class PaymentsController {
 
   @Post()
   record(@CurrentActor() actor: Actor, @Body() body: Body) {
-    return this.payments.record(actor, uuid("invoice_id", body?.invoice_id), money(body), text("note", body?.note, 500));
+    return this.payments.record(actor, uuid("invoice_id", body?.invoice_id), moneyInput(body), text("note", body?.note, 500));
   }
 
   @Post(":id/refunds")
   refund(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    return this.payments.refund(actor, uuid("id", id), money(body), text("reason", body?.reason, 500, true)!);
+    return this.payments.refund(actor, uuid("id", id), moneyInput(body), text("reason", body?.reason, 500, true)!);
   }
 }

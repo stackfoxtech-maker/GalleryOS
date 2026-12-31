@@ -92,6 +92,7 @@ const HEADER = `i.id, i.kind, i.status, i.supply_type, i.location_id, i.gstin, i
 // An issued document keeps the contact it was made for; after a merge that record points to the one kept.
 const FROM = `invoices i JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)`;
 const MAX_MINOR = 1e15;
+const OVER_LIMIT = "A discount is over the gallery's limit";
 
 const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
 const defaultHsn = (category: string) => (category === "painting" || category === "drawing" ? "9701" : null); // §29.3; the rest map with a CA
@@ -155,11 +156,13 @@ export class InvoicesService {
       const lines = await this.lines(tx, id);
       const now = await this.compute(tx, invoice, lines);
       const locations = (await tx.query("SELECT id, name, gstin, address FROM locations WHERE kind = 'gallery' ORDER BY name, id")).rows;
+      const problems = await this.problems(tx, invoice, now);
       return {
         ...invoice, ...now.totals, gstin: now.gstin, lines: now.lines, flags, states: STATES, locations,
         place: placeName(invoice.place_of_supply), rates: now.rates,
         buyer_pan: await this.buyerPan(tx, invoice, now.totals.total_minor),
-        problems: await this.problems(tx, invoice, now),
+        problems,
+        discount_only: problems.length === 1 && problems[0]!.startsWith(OVER_LIMIT),
       };
     });
   }
@@ -280,41 +283,43 @@ export class InvoicesService {
    * Asking twice gives the same answer, so a retry is safe.
    */
   issue(actor: Actor, id: string, expected: number) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "sales.invoice.issue");
-      const invoice = await this.lock(tx, id);
-      if (invoice.status !== "draft") return { id, number: invoice.number, status: invoice.status };
-      const lines = await this.lines(tx, id);
-      const works = await this.lockWorks(tx, lines);
-      const now = await this.compute(tx, invoice, lines);
-      if (now.totals.total_minor !== expected) throw new Problem(409, "totals_changed", "The total has changed", "Reload, check the new total and issue it again");
-      const problems = await this.problems(tx, invoice, now);
-      if (problems.length) throw new Problem(422, "not_ready", "This document cannot be issued yet", problems.join(". "));
+    return this.db.tx(actor, (tx) => this.issueIn(tx, actor, id, expected));
+  }
 
-      const sale = invoice.kind === "tax_invoice";
-      const pan = await this.buyerPan(tx, invoice, now.totals.total_minor);
-      const number = await nextNumber(tx, now.gstin, now.fy, invoice.kind);
-      await this.writeTotals(tx, invoice, now);
-      await tx.query(
-        `UPDATE invoices i SET status = 'issued', number = $2, issued_at = now(), supplier_name = $3, supplier_address = l.address, payment_details = $4,
-                lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce((i.schedule -> -1 ->> 'due_on')::date, i.due_on, $8::date + $9::int)
-           FROM locations l WHERE i.id = $1 AND l.id = i.location_id`,
-        [
-          id, number, now.settings.legal_name, now.settings.payment_details, now.lut, pan.needed ? pan.kind : null,
-          pan.needed && pan.value ? seal(config.fieldKey, actor.tenantId!, pan.value) : null, today(), now.settings.payment_terms_days,
-        ],
-      );
-      if (sale) {
-        const t = now.totals;
-        await post(tx, "invoice", id, today(), { receivable: t.total_minor, sales: -t.taxable_minor, cgst: -t.cgst_minor, sgst: -t.sgst_minor, igst: -t.igst_minor });
-        for (const l of lines.filter((x) => x.edition_id)) {
-          await tx.query("UPDATE holds h SET released_at = now(), release_reason = 'sold' WHERE h.edition_id = $1 AND h.released_at IS NULL", [l.edition_id]);
-        }
-        for (const work of works) await syncAvailability(tx, work);
+  async issueIn(tx: Tx, actor: Actor, id: string, expected: number) {
+    await requirePermission(tx, "sales.invoice.issue");
+    const invoice = await this.lock(tx, id);
+    if (invoice.status !== "draft") return { id, number: invoice.number, status: invoice.status };
+    const lines = await this.lines(tx, id);
+    const works = await this.lockWorks(tx, lines);
+    const now = await this.compute(tx, invoice, lines);
+    if (now.totals.total_minor !== expected) throw new Problem(409, "totals_changed", "The total has changed", "Reload, check the new total and issue it again");
+    const problems = await this.problems(tx, invoice, now);
+    if (problems.length) throw new Problem(422, "not_ready", "This document cannot be issued yet", problems.join(". "));
+
+    const sale = invoice.kind === "tax_invoice";
+    const pan = await this.buyerPan(tx, invoice, now.totals.total_minor);
+    const number = await nextNumber(tx, now.gstin, now.fy, invoice.kind);
+    await this.writeTotals(tx, invoice, now);
+    await tx.query(
+      `UPDATE invoices i SET status = 'issued', number = $2, issued_at = now(), supplier_name = $3, supplier_address = l.address, payment_details = $4,
+              lut_number = $5, buyer_tax_id_kind = $6, buyer_tax_id_enc = $7, due_on = coalesce((i.schedule -> -1 ->> 'due_on')::date, i.due_on, $8::date + $9::int)
+         FROM locations l WHERE i.id = $1 AND l.id = i.location_id`,
+      [
+        id, number, now.settings.legal_name, now.settings.payment_details, now.lut, pan.needed ? pan.kind : null,
+        pan.needed && pan.value ? seal(config.fieldKey, actor.tenantId!, pan.value) : null, today(), now.settings.payment_terms_days,
+      ],
+    );
+    if (sale) {
+      const t = now.totals;
+      await post(tx, "invoice", id, today(), { receivable: t.total_minor, sales: -t.taxable_minor, cgst: -t.cgst_minor, sgst: -t.sgst_minor, igst: -t.igst_minor });
+      for (const l of lines.filter((x) => x.edition_id)) {
+        await tx.query("UPDATE holds h SET released_at = now(), release_reason = 'sold' WHERE h.edition_id = $1 AND h.released_at IS NULL", [l.edition_id]);
       }
-      await audit(tx, "invoice.issue", "invoice", id, { number, total_minor: now.totals.total_minor });
-      return { id, number, status: "issued" };
-    });
+      for (const work of works) await syncAvailability(tx, work);
+    }
+    await audit(tx, "invoice.issue", "invoice", id, { number, total_minor: now.totals.total_minor });
+    return { id, number, status: "issued" };
   }
 
   /**
@@ -322,41 +327,43 @@ export class InvoicesService {
    * back on sale. The two documents both stay. Money already paid is then owed back to the buyer: see refunds.
    */
   credit(actor: Actor, id: string, reason: string) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "sales.creditnote.issue");
-      const invoice = await this.lock(tx, id);
-      if (invoice.kind !== "tax_invoice" || !["issued", "part_paid", "paid"].includes(invoice.status)) {
-        throw new Problem(409, "not_creditable", "This document cannot be credited", "Only an issued tax invoice can, once");
-      }
-      const works = await this.lockWorks(tx, await this.lines(tx, id));
-      const note = uuidv7();
-      const fy = financialYear(today());
-      await tx.query(
-        `INSERT INTO invoices (id, tenant_id, contact_id, kind, supply_type, location_id, gstin, fy, supplier_name, supplier_address, buyer_name, buyer_address,
-                buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, terms, reference_id, created_by)
-         SELECT $1, tenant_id, contact_id, 'credit_note', supply_type, location_id, gstin, $3, supplier_name, supplier_address, buyer_name, buyer_address,
-                buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, $4, id, app_user() FROM invoices WHERE id = $2`,
-        [note, id, fy, reason],
-      );
-      await tx.query(
-        `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
-                cgst_minor, sgst_minor, igst_minor)
-         SELECT gen_random_uuid(), tenant_id, $1, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
-                cgst_minor, sgst_minor, igst_minor FROM invoice_lines WHERE invoice_id = $2`,
-        [note, id],
-      );
-      const number = await nextNumber(tx, invoice.gstin, fy, "credit_note");
-      await tx.query("UPDATE invoices SET status = 'issued', number = $2, issued_at = now() WHERE id = $1", [note, number]);
-      await post(tx, "invoice", note, today(), {
-        receivable: -invoice.total_minor, sales: invoice.taxable_minor, cgst: invoice.cgst_minor, sgst: invoice.sgst_minor, igst: invoice.igst_minor,
-      });
-      await tx.query("UPDATE invoice_lines SET open_sale = false WHERE invoice_id = $1", [id]);
-      await tx.query("UPDATE invoices SET status = 'cancelled' WHERE id = $1", [id]);
-      await tx.query("UPDATE artworks SET status = 'available', version = version + 1, updated_at = now() WHERE id = ANY ($1::uuid[]) AND status = 'sold'", [works]);
-      for (const work of works) await syncAvailability(tx, work);
-      await audit(tx, "invoice.credit", "invoice", id, { credit_note: number, reason });
-      return { id: note, number };
+    return this.db.tx(actor, (tx) => this.creditIn(tx, id, reason));
+  }
+
+  async creditIn(tx: Tx, id: string, reason: string) {
+    await requirePermission(tx, "sales.creditnote.issue");
+    const invoice = await this.lock(tx, id);
+    if (invoice.kind !== "tax_invoice" || !["issued", "part_paid", "paid"].includes(invoice.status)) {
+      throw new Problem(409, "not_creditable", "This document cannot be credited", "Only an issued tax invoice can, once");
+    }
+    const works = await this.lockWorks(tx, await this.lines(tx, id));
+    const note = uuidv7();
+    const fy = financialYear(today());
+    await tx.query(
+      `INSERT INTO invoices (id, tenant_id, contact_id, kind, supply_type, location_id, gstin, fy, supplier_name, supplier_address, buyer_name, buyer_address,
+              buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, terms, reference_id, created_by)
+       SELECT $1, tenant_id, contact_id, 'credit_note', supply_type, location_id, gstin, $3, supplier_name, supplier_address, buyer_name, buyer_address,
+              buyer_gstin, place_of_supply, lut_number, currency, taxable_minor, cgst_minor, sgst_minor, igst_minor, $4, id, app_user() FROM invoices WHERE id = $2`,
+      [note, id, fy, reason],
+    );
+    await tx.query(
+      `INSERT INTO invoice_lines (id, tenant_id, invoice_id, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+              cgst_minor, sgst_minor, igst_minor)
+       SELECT gen_random_uuid(), tenant_id, $1, position, artwork_id, edition_id, description, hsn, qty, unit_minor, discount_minor, tax_rate_bps,
+              cgst_minor, sgst_minor, igst_minor FROM invoice_lines WHERE invoice_id = $2`,
+      [note, id],
+    );
+    const number = await nextNumber(tx, invoice.gstin, fy, "credit_note");
+    await tx.query("UPDATE invoices SET status = 'issued', number = $2, issued_at = now() WHERE id = $1", [note, number]);
+    await post(tx, "invoice", note, today(), {
+      receivable: -invoice.total_minor, sales: invoice.taxable_minor, cgst: invoice.cgst_minor, sgst: invoice.sgst_minor, igst: invoice.igst_minor,
     });
+    await tx.query("UPDATE invoice_lines SET open_sale = false WHERE invoice_id = $1", [id]);
+    await tx.query("UPDATE invoices SET status = 'cancelled' WHERE id = $1", [id]);
+    await tx.query("UPDATE artworks SET status = 'available', version = version + 1, updated_at = now() WHERE id = ANY ($1::uuid[]) AND status = 'sold'", [works]);
+    for (const work of works) await syncAvailability(tx, work);
+    await audit(tx, "invoice.credit", "invoice", id, { credit_note: number, reason });
+    return { id: note, number };
   }
 
   // --- access and locking ------------------------------------------------------------------------------
@@ -367,7 +374,7 @@ export class InvoicesService {
     return ownOnly(tx, "finance.report.read");
   }
 
-  private async visible(tx: Tx, id: string, lock = false): Promise<Invoice> {
+  async visible(tx: Tx, id: string, lock = false): Promise<Invoice> {
     const { rows } = await tx.query<Invoice>(
       `SELECT ${HEADER}, i.contact_id FROM ${FROM} WHERE i.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE OF i" : ""}`,
       [id, await this.reader(tx)],
@@ -515,7 +522,7 @@ export class InvoicesService {
       return (full - l.taxable_minor) * 10_000 > full * settings.discount_limit_bps;
     });
     if (over.length && !(await unlimited(tx, "sales.discount.approve"))) {
-      found.push(`A discount is over the gallery's limit of ${settings.discount_limit_bps / 100}%: a director or the owner has to issue this`);
+      found.push(`${OVER_LIMIT} of ${settings.discount_limit_bps / 100}%: a director or the owner has to issue this`);
     }
     if (invoice.kind === "tax_invoice") {
       const exported = invoice.supply_type === "export";

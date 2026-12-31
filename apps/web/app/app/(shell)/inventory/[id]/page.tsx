@@ -4,7 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
-import { imageAction, makeQr, saveArtwork, saveImage, setPublished } from "../actions";
+import { AskApproval } from "../../approvals/ask";
+import { imageAction, makeQr, saveArtwork, saveImage, setArchived, setPublished } from "../actions";
 import { ArtworkFields, STATUS_LABELS, type Artwork } from "../artwork-fields";
 import { ImageUpload } from "./image-upload";
 
@@ -34,6 +35,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("inventory.work.read")) redirect("/app");
   const can = (key: string) => gallery.permissions.includes(key);
+  const asks = (action: string) => gallery.may_request.includes(action);
   const tenant = { tenant: gallery.id };
   let work: Artwork & { images: Image[]; missing_to_publish: string[] };
   try {
@@ -69,7 +71,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         )}
       </p>
 
-      {can("inventory.work.publish") && (
+      {(can("inventory.work.publish") || (asks("publish") && !work.published_at)) && work.status !== "archived" && (
         <section className="card stack" aria-labelledby="publishing">
           <h2 id="publishing">Public page</h2>
           {work.published_at ? (
@@ -80,6 +82,8 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             </ActionForm>
           ) : work.missing_to_publish.length ? (
             <p>To publish, add {work.missing_to_publish.join(", ")}.</p>
+          ) : asks("publish") ? (
+            <AskApproval action="publish" entityId={work.id} label="Ask to publish it" />
           ) : (
             <ActionForm action={setPublished.bind(null, work.id, true)}>
               <button type="submit">Publish</button>
@@ -178,7 +182,20 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         )}
       </section>
 
-      {can("inventory.work.write") && (
+      {asks("price") && work.status !== "archived" && (
+        <section className="card stack" aria-labelledby="new-price">
+          <h2 id="new-price">Change the price</h2>
+          <p>A director or the owner has to approve a new price.</p>
+          <AskApproval action="price" entityId={work.id} label="Ask for this price">
+            <div className="field">
+              <label htmlFor="new-price-amount">New price ({work.currency})</label>
+              <input id="new-price-amount" name="amount" inputMode="decimal" required />
+            </div>
+          </AskApproval>
+        </section>
+      )}
+
+      {can("inventory.work.write") && work.status !== "archived" && (
         <section className="card stack" aria-labelledby="details">
           <h2 id="details">Details</h2>
           <ActionForm action={saveArtwork.bind(null, work.id)}>
@@ -192,6 +209,34 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             />
             <button type="submit">Save changes</button>
           </ActionForm>
+        </section>
+      )}
+
+      {(can("inventory.work.archive") || asks("archive")) && (
+        <section className="card stack" aria-labelledby="archive">
+          <h2 id="archive">{work.status === "archived" ? "Archived" : "Archive"}</h2>
+          {work.status === "archived" ? (
+            can("inventory.work.archive") && (
+              <ActionForm action={setArchived.bind(null, work.id, false)}>
+                <button type="submit" className="button-quiet">
+                  Restore this work
+                </button>
+              </ActionForm>
+            )
+          ) : (
+            <>
+              <p>Takes the work off your lists and its public page. Its history stays, and it can be restored.</p>
+              {can("inventory.work.archive") ? (
+                <ActionForm action={setArchived.bind(null, work.id, true)}>
+                  <button type="submit" className="button-quiet">
+                    Archive this work
+                  </button>
+                </ActionForm>
+              ) : (
+                <AskApproval action="archive" entityId={work.id} label="Ask to archive it" />
+              )}
+            </>
+          )}
         </section>
       )}
     </>

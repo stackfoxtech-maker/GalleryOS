@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { GalleriesController, MeController } from "./account/account.controller.js";
 import { AccountService } from "./account/account.service.js";
+import { ApprovalsController } from "./approvals/approvals.controller.js";
+import { ApprovalsService } from "./approvals/approvals.service.js";
 import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
 import { ContactsController } from "./crm/contacts.controller.js";
 import { ContactsService } from "./crm/contacts.service.js";
@@ -50,7 +52,8 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     TaxSettingsController,
     InvoicesController,
     PaymentsController,
+    ApprovalsController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService],
 })
 export class AppModule {}

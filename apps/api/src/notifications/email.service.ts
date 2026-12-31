@@ -3,7 +3,8 @@ import { createTransport, type Transporter } from "nodemailer";
 import { Poller } from "../common/poller.js";
 import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
-import { enquiryEmail, holdEmail, invitationEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { approvers, type Action } from "../approvals/actions.js";
+import { approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -61,6 +62,27 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
 
   "hold.expiring": (tx, id) => hold(tx, id, false),
   "hold.expired": (tx, id) => hold(tx, id, true),
+
+  async "approval.requested"(tx, id) {
+    const row = (
+      await tx.query("SELECT p.action, p.summary, p.reason, p.requested_by, u.display_name AS by FROM approvals p JOIN users u ON u.id = p.requested_by WHERE p.id = $1 AND p.status = 'pending'", [id])
+    ).rows[0];
+    if (!row) return null;
+    const people = (await approvers(tx, row.action as Action)).filter((a) => a.email);
+    const others = people.filter((a) => a.id !== row.requested_by);
+    const to = (others.length ? others : people).map((a) => a.email!);
+    return to.length ? approvalRequest(row, to, config.publicWebUrl) : null;
+  },
+  async "approval.decided"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT p.summary, p.status, p.decision_note AS note, r.email, d.display_name AS by FROM approvals p JOIN users r ON r.id = p.requested_by JOIN users d ON d.id = p.decided_by
+          WHERE p.id = $1`,
+        [id],
+      )
+    ).rows[0];
+    return row?.email ? approvalAnswer(row, [row.email], config.publicWebUrl) : null;
+  },
 
   /** To the contact's advisor, or everyone who can answer when they have none. */
   async "enquiry.received"(tx, id) {

@@ -49,6 +49,13 @@ export async function setPublished(id: string, publish: boolean, _: FormState): 
   return { saved: publish ? "Published." : "Taken off the public site." };
 }
 
+export async function setArchived(id: string, archive: boolean, _: FormState): Promise<FormState> {
+  const res = await send(`/v1/artworks/${id}/${archive ? "archive" : "restore"}`, "POST");
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  return { saved: archive ? "Archived." : "Restored as a draft." };
+}
+
 export async function makeQr(id: string, _: FormState): Promise<FormState> {
   const res = await send("/v1/short-links", "POST", { target_type: "artwork", target_id: id, channel: "wall", placement: "label" });
   if (res.error) return { error: res.error };

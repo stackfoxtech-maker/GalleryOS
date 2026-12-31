@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { AskApproval } from "../../approvals/ask";
 import { creditInvoice, duplicateInvoice } from "../actions";
 import { day, KIND_LABELS, money, STATUS_LABELS, type Draft, type Invoice } from "../invoice";
 import { Document } from "./document";
@@ -56,7 +57,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         )}
       </div>
       {invoice.status === "draft" ? (
-        <Editor draft={invoice as Draft} canDraft={can("sales.invoice.draft")} canIssue={can("sales.invoice.issue")} />
+        <Editor draft={invoice as Draft} canDraft={can("sales.invoice.draft")} canIssue={can("sales.invoice.issue")} mayAsk={gallery.may_request.includes("discount")} />
       ) : (
         <>
           <p className="no-print">
@@ -125,6 +126,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     Issue credit note
                   </button>
                 </ActionForm>
+              </section>
+            )}
+            {gallery.may_request.includes("credit_note") && invoice.kind === "tax_invoice" && invoice.status !== "cancelled" && (
+              <section className="card stack" aria-labelledby="credit">
+                <h2 id="credit">Cancel with a credit note</h2>
+                <p>The owner has to approve this. It credits the whole invoice and puts its works back on sale.</p>
+                <AskApproval action="credit_note" entityId={invoice.id} />
               </section>
             )}
           </div>
