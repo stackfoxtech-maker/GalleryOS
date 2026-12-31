@@ -9,7 +9,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -55,6 +55,19 @@ async function hold(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
   return rows[0] && to.length ? holdEmail(rows[0], ended, to, config.publicWebUrl) : null;
 }
 
+async function offer(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
+  const row = (
+    await tx.query<OfferDetails & { owner_id: string }>(
+      `SELECT o.id, o.owner_id, o.amount_minor, o.currency, o.from_gallery, o.expires_at - interval '1 second' AS until, a.title AS artwork, c.full_name AS contact
+         FROM offers o JOIN artworks a ON a.id = o.artwork_id JOIN contacts c ON c.id = o.contact_id
+        WHERE o.id = $1 AND o.status = CASE WHEN $2 THEN 'expired' ELSE 'open' END`,
+      [id, ended],
+    )
+  ).rows[0];
+  const to = row ? await staff(tx, "sales.offer.write", row.owner_id) : [];
+  return row && to.length ? offerEmail(row, ended, to, config.publicWebUrl) : null;
+}
+
 async function agreementAnswer(tx: Tx, id: string): Promise<Email | null> {
   const row = (await tx.query("SELECT id, status, reference, party_name, signed_name, decline_reason, sent_by FROM consignments WHERE id = $1", [id])).rows[0];
   if (!row || !["signed", "declined"].includes(row.status)) return null;
@@ -91,6 +104,8 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
 
   "hold.expiring": (tx, id) => hold(tx, id, false),
   "hold.expired": (tx, id) => hold(tx, id, true),
+  "offer.expiring": (tx, id) => offer(tx, id, false),
+  "offer.expired": (tx, id) => offer(tx, id, true),
 
   async "approval.requested"(tx, id) {
     const row = (

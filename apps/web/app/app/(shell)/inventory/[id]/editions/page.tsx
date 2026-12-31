@@ -106,6 +106,7 @@ export default async function EditionsPage({ params }: { params: Promise<{ id: s
                   {c.status === "available" && (
                     <div className="row-actions">
                       {can("sales.hold.write") && <Link href={`/app/holds/new?artwork=${work.id}&copy=${copy}`}>Hold{name}</Link>}
+                      {can("sales.offer.write") && <Link href={`/app/offers/new?artwork=${work.id}&copy=${copy}`}>Offer{name}</Link>}
                       {can("sales.invoice.draft") && <Link href={`/app/invoices/new?artwork=${work.id}&copy=${copy}`}>Invoice{name}</Link>}
                     </div>
                   )}

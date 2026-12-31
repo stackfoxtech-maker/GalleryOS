@@ -3,10 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { api, getContext } from "../../../../lib/console";
 import { HoldTable, type Hold } from "./hold-table";
+import { Tabs } from "./tabs";
 
 export const metadata: Metadata = { title: "Holds · Gallery OS" };
 
-/** S-SAL-01 holds, the next to end first. shortcut: the offers tab comes with offers. */
+/** S-SAL-01 holds, the next to end first. */
 export default async function HoldsPage({ searchParams }: { searchParams: Promise<{ past?: string }> }) {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("sales.hold.write")) redirect("/app");
@@ -16,14 +17,7 @@ export default async function HoldsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1>Holds</h1>
-      <nav aria-label="Which holds" className="filters">
-        <Link href="/app/holds" aria-current={past ? undefined : "page"}>
-          Current
-        </Link>
-        <Link href="/app/holds?past=1" aria-current={past ? "page" : undefined}>
-          Past
-        </Link>
-      </nav>
+      <Tabs here={past ? "/app/holds?past=1" : "/app/holds"} permissions={gallery.permissions} />
       {holds.length > 0 ? (
         <HoldTable holds={holds} past={past} />
       ) : (

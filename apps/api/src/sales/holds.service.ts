@@ -15,14 +15,15 @@ export interface NewHold {
   note: string | null;
   skipWaitlist: boolean;
   copy: Copy | null; // null: the first that is free
+  ownerId?: string; // whoever places it unless given
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 /** The end of a chosen day in India. shortcut: galleries have no time zone yet. */
-const END_OF_DAY = (param: string) => `((${param}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+export const END_OF_DAY = (param: string) => `((${param}::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
 const DAY = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" });
 
-async function lockWork(tx: Tx, id: string) {
+export async function lockWork(tx: Tx, id: string) {
   const { rows } = await tx.query<{ id: string; status: string; edition_size: number }>(
     "SELECT id, status, edition_size FROM artworks WHERE id = $1 FOR UPDATE",
     [id],
@@ -34,8 +35,7 @@ async function lockWork(tx: Tx, id: string) {
 /**
  * S-SAL-01 holds and the waitlist. Every change locks the work first, so two people holding the last copy go one
  * after the other and the second is told; the database constraint backs that up (§24.7, AC-01).
- * shortcut: offers and counter-offers, converting a hold to an invoice, and limits per person come with sales;
- * lists show 100 at a time.
+ * shortcut: no limits per person; lists show 100 at a time.
  */
 @Injectable()
 export class HoldsService {
@@ -73,57 +73,77 @@ export class HoldsService {
   }
 
   place(actor: Actor, input: NewHold) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "sales.hold.write");
-      const work = await lockWork(tx, input.artworkId);
-      await checkContact(tx, input.contactId);
-      // A proof can be held whatever the numbered copies do.
-      const open = input.copy && input.copy.kind !== "numbered" ? ["available", "on_hold", "sold"] : ["available", "on_hold"];
-      if (!open.includes(work.status)) {
-        throw new Problem(409, "not_available", "This work cannot be held", `It is ${work.status.replace(/_/g, " ")}, not available`);
-      }
-      // A copy on somebody's draft invoice may still be held: only a hold or a sale takes it.
-      const taken = (await takenCopies(tx, work.id, input.contactId)).filter((t) => t.ends || t.sold || t.retired);
-      const copy = input.copy ?? freeCopy(taken, work.edition_size);
-      const other = input.copy && taken.find((t) => t.kind === input.copy!.kind && t.no === input.copy!.no);
-      if (!copy || other) {
-        const ends = (other || taken[0])?.ends;
-        const what = other ? "This copy is taken" : work.edition_size > 1 ? "Every copy is taken" : "It is held";
-        const until = ends ? `${other ? "" : work.edition_size > 1 ? ", the first" : ""} until ${DAY.format(ends)}` : "";
-        throw new Problem(409, "edition_unavailable", other ? "This copy cannot be held" : "This work is already on hold", `${what}${until}. You can add them to the waitlist`);
-      }
-      const first = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM waitlist WHERE artwork_id = $1 ORDER BY id LIMIT 1", [work.id])).rows[0];
-      if (first && first.contact_id !== input.contactId && !input.skipWaitlist) {
-        throw new Problem(409, "waitlist_first", "Someone else is first on the waitlist", "Hold it for them, or choose to skip the waitlist");
-      }
+    return this.db.tx(actor, (tx) => this.placeIn(tx, input));
+  }
 
-      const edition = await copyRow(tx, work.id, copy);
-      const id = uuidv7();
-      await tx.query(
-        `INSERT INTO holds (id, tenant_id, edition_id, contact_id, owner_id, period, note)
-         VALUES ($1, app_tenant(), $2, $3, app_user(), tstzrange(now(), ${END_OF_DAY("$4")}), $5)`,
-        [id, edition, input.contactId, input.until, input.note],
-      );
-      await tx.query("DELETE FROM waitlist WHERE artwork_id = $1 AND contact_id = $2", [work.id, input.contactId]);
-      await syncAvailability(tx, work.id);
-      await audit(tx, "hold.create", "hold", id, input);
-      return { id, copy_no: copy.no };
-    });
+  /** Holds a work for someone, or lengthens the hold that they have. */
+  async keepFor(tx: Tx, input: NewHold) {
+    await lockWork(tx, input.artworkId);
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT h.id FROM holds h JOIN editions e ON e.id = h.edition_id
+        WHERE e.artwork_id = $1 AND h.contact_id = $2 AND ${LIVE} AND ($3::text IS NULL OR (e.kind = $3 AND e.copy_no = $4)) ORDER BY upper(h.period) DESC LIMIT 1`,
+      [input.artworkId, input.contactId, input.copy?.kind ?? null, input.copy?.no ?? null],
+    );
+    if (!rows[0]) return this.placeIn(tx, input);
+    await requirePermission(tx, "sales.hold.write");
+    if (await this.lengthen(tx, rows[0].id, input.until)) await audit(tx, "hold.extend", "hold", rows[0].id, { until: input.until });
+    return { id: rows[0].id };
+  }
+
+  private async placeIn(tx: Tx, input: NewHold) {
+    await requirePermission(tx, "sales.hold.write");
+    const work = await lockWork(tx, input.artworkId);
+    await checkContact(tx, input.contactId);
+    // A proof can be held whatever the numbered copies do.
+    const open = input.copy && input.copy.kind !== "numbered" ? ["available", "on_hold", "sold"] : ["available", "on_hold"];
+    if (!open.includes(work.status)) {
+      throw new Problem(409, "not_available", "This work cannot be held", `It is ${work.status.replace(/_/g, " ")}, not available`);
+    }
+    // A copy on somebody's draft invoice may still be held: only a hold or a sale takes it.
+    const taken = (await takenCopies(tx, work.id, input.contactId)).filter((t) => t.ends || t.sold || t.retired);
+    const copy = input.copy ?? freeCopy(taken, work.edition_size);
+    const other = input.copy && taken.find((t) => t.kind === input.copy!.kind && t.no === input.copy!.no);
+    if (!copy || other) {
+      const ends = (other || taken[0])?.ends;
+      const what = other ? "This copy is taken" : work.edition_size > 1 ? "Every copy is taken" : "It is held";
+      const until = ends ? `${other ? "" : work.edition_size > 1 ? ", the first" : ""} until ${DAY.format(ends)}` : "";
+      throw new Problem(409, "edition_unavailable", other ? "This copy cannot be held" : "This work is already on hold", `${what}${until}. You can add them to the waitlist`);
+    }
+    const first = (await tx.query<{ contact_id: string }>("SELECT contact_id FROM waitlist WHERE artwork_id = $1 ORDER BY id LIMIT 1", [work.id])).rows[0];
+    if (first && first.contact_id !== input.contactId && !input.skipWaitlist) {
+      throw new Problem(409, "waitlist_first", "Someone else is first on the waitlist", "Hold it for them, or choose to skip the waitlist");
+    }
+
+    const edition = await copyRow(tx, work.id, copy);
+    const id = uuidv7();
+    await tx.query(
+      `INSERT INTO holds (id, tenant_id, edition_id, contact_id, owner_id, period, note)
+       VALUES ($1, app_tenant(), $2, $3, coalesce($6, app_user()), tstzrange(now(), ${END_OF_DAY("$4")}), $5)`,
+      [id, edition, input.contactId, input.until, input.note, input.ownerId ?? null],
+    );
+    await tx.query("DELETE FROM waitlist WHERE artwork_id = $1 AND contact_id = $2", [work.id, input.contactId]);
+    await syncAvailability(tx, work.id);
+    await audit(tx, "hold.create", "hold", id, input);
+    return { id, copy_no: copy.no };
   }
 
   extend(actor: Actor, id: string, until: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "sales.hold.write");
       await this.lockHold(tx, id);
-      const { rowCount } = await tx.query(
-        `UPDATE holds h SET period = tstzrange(lower(h.period), ${END_OF_DAY("$2")}), expiring_notified_at = NULL
-          WHERE h.id = $1 AND ${LIVE} AND ${END_OF_DAY("$2")} > upper(h.period)`,
-        [id, until],
-      );
-      if (!rowCount) throw new Problem(409, "not_extended", "This hold was not extended", "It has ended, or the new date is not later than the current one");
+      if (!(await this.lengthen(tx, id, until))) throw new Problem(409, "not_extended", "This hold was not extended", "It has ended, or the new date is not later than the current one");
       await audit(tx, "hold.extend", "hold", id, { until });
       return { id, until };
     });
+  }
+
+  private async lengthen(tx: Tx, id: string, until: string): Promise<boolean> {
+    const { rowCount } = await tx.query(
+      `UPDATE holds h SET period = tstzrange(lower(h.period), ${END_OF_DAY("$2")}), expiring_notified_at = NULL
+        WHERE h.id = $1 AND ${LIVE} AND ${END_OF_DAY("$2")} > upper(h.period)`,
+      [id, until],
+    );
+    return Boolean(rowCount);
   }
 
   release(actor: Actor, id: string) {

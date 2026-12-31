@@ -28,6 +28,7 @@ export const ACTIONS = {
   credit_note: { entity: "invoice", needs: "sales.creditnote.issue" },
   refund: { entity: "payment", needs: "finance.refund.approve", by: (tx: Tx) => wide(tx, "finance.payment.record") },
   discount: { entity: "invoice", needs: "sales.discount.approve", all: true, by: (tx: Tx) => hasPermission(tx, "sales.invoice.draft") },
+  offer: { entity: "offer", needs: "sales.discount.approve", all: true, by: (tx: Tx) => hasPermission(tx, "sales.offer.write") },
   price: { entity: "artwork", needs: "inventory.price.write" },
   publish: { entity: "artwork", needs: "inventory.work.publish" },
   archive: { entity: "artwork", needs: "inventory.work.archive" },

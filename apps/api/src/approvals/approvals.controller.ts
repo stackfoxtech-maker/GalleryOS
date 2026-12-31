@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards 
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
 import { int, oneOf, text, uuid } from "../common/input.js";
 import type { Actor } from "../db/db.service.js";
+import { acceptance } from "../sales/offers.controller.js";
 import { MAX_MINOR, moneyInput } from "../sales/payments.controller.js";
 import { ACTION_NAMES, type Action } from "./actions.js";
 import { ApprovalsService } from "./approvals.service.js";
@@ -12,6 +13,7 @@ function payload(action: Action, body: Body): Record<string, unknown> {
   if (action === "refund") return { ...moneyInput(body) };
   if (action === "discount") return { total_minor: int("total_minor", body?.total_minor, 0, Number.MAX_SAFE_INTEGER, true) };
   if (action === "price") return { retail_price_minor: int("retail_price_minor", body?.retail_price_minor, 0, MAX_MINOR, true) };
+  if (action === "offer") return { ...acceptance(body) };
   return {};
 }
 

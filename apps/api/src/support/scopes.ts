@@ -1,7 +1,7 @@
 /** What a gallery can let support see; support_scopes in the database says which permissions each one shows. */
 export const SCOPES = {
   inventory: "Works, artists and shows",
-  people: "Contacts, enquiries and holds",
+  people: "Contacts, enquiries, holds and offers",
   sales: "Invoices, payments and reports",
   consignments: "Consignments, challans and payouts",
   publicity: "Public profile, posts and price lists",

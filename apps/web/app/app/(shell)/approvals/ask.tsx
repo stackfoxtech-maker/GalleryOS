@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ActionForm } from "../../action-form";
 import { askApproval } from "./actions";
 
-export type Action = "credit_note" | "refund" | "discount" | "price" | "publish" | "archive" | "inventory_export" | "contact_export";
+export type Action = "credit_note" | "refund" | "discount" | "offer" | "price" | "publish" | "archive" | "inventory_export" | "contact_export";
 
 /** For what someone may not do alone: the same form, but it asks a person who may (§6.7). */
 export function AskApproval({

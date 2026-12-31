@@ -86,6 +86,13 @@ interface Settings {
   lut_fy: string | null;
 }
 
+interface NewInvoice {
+  kind: (typeof KINDS)[number];
+  contactId: string;
+  artworkId: string | null;
+  copy: Copy | null;
+}
+
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const HEADER = `i.id, i.kind, i.status, i.supply_type, i.location_id, i.gstin, i.fy, i.number, i.supplier_name, i.supplier_address, i.buyer_name,
   i.buyer_address, i.buyer_gstin, i.buyer_tax_id_kind, i.place_of_supply, i.lut_number, i.currency, i.taxable_minor, i.cgst_minor, i.sgst_minor,
@@ -94,6 +101,12 @@ const HEADER = `i.id, i.kind, i.status, i.supply_type, i.location_id, i.gstin, i
 const FROM = `invoices i JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)`;
 const MAX_MINOR = 1e15;
 const OVER_LIMIT = "A discount is over the gallery's limit";
+
+/** A price below the work's own counts as a discount, and so does one that is written on the document. */
+export const overLimit = (full: number, price: number, limitBps: number) => (full - price) * 10_000 > full * limitBps;
+export async function discountLimit(tx: Tx): Promise<number> {
+  return (await tx.query<{ bps: number }>("SELECT coalesce((SELECT discount_limit_bps FROM tax_settings WHERE tenant_id = app_tenant()), 1000) AS bps")).rows[0]!.bps;
+}
 
 const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
 
@@ -168,26 +181,29 @@ export class InvoicesService {
     });
   }
 
-  create(actor: Actor, input: { kind: (typeof KINDS)[number]; contactId: string; artworkId: string | null; copy: Copy | null }) {
-    return this.db.tx(actor, async (tx) => {
-      await requirePermission(tx, "sales.invoice.draft");
-      await checkContact(tx, input.contactId);
-      const location = (await tx.query("SELECT id, gstin FROM locations WHERE kind = 'gallery' ORDER BY gstin IS NULL, name, id LIMIT 1")).rows[0];
-      if (!location) throw new Problem(409, "no_location", "Add a gallery location first", "Invoices need the address they are issued from");
-      const id = uuidv7();
-      // The buyer's address and GSTIN come from their last document, so they are typed once.
-      await tx.query(
-        `INSERT INTO invoices (id, tenant_id, contact_id, kind, location_id, gstin, fy, buyer_name, buyer_address, buyer_gstin, place_of_supply, supply_type, created_by)
-         SELECT $1, app_tenant(), c.id, $3, $4, $5, $6, coalesce(p.buyer_name, c.full_name), p.buyer_address, p.buyer_gstin,
-                coalesce(p.place_of_supply, left($5, 2)), coalesce(p.supply_type, 'domestic'), app_user()
-           FROM contacts c LEFT JOIN LATERAL (SELECT * FROM invoices x WHERE x.contact_id = c.id ORDER BY x.id DESC LIMIT 1) p ON true WHERE c.id = $2`,
-        [id, input.contactId, input.kind, location.id, location.gstin, financialYear(today())],
-      );
-      if (input.artworkId) await this.addLine(tx, await this.lockDraft(tx, id), "id", input.artworkId, input.copy);
-      await this.store(tx, id);
-      await audit(tx, "invoice.create", "invoice", id, input);
-      return { id };
-    });
+  create(actor: Actor, input: NewInvoice) {
+    return this.db.tx(actor, (tx) => this.createIn(tx, input));
+  }
+
+  /** `agreed` is the price that an accepted offer names for the work. */
+  async createIn(tx: Tx, input: NewInvoice, agreed?: number) {
+    await requirePermission(tx, "sales.invoice.draft");
+    await checkContact(tx, input.contactId);
+    const location = (await tx.query("SELECT id, gstin FROM locations WHERE kind = 'gallery' ORDER BY gstin IS NULL, name, id LIMIT 1")).rows[0];
+    if (!location) throw new Problem(409, "no_location", "Add a gallery location first", "Invoices need the address they are issued from");
+    const id = uuidv7();
+    // The buyer's address and GSTIN come from their last document, so they are typed once.
+    await tx.query(
+      `INSERT INTO invoices (id, tenant_id, contact_id, kind, location_id, gstin, fy, buyer_name, buyer_address, buyer_gstin, place_of_supply, supply_type, created_by)
+       SELECT $1, app_tenant(), c.id, $3, $4, $5, $6, coalesce(p.buyer_name, c.full_name), p.buyer_address, p.buyer_gstin,
+              coalesce(p.place_of_supply, left($5, 2)), coalesce(p.supply_type, 'domestic'), app_user()
+         FROM contacts c LEFT JOIN LATERAL (SELECT * FROM invoices x WHERE x.contact_id = c.id ORDER BY x.id DESC LIMIT 1) p ON true WHERE c.id = $2`,
+      [id, input.contactId, input.kind, location.id, location.gstin, financialYear(today())],
+    );
+    if (input.artworkId) await this.addLine(tx, await this.lockDraft(tx, id), "id", input.artworkId, input.copy, agreed);
+    await this.store(tx, id);
+    await audit(tx, "invoice.create", "invoice", id, input);
+    return { id };
   }
 
   addWork(actor: Actor, id: string, inventoryNo: string, copy: Copy | null) {
@@ -275,6 +291,8 @@ export class InvoicesService {
         const named = (await tx.query<Copy>("SELECT kind, copy_no AS no FROM editions WHERE id = $1 AND (kind <> 'numbered' OR $2)", [l.edition_id, source.kind !== "tax_invoice"])).rows[0];
         await this.insertLine(tx, draft, l, l.artwork_id, named ?? null);
       }
+      // A quote made from an agreed offer becomes the invoice for it, so its price needs no new approval.
+      if (source.kind !== "tax_invoice") await tx.query("UPDATE offers SET invoice_id = $1 WHERE invoice_id = $2", [copy, id]);
       await this.store(tx, copy);
       await audit(tx, "invoice.create", "invoice", copy, { kind, from: id });
       return { id: copy };
@@ -414,7 +432,7 @@ export class InvoicesService {
 
   // --- lines ---------------------------------------------------------------------------------------------
 
-  private async addLine(tx: Tx, invoice: Invoice, by: "id" | "inventory_no", value: string, copy: Copy | null) {
+  private async addLine(tx: Tx, invoice: Invoice, by: "id" | "inventory_no", value: string, copy: Copy | null, agreed?: number) {
     const canPrice = await hasPermission(tx, "inventory.price.read");
     const work = (
       await tx.query(
@@ -425,6 +443,8 @@ export class InvoicesService {
       )
     ).rows[0];
     if (!work) throw new Problem(404, "not_found", "No work with that number");
+    const listed = canPrice && work.currency === "INR" ? (work.retail_price_minor ?? 0) : 0;
+    const unit = Math.max(listed, agreed ?? 0);
     await this.insertLine(
       tx,
       invoice,
@@ -432,8 +452,8 @@ export class InvoicesService {
         description: describeWork(work, work.copy && `copy ${work.copy}`),
         hsn: defaultHsn(work.category),
         qty: 1,
-        unit_minor: canPrice && work.currency === "INR" ? (work.retail_price_minor ?? 0) : 0,
-        discount_minor: 0,
+        unit_minor: unit,
+        discount_minor: agreed === undefined ? 0 : unit - agreed,
       },
       work.id,
       copy,
@@ -516,13 +536,17 @@ export class InvoicesService {
         invoice.schedule.reduce((n, s) => n + s.amount_minor, 0) !== totals.total_minor &&
         "The payment schedule does not add up to the total",
     );
-    // Over the discount limit only someone who may approve discounts can issue (§6.7). A price below the work's own counts as a discount.
+    // Over the discount limit only someone who may approve discounts can issue (§6.7).
     const listed = new Map(
       (await tx.query<{ id: string; price: number }>("SELECT id, retail_price_minor AS price FROM artworks WHERE id = ANY ($1::uuid[]) AND currency = 'INR' AND retail_price_minor > 0", [lines.flatMap((l) => l.artwork_id ?? [])])).rows.map((r) => [r.id, r.price]),
     );
+    // A price agreed on an offer was decided there, for one of the work.
+    const agreed = (await tx.query<{ artwork_id: string; amount_minor: number }>("SELECT artwork_id, amount_minor FROM offers WHERE invoice_id = $1", [invoice.id])).rows;
     const over = lines.filter((l) => {
+      const offer = agreed.findIndex((o) => o.artwork_id === l.artwork_id && l.qty === 1 && l.taxable_minor >= o.amount_minor);
+      if (offer >= 0 && agreed.splice(offer, 1)) return false;
       const full = Math.max(l.qty * l.unit_minor, l.qty * (listed.get(l.artwork_id ?? "") ?? 0));
-      return (full - l.taxable_minor) * 10_000 > full * settings.discount_limit_bps;
+      return overLimit(full, l.taxable_minor, settings.discount_limit_bps);
     });
     if (over.length && !(await unlimited(tx, "sales.discount.approve"))) {
       found.push(`${OVER_LIMIT} of ${settings.discount_limit_bps / 100}%: a director or the owner has to issue this`);

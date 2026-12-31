@@ -7,6 +7,7 @@ import type { Due } from "./payments/payment";
 import type { PayeeRow } from "./payouts/page";
 import type { Approval } from "./approvals/page";
 import type { Hold } from "./holds/hold-table";
+import type { Offer } from "./offers/offer";
 import { when, type Enquiry } from "./inbox/enquiry";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
@@ -20,13 +21,13 @@ interface Limit {
 
 /**
  * S-DSH-02 dashboard. A new gallery sees the setup checklist in place of KPIs.
- * shortcut: the checklist, new enquiries and ending holds so far; each module links and checks its step, and the role
+ * shortcut: the checklist, new enquiries, ending holds and offers so far; each module links and checks its step, and the role
  * presets and KPIs (GET /v1/dashboard) come once there are sales and payouts.
  */
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries, held, tax, due, asked, payouts, limits] = await Promise.all([
+  const [settings, access, works, enquiries, held, offers, tax, due, asked, payouts, limits] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -36,6 +37,7 @@ export default async function DashboardPage() {
       ? api<{ enquiries: Enquiry[]; next: string | null }>("/v1/enquiries?stage=new", { tenant: gallery!.id })
       : null,
     can("sales.hold.write") ? api<{ holds: Hold[] }>("/v1/holds", { tenant: gallery!.id }) : null,
+    can("sales.offer.write") ? api<{ offers: Offer[] }>("/v1/offers", { tenant: gallery!.id }) : null,
     can("finance.tax.configure")
       ? api<{ rates: unknown[]; settings: { gst_unregistered: boolean } | null }>("/v1/settings/tax", { tenant: gallery!.id })
       : null,
@@ -45,6 +47,7 @@ export default async function DashboardPage() {
     can("marketing.post.publish") ? api<Limit[]>("/v1/decisions", { tenant: gallery!.id }) : null,
   ]);
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
+  const toAnswer = offers?.offers.filter((o) => !o.from_gallery) ?? [];
   const owed = due?.invoices.filter((i) => i.status !== "cancelled") ?? [];
   const overdue = owed.filter((i) => i.overdue);
   const sum = (rows: Due[]) => money(rows.reduce((n, i) => n + i.total_minor - i.paid_minor, 0));
@@ -120,6 +123,21 @@ export default async function DashboardPage() {
           </ul>
           <p>
             <Link href="/app/holds">See all holds</Link>
+          </p>
+        </section>
+      )}
+      {toAnswer.length > 0 && (
+        <section className="card" aria-labelledby="to-answer">
+          <h2 id="to-answer">Offers waiting for your answer: {toAnswer.length}</h2>
+          <ul>
+            {toAnswer.slice(0, 5).map((o) => (
+              <li key={o.id}>
+                <Link href={`/app/offers/${o.id}`}>{o.contact.name}</Link> for {o.artwork.title} <span className="hint">· until {when(o.until)}</span>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <Link href="/app/offers">See all offers</Link>
           </p>
         </section>
       )}

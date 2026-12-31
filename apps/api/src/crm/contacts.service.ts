@@ -155,6 +155,10 @@ export class ContactsService {
              FROM holds h JOIN editions e ON e.id = h.edition_id JOIN artworks a ON a.id = e.artwork_id
             WHERE h.contact_id = $1 AND h.released_at IS NOT NULL
            UNION ALL
+           SELECT m.id, 'offer_' || m.kind || CASE WHEN m.from_gallery THEN '_ours' ELSE '' END, m.created_at,
+                  o.currency || ' ' || to_char(m.amount_minor / 100.0, 'FM999999999999990.00') || coalesce(E'\n' || m.note, ''), a.title, a.id, u.display_name
+             FROM offer_moves m JOIN offers o ON o.id = m.offer_id JOIN artworks a ON a.id = o.artwork_id LEFT JOIN users u ON u.id = m.user_id WHERE o.contact_id = $1
+           UNION ALL
            SELECT i.id, i.kind, i.issued_at, i.number, NULL, NULL, NULL
              FROM invoices i WHERE i.status <> 'draft' AND i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
            UNION ALL
@@ -230,6 +234,7 @@ export class ContactsService {
       await tx.query("UPDATE enquiries SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE activities SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE holds SET contact_id = $1 WHERE contact_id = $2", [id, from]);
+      await tx.query("UPDATE offers SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       await tx.query("UPDATE threads SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       // On a waitlist twice: keep the earlier place.
       await tx.query(

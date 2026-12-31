@@ -7,6 +7,7 @@ import { emit } from "../db/outbox.js";
 import { ExportsService } from "../exports/exports.service.js";
 import { ArtworksService } from "../inventory/artworks.service.js";
 import { InvoicesService } from "../sales/invoices.service.js";
+import { OffersService, type Acceptance } from "../sales/offers.service.js";
 import { PaymentsService, type Money } from "../sales/payments.service.js";
 import { PayoutsService } from "../payouts/payouts.service.js";
 import { ACTION_NAMES, ACTIONS, approvers, expireRequests, mayRequest, openRequest, type Action } from "./actions.js";
@@ -30,6 +31,7 @@ export class ApprovalsService {
   constructor(
     private readonly db: Db,
     private readonly invoices: InvoicesService,
+    private readonly offers: OffersService,
     private readonly payments: PaymentsService,
     private readonly artworks: ArtworksService,
     private readonly exports: ExportsService,
@@ -116,6 +118,8 @@ export class ApprovalsService {
         const i = await this.invoices.visible(tx, entityId);
         return `Issue an invoice with a discount over the limit, for ${i.buyer_name}, ${rupees(i.total_minor)}`;
       }
+      case "offer":
+        return this.offers.describe(tx, entityId, payload.move as string);
       case "refund": {
         const p = await this.payments.find(tx, entityId);
         return `Refund ${rupees(payload.amount as number)} of ${p.receipt_number}, ${p.buyer_name}`;
@@ -148,6 +152,8 @@ export class ApprovalsService {
         return this.invoices.creditIn(tx, id, reason);
       case "discount":
         return this.invoices.issueIn(tx, actor, id, payload.total_minor as number);
+      case "offer":
+        return this.offers.acceptIn(tx, id, payload as unknown as Acceptance);
       case "refund":
         return this.payments.refundIn(tx, id, payload as unknown as Money, reason);
       case "price":

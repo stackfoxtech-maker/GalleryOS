@@ -6,6 +6,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { startPost } from "../../posts/actions";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
+import { OfferTable, type Offer } from "../../offers/offer";
 import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
@@ -37,10 +38,11 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
     if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
     throw e;
   }
-  const [artists, links, held] = await Promise.all([
+  const [artists, links, held, offers] = await Promise.all([
     can("inventory.work.write") ? api<{ id: string; name: string }[]>("/v1/artists", tenant) : [],
     api<Link_[]>(`/v1/short-links?target_type=artwork&target_id=${work.id}`, tenant),
     can("sales.hold.write") ? api<{ holds: Hold[]; waitlist: Waiting[] }>(`/v1/holds?artwork_id=${work.id}`, tenant) : null,
+    can("sales.offer.write") ? api<{ offers: Offer[] }>(`/v1/offers?artwork_id=${work.id}`, tenant) : null,
   ]);
   const qr = links[0] ? await api<string>(`/v1/short-links/${links[0].code}/qr.svg`, tenant) : null;
   const publicUrl = `/artwork/${work.slug}`;
@@ -150,6 +152,20 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             <p>
               <Link href={`/app/holds/new?artwork=${work.id}`} className="button button-quiet">
                 {work.status === "available" ? "Place a hold" : "Add to the waitlist"}
+              </Link>
+            </p>
+          )}
+        </section>
+      )}
+
+      {offers && (
+        <section className="card stack" aria-labelledby="offers">
+          <h2 id="offers">Offers</h2>
+          {offers.offers.length > 0 ? <OfferTable offers={offers.offers} onWork /> : <p className="hint">No open offers.</p>}
+          {["available", "on_hold", "reserved"].includes(work.status) && (
+            <p>
+              <Link href={`/app/offers/new?artwork=${work.id}`} className="button button-quiet">
+                Add an offer
               </Link>
             </p>
           )}

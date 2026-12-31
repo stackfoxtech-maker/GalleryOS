@@ -78,6 +78,9 @@ export default async function EnquiryPage({ params, searchParams }: { params: Pr
           {artwork && gallery.permissions.includes("sales.hold.write") && (
             <Link href={`/app/holds/new?artwork=${artwork.id}&contact=${contact.id}`}>Hold this work for them</Link>
           )}
+          {artwork && gallery.permissions.includes("sales.offer.write") && (
+            <Link href={`/app/offers/new?artwork=${artwork.id}&contact=${contact.id}`}>Add their offer</Link>
+          )}
         </p>
       </section>
 

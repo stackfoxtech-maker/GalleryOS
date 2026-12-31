@@ -159,6 +159,32 @@ ${webUrl}/app/inventory/${h.artwork_id}
   };
 }
 
+export interface OfferDetails {
+  id: string;
+  artwork: string;
+  contact: string;
+  amount_minor: number;
+  currency: string;
+  from_gallery: boolean;
+  until: Date;
+}
+
+/** To the offer's owner: a day before it runs out, and when it has. Collectors are not emailed. */
+export function offerEmail(o: OfferDetails, ended: boolean, to: string[], webUrl: string): Email {
+  const [work, contact] = [line(o.artwork), line(o.contact)];
+  const amount = new Intl.NumberFormat("en-IN", { style: "currency", currency: o.currency }).format(o.amount_minor / 100);
+  const until = o.until.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  const what = o.from_gallery ? `Your offer of ${amount} to ${contact} for ${work}` : `The offer of ${amount} from ${contact} for ${work}`;
+  return {
+    to,
+    subject: ended ? `Offer ran out: ${work}, ${contact}` : `Offer runs out soon: ${work}, ${contact}`,
+    text: `${what} ${ended ? "ran" : "runs"} out on ${until}.${ended ? "" : o.from_gallery ? " They have not answered yet." : " It is waiting for your answer."}
+
+${webUrl}/app/offers/${o.id}
+`,
+  };
+}
+
 export function approvalRequest(a: { summary: string; reason: string; by: string }, to: string[], webUrl: string): Email {
   return {
     to,

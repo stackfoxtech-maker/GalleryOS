@@ -22,7 +22,7 @@ interface Details extends Contact {
 
 interface Entry {
   id: string;
-  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note" | "payment" | "refund" | "document";
+  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "offer_offer" | "offer_offer_ours" | "offer_counter" | "offer_counter_ours" | "offer_accept" | "offer_accept_ours" | "offer_decline" | "offer_decline_ours" | "offer_expire" | "quote" | "proforma" | "tax_invoice" | "credit_note" | "payment" | "refund" | "document";
   at: string;
   body: string | null;
   artwork: string | null;
@@ -40,6 +40,15 @@ const KINDS: Record<Entry["kind"], string> = {
   hold_released: "Hold released",
   hold_expired: "Hold ran out",
   hold_sold: "Hold ended, sold",
+  offer_offer: "Made an offer",
+  offer_offer_ours: "We made an offer",
+  offer_counter: "Made a counter-offer",
+  offer_counter_ours: "We made a counter-offer",
+  offer_accept: "Agreed to our offer",
+  offer_accept_ours: "We agreed to their offer",
+  offer_decline: "Turned down an offer",
+  offer_decline_ours: "We turned down an offer",
+  offer_expire: "Offer ran out",
   quote: "Quote",
   proforma: "Proforma",
   tax_invoice: "Invoice",
@@ -55,7 +64,7 @@ const PURPOSES: Record<string, string> = {
   whatsapp_marketing: " to news from the gallery by WhatsApp",
 };
 
-/** S-CRM-02 contact 360. shortcut: no views, offers, owned works, relationships, important dates or PAN yet. */
+/** S-CRM-02 contact 360. shortcut: no views, owned works, relationships, important dates or PAN yet. */
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const id = encodeURIComponent((await params).id);
   const { gallery } = await getContext();

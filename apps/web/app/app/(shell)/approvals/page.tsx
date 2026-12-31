@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Approvals · Gallery OS" };
 export interface Approval {
   id: string;
   action: Action | "payout" | "bank_details";
-  entity: "invoice" | "payment" | "artwork" | "user" | "payout" | "payee";
+  entity: "invoice" | "offer" | "payment" | "artwork" | "user" | "payout" | "payee";
   entity_id: string;
   summary: string;
   reason: string;
@@ -26,7 +26,7 @@ export interface Approval {
   can_decide: boolean;
 }
 
-const LINKS = { invoice: "/app/invoices", payment: "/app/payments", artwork: "/app/inventory", payout: "/app/payouts", payee: "/app/payouts/to" };
+const LINKS = { invoice: "/app/invoices", offer: "/app/offers", payment: "/app/payments", artwork: "/app/inventory", payout: "/app/payouts", payee: "/app/payouts/to" };
 const link = (a: Approval) => (a.entity === "user" ? "/app/settings/data" : `${LINKS[a.entity]}/${a.entity_id}`);
 const ANSWERS = { pending: "Waiting", approved: "Approved", rejected: "Rejected", expired: "Ran out", cancelled: "Withdrawn" };
 

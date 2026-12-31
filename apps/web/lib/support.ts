@@ -1,7 +1,7 @@
 /** §6.9 support access, as the staff's and the gallery's pages both show it. */
 export const SCOPES: Record<string, string> = {
   inventory: "Works, artists and shows",
-  people: "Contacts, enquiries and holds",
+  people: "Contacts, enquiries, holds and offers",
   sales: "Invoices, payments and reports",
   consignments: "Consignments, challans and payouts",
   publicity: "Public profile, posts and price lists",

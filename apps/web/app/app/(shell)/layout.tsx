@@ -15,7 +15,7 @@ import { OfflineBanner } from "./offline-banner";
  */
 const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app", label: "Dashboard" },
-  { href: "/app/approvals", label: "Approvals", permission: ["approvals.decide", "credit_note", "refund", "discount", "price", "publish", "archive", "inventory_export", "contact_export"] },
+  { href: "/app/approvals", label: "Approvals", permission: ["approvals.decide", "credit_note", "refund", "discount", "offer", "price", "publish", "archive", "inventory_export", "contact_export"] },
   { href: "/app/inventory", label: "Inventory", permission: "inventory.work.read" },
   { href: "/app/artists", label: "Artists", permission: "inventory.work.read" },
   { href: "/app/consignments", label: "Consignments", permission: "consignment.agreement.read" },
@@ -25,6 +25,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/contacts", label: "Contacts", permission: "crm.contact.read" },
   { href: "/app/inbox", label: "Inbox", permission: "crm.contact.read" },
   { href: "/app/holds", label: "Holds", permission: "sales.hold.write" },
+  { href: "/app/offers", label: "Offers", permission: "sales.offer.write" },
   { href: "/app/invoices", label: "Invoices", permission: ["sales.invoice.draft", "finance.report.read"] },
   { href: "/app/payments", label: "Payments", permission: ["finance.payment.record", "finance.report.read"] },
   { href: "/app/payouts", label: "Payouts", permission: ["finance.payout.prepare", "finance.payout.release"] },
