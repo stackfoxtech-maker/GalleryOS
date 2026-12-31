@@ -68,6 +68,9 @@ import { ReportsDeskService } from "./moderation/reports.service.js";
 import { PublicBoardsController, SavesController } from "./collector/saves.controller.js";
 import { SavesService } from "./collector/saves.service.js";
 import { MyThreadsController, ThreadsController } from "./crm/threads.controller.js";
+import { PrivacyController, UnsubscribeController } from "./privacy/privacy.controller.js";
+import { PrivacyJob } from "./privacy/privacy.job.js";
+import { PrivacyService } from "./privacy/privacy.service.js";
 import { ThreadsJob } from "./crm/threads.job.js";
 import { ThreadsService } from "./crm/threads.service.js";
 import { CommentsController } from "./posts/comments.controller.js";
@@ -147,8 +150,10 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     PublicGalleriesController,
     PublicArtistsController,
     DiscoveryController,
+    PrivacyController,
+    UnsubscribeController,
   ],
-  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, SavesService, ThreadsService, ThreadsJob,
+  providers: [Db, PlatformService, ClaimService, ExhibitionsService, PublicShowsService, PostsService, FeedService, SavesService, ThreadsService, ThreadsJob, PrivacyService, PrivacyJob,
     SavesService, FeedJob, CommentsService, ReportsDeskService, ModerationService, GrievancesService, ModerationJob, ClaimsAdminService, TidyJob, VerificationService, ProfileService, PublicService, DiscoveryService, QualityJob, AuthGuard, UserGuard, VisitorGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService, PayoutsService, TaxReportsService, ReportsService, ConnectionsService, PaymentLinksService, ReconcileJob],
 })
 export class AppModule {}

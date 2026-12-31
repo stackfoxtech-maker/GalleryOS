@@ -25,8 +25,8 @@ export const DOCUMENTS: LegalDocument[] = [
     ["Why", "To sign you in, to pass your enquiry to the gallery you chose, to order your feed, and to keep the service safe. We do not sell personal data and we show no advertising."],
     ["Who else sees it", "The gallery you write to. It keeps your details in its own records and answers for them. Our suppliers, who store and send data for us; they are in the sub-processor list. Authorities, when the law requires it."],
     ["Visits", "When a tag or short link is opened we count the time and whether it was a tap or a scan. We do not record who opened it."],
-    ["How long", "Account data: until you delete the account. Complaints: 3 years after they are closed. Invoices and other records that the law tells a gallery to keep stay with the gallery for that time."],
-    ["Your rights", "You can ask for a copy of your data, for a correction, or to have it deleted, and you can withdraw a consent. Send a complaint of the kind \"My personal data\", or write to the grievance officer. If you do not agree with our answer you can go to the Data Protection Board of India."],
+    ["How long", "Account data: until you delete the account; we wait seven days in case you change your mind. What a gallery holds about you: until you take it back. Complaints: 3 years after they are closed. Invoices and other records that the law tells a gallery to keep stay with the gallery for that time, up to 8 years."],
+    ["Your rights", "On the page \"Privacy and emails\" of your account you can download your data, take your details back from a gallery, stop its news and delete your account. For anything else, such as a correction, send a complaint of the kind \"My personal data\", or write to the grievance officer. If you do not agree with our answer you can go to the Data Protection Board of India."],
     ["Where", "The database is in Mumbai. Our server is in Singapore."],
   ]),
   v1("seller-terms", "Terms for galleries", [

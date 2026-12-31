@@ -28,8 +28,8 @@ export interface NewEnquiry {
 const NOT_FOUND = new Problem(404, "not_found", "Enquiry not found");
 
 const ROW = `e.id, e.stage, e.message, e.channel, e.utm, e.created_at, e.first_reply_at,
-  jsonb_build_object('id', c.id, 'name', coalesce(e.sender_name, c.full_name), 'email', coalesce(e.sender_email, c.email),
-                     'phone', coalesce(e.sender_phone, c.phone)) AS contact,
+  jsonb_build_object('id', c.id, 'name', coalesce(e.sender_name, c.full_name), 'email', CASE WHEN c.erasure_requested_at IS NULL THEN coalesce(e.sender_email, c.email) END,
+                     'phone', CASE WHEN c.erasure_requested_at IS NULL THEN coalesce(e.sender_phone, c.phone) END, 'closed', c.erasure_requested_at IS NOT NULL) AS contact,
   CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id', a.id, 'title', a.title, 'slug', a.slug, 'inventory_no', a.inventory_no) END AS artwork`;
 const FROM = `enquiries e JOIN contacts c ON c.id = e.contact_id LEFT JOIN artworks a ON a.id = e.artwork_id`;
 
@@ -72,7 +72,7 @@ export class EnquiriesService {
     if (blocked.rowCount) throw new Problem(409, "blocked", "You blocked this gallery", "Allow it again to write to it");
 
     await tx.query(
-      `UPDATE contacts SET user_id = app_user() WHERE id = (SELECT id FROM contacts WHERE user_id IS NULL AND merged_into IS NULL
+      `UPDATE contacts SET user_id = app_user() WHERE id = (SELECT id FROM contacts WHERE user_id IS NULL AND merged_into IS NULL AND erased_at IS NULL
           AND email = app_user_email() ORDER BY id LIMIT 1) AND user_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM contacts WHERE user_id = app_user())`,
     );
@@ -85,6 +85,7 @@ export class EnquiriesService {
       [uuidv7(), input.name, input.phone],
     );
     const contactId = contact.rows[0]!.id;
+    await tx.query("SELECT share_again()"); // after taking their details back, before they were erased
     await tx.query(
       `INSERT INTO consents (id, tenant_id, subject_user_id, contact_id, purpose, action, notice_version, source)
        VALUES ($1, app_tenant(), app_user(), $2, 'enquiry_contact_share', 'granted', $3, $4)`,

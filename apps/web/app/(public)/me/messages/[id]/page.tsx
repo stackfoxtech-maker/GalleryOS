@@ -29,8 +29,8 @@ interface Thread {
 const usual = (hours: number) => (hours <= 1 ? "an hour" : hours <= 24 ? `${Math.ceil(hours)} hours` : `${Math.ceil(hours / 24)} days`);
 
 /** S-ACC-04 one conversation. A blocked gallery's can only be read. */
-export default async function ConversationPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function ConversationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ correct?: string }> }) {
+  const [{ id }, { correct }] = await Promise.all([params, searchParams]);
   const here = `/me/messages/${id}`;
   const t = await asPerson<Thread>(`/me/threads/${encodeURIComponent(id)}`, here);
   if (!t) notFound();
@@ -60,7 +60,7 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
         <section className="card stack" aria-labelledby="answer">
           <h2 id="answer">Write</h2>
           <ActionForm action={answer.bind(null, id)}>
-            <MessageFields filesOn={t.files_on} />
+            <MessageFields filesOn={t.files_on} text={correct ? "Please correct my contact details. The right ones are: " : undefined} />
             <button type="submit">Send</button>
           </ActionForm>
           <p className="hint">

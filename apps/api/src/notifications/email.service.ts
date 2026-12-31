@@ -6,7 +6,8 @@ import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
 import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { chosen } from "./choices.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -17,6 +18,7 @@ interface OutboxEvent {
   type: string;
   aggregate_id: string;
   attempts: number;
+  data: { to?: string };
 }
 
 /**
@@ -262,6 +264,21 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const to = row ? await staff(tx, "crm.contact.write", "nobody in particular") : [];
     return to.length ? waitingEmail(row, to, `${config.publicWebUrl}/app/inbox/${row.enquiry_id}`) : null;
   },
+  async "consent.withdrawn"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT s.purpose, c.full_name AS name, c.email, c.phone, c.advisor_id, c.id AS contact_id, (SELECT what FROM erasure_state(c.id)) AS kept
+           FROM consents s JOIN contacts p ON p.id = s.contact_id JOIN contacts c ON c.id = coalesce(p.merged_into, p.id) WHERE s.id = $1 AND c.erased_at IS NULL`,
+        [id],
+      )
+    ).rows[0];
+    const to = row ? await staff(tx, "crm.contact.write", row.advisor_id) : [];
+    return to.length ? consentWithdrawn(row, to, `${config.publicWebUrl}/app/contacts/${row.contact_id}`) : null;
+  },
+  async "account.deletion"(tx, id) {
+    const row = (await tx.query("SELECT * FROM deletion_mail($1)", [id])).rows[0];
+    return row ? deletionAsked(row.email, row.due_at, config.publicWebUrl) : null;
+  },
 };
 
 /**
@@ -296,7 +313,9 @@ export class EmailService implements OnApplicationBootstrap, OnModuleDestroy {
       if (!event) return;
       let error: string | null = null;
       try {
-        const email = await this.db.tx({ tenantId: event.tenant_id ?? undefined }, (tx) => EVENTS[event.type]!(tx, event.aggregate_id));
+        const email = await this.db.tx({ tenantId: event.tenant_id ?? undefined }, async (tx) =>
+          chosen(tx, event, await EVENTS[event.type]!(tx, event.aggregate_id), { key: config.fieldKey, webUrl: config.publicWebUrl }),
+        );
         if (email) await this.transport!.sendMail({ from: config.email!.from, ...email });
       } catch (e) {
         error = e instanceof Error ? e.message : String(e);

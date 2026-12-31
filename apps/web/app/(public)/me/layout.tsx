@@ -17,6 +17,7 @@ export default async function AccountLayout({ children }: { children: ReactNode 
           <Link href="/me/saves">Saved</Link>
           <Link href="/me/messages">Messages</Link>
           <Link href="/feed/following">Following</Link>
+          <Link href="/me/privacy">Privacy and emails</Link>
           <Link href="/app">Gallery console</Link>
         </nav>
         {email && (

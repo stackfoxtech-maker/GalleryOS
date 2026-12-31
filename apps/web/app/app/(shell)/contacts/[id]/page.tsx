@@ -12,6 +12,10 @@ export const metadata: Metadata = { title: "Contact · Gallery OS" };
 interface Details extends Contact {
   merged_into: string | null;
   has_account: boolean;
+  /** They took their details back: nothing may be added or changed, and what the law does not ask for goes. */
+  erasure_requested_at: string | null;
+  erased_at: string | null;
+  kept: { what: string[] | null; until: string | null } | null;
   duplicates: { id: string; full_name: string; email: string | null; phone: string | null }[];
   consents: { purpose: string; action: "granted" | "withdrawn"; notice_version: string; at: string }[];
 }
@@ -44,6 +48,12 @@ const KINDS: Record<Entry["kind"], string> = {
   refund: "Refunded",
 };
 
+const PURPOSES: Record<string, string> = {
+  enquiry_contact_share: " that the gallery may use their details to answer an enquiry",
+  email_marketing: " to news from the gallery by email",
+  whatsapp_marketing: " to news from the gallery by WhatsApp",
+};
+
 /** S-CRM-02 contact 360. shortcut: no views, offers, owned works, relationships, important dates or PAN yet. */
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const id = encodeURIComponent((await params).id);
@@ -59,7 +69,8 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
     throw e;
   }
   if (contact.merged_into) redirect(`/app/contacts/${contact.merged_into}`);
-  const canWrite = can("crm.contact.write");
+  const closed = contact.erasure_requested_at !== null;
+  const canWrite = can("crm.contact.write") && !closed;
   const [{ entries }, advisors] = await Promise.all([
     api<{ entries: Entry[] }>(`/v1/contacts/${id}/timeline`, tenant),
     canWrite ? api<Advisor[]>("/v1/contacts/advisors", tenant) : [],
@@ -86,7 +97,19 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
           </>
         )}
       </p>
-      {can("sales.invoice.draft") && (
+      {closed && !contact.erased_at && (
+        <section className="banner banner-warn" aria-labelledby="erasure">
+          <h2 id="erasure">This person took their details back on {when(contact.erasure_requested_at!)}</h2>
+          <p>Do not write to or call them. Within two days we delete your notes about them and the conversation.</p>
+          <p>
+            {contact.kept?.what
+              ? `The law makes you keep their name and contact details with: ${contact.kept.what.join(", ")}. Use them only for that. We delete them on ${when(contact.kept.until!)}.`
+              : "Nothing has to be kept, so we delete the contact too."}{" "}
+            Please also delete what you keep elsewhere.
+          </p>
+        </section>
+      )}
+      {can("sales.invoice.draft") && !closed && (
         <p>
           <Link href={`/app/invoices/new?contact=${contact.id}`} className="button button-quiet">
             New quote or invoice
@@ -177,17 +200,27 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
         {contact.consents.length === 0 ? (
           <p className="hint">No consent recorded. Do not send marketing to this person.</p>
         ) : (
+          <>
+          <p>
+            {(["email_marketing", "whatsapp_marketing"] as const).map((purpose) => (
+              <span key={purpose}>
+                News by {purpose === "email_marketing" ? "email" : "WhatsApp"}: <strong>{contact.consents.find((c) => c.purpose === purpose)?.action === "granted" ? "yes" : "no, do not send any"}</strong>
+                <br />
+              </span>
+            ))}
+          </p>
           <ul>
             {contact.consents.map((c) => (
               <li key={c.at + c.purpose}>
                 {c.action === "granted" ? "Agreed" : "Withdrew agreement"}
-                {c.purpose === "enquiry_contact_share" ? " that the gallery may use their details to answer an enquiry" : `: ${c.purpose}`}{" "}
+                {PURPOSES[c.purpose] ?? `: ${c.purpose}`}{" "}
                 <span className="hint">
                   {c.notice_version}, {when(c.at)}
                 </span>
               </li>
             ))}
           </ul>
+          </>
         )}
       </section>
     </>

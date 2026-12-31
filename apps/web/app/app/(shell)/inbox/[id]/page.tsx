@@ -104,7 +104,7 @@ export default async function EnquiryPage({ params, searchParams }: { params: Pr
               </ActionForm>
             </div>
           )}
-          {!thread.open && <p className="card">{contact.name} no longer takes messages here. Use their email or phone, if they agreed to it.</p>}
+          {!thread.open && <p className="card">{contact.closed ? "This person took their contact details back. Do not write to or call them." : `${contact.name} no longer takes messages here. Use their email or phone, if they agreed to it.`}</p>}
         </section>
       )}
 

@@ -56,5 +56,6 @@ async function signedIn(path: string, from: string, method: string, body: unknow
   if (!token) redirect(signIn);
   const res = await call(path, token, method, body);
   if (res.status === 401) redirect(signIn);
+  if (res.status === 403 && (await res.clone().json()).code === "step_up_required") redirect(`${signIn}&confirm=1`);
   return res;
 }

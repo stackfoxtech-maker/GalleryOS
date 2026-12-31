@@ -4,6 +4,7 @@ export interface Email {
   subject: string;
   text: string;
   replyTo?: { name: string; address: string };
+  headers?: Record<string, string>;
 }
 
 /** Names go into subjects and sentences, so keep them on one line and short. */
@@ -83,6 +84,44 @@ export function waitingEmail(w: { person: string; advisor: string | null; since:
     text: `${person} wrote on ${w.since.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} and has no answer yet.${w.advisor ? ` ${line(w.advisor)} looks after them.` : " Nobody looks after them yet."}
 
 ${url}
+`,
+  };
+}
+
+const PURPOSES: Record<string, string> = { email_marketing: "news by email", whatsapp_marketing: "news by WhatsApp" };
+
+/** To the gallery: someone withdrew a consent, for its news or for keeping their details at all. */
+export function consentWithdrawn(w: { purpose: string; name: string; email: string | null; phone: string | null; kept: string[] | null }, to: string[], url: string): Email {
+  const name = line(w.name);
+  const who = [name, w.email, w.phone].filter(Boolean).join(", ");
+  const news = PURPOSES[w.purpose];
+  return news
+    ? { to, subject: `${name} no longer wants ${news}`, text: `${who}\n\nThis person no longer agrees to ${news} from you. Take them off your lists before you send anything else.\n\n${url}\n` }
+    : {
+        to,
+        subject: `${name} took their contact details back`,
+        text: `${who}
+
+This person no longer agrees that you keep their details. Do not write to or call them any more.
+
+Tomorrow we delete the contact, your notes about them and your conversation from Gallery OS.${w.kept ? ` The law makes you keep some records, so their name and contact details stay with: ${w.kept.join(", ")}.` : ""}
+
+Please also delete what you keep elsewhere, such as in spreadsheets, your mailbox or your phone.
+
+${url}
+`,
+      };
+}
+
+export function deletionAsked(email: string, due: Date, webUrl: string): Email {
+  const on = due.toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" });
+  return {
+    to: [email],
+    subject: "Your Gallery OS account will be deleted",
+    text: `You asked us to delete your account. We do that on ${on} (Indian time). After that nobody can bring it back, and we cannot write to you any more.
+
+You changed your mind, or this was not you? Sign in before then and choose "Keep my account":
+${webUrl}/me/privacy
 `,
   };
 }

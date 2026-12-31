@@ -25,9 +25,9 @@ export interface ContactInput {
  */
 export const VISIBLE = (param: string) => `(NOT ${param}::boolean OR c.advisor_id IS NULL OR c.advisor_id = app_user())`;
 
-/** For writes that name a contact: one of this person's, not merged away. */
+/** For writes that name a contact: one of this person's, not merged away, and not one whose person took their details back. */
 export async function checkContact(tx: Tx, id: string): Promise<void> {
-  const { rowCount } = await tx.query(`SELECT 1 FROM contacts c WHERE c.id = $1 AND c.merged_into IS NULL AND ${VISIBLE("$2")}`, [
+  const { rowCount } = await tx.query(`SELECT 1 FROM contacts c WHERE c.id = $1 AND c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$2")}`, [
     id,
     await ownOnly(tx, "crm.contact.read"),
   ]);
@@ -35,6 +35,7 @@ export async function checkContact(tx: Tx, id: string): Promise<void> {
 }
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
+const ERASED = new Problem(409, "erasure_requested", "This person took their details back", "The record can no longer be changed");
 const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interests, c.budget_band, c.advisor_id";
 const digits = (column: string) => `right(regexp_replace(${column}, '\\D', '', 'g'), 10)`;
 
@@ -48,10 +49,11 @@ export const ADVISORS = `SELECT DISTINCT u.id, u.display_name AS name
 async function find(tx: Tx, id: string, lock = false) {
   const own = await ownOnly(tx, "crm.contact.read");
   const { rows } = await tx.query(
-    `SELECT ${FIELDS}, c.user_id, c.merged_into, c.created_at FROM contacts c WHERE c.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE" : ""}`,
+    `SELECT ${FIELDS}, c.user_id, c.merged_into, c.created_at, c.erasure_requested_at, c.erased_at FROM contacts c WHERE c.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE" : ""}`,
     [id, own],
   );
   if (!rows[0]) throw NOT_FOUND;
+  if (lock && rows[0].erasure_requested_at) throw ERASED;
   return rows[0];
 }
 
@@ -83,7 +85,7 @@ export class ContactsService {
                          (SELECT max(x.created_at) FROM activities x WHERE x.contact_id = c.id),
                          (SELECT max(h.created_at) FROM holds h WHERE h.contact_id = c.id)) AS last_touch
            FROM contacts c LEFT JOIN users u ON u.id = c.advisor_id
-          WHERE c.merged_into IS NULL AND ${VISIBLE("$1")}
+          WHERE c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$1")}
             AND ($2::text IS NULL OR c.full_name ILIKE '%' || $2 || '%' OR c.email ILIKE '%' || $2 || '%' OR c.phone LIKE '%' || $2 || '%'
                  OR lower($2) = ANY (c.tags) OR lower($2) = ANY (c.interests))
             AND ($3::text IS NULL OR $3 = ANY (c.types)) AND ($4::uuid IS NULL OR c.id < $4)
@@ -108,12 +110,12 @@ export class ContactsService {
       await requirePermission(tx, "crm.contact.read");
       const { user_id, ...contact } = await find(tx, id);
       const own = await ownOnly(tx, "crm.contact.read");
-      const duplicates = contact.merged_into
+      const duplicates = contact.merged_into || contact.erasure_requested_at
         ? []
         : (
             await tx.query(
               `SELECT c.id, c.full_name, c.email, c.phone FROM contacts c, contacts t
-                WHERE t.id = $1 AND c.id <> t.id AND c.merged_into IS NULL AND ${VISIBLE("$2")}
+                WHERE t.id = $1 AND c.id <> t.id AND c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$2")}
                   AND (c.email = t.email OR lower(c.full_name) = lower(t.full_name)
                        OR (length(${digits("t.phone")}) >= 8 AND ${digits("c.phone")} = ${digits("t.phone")}))
                 ORDER BY c.id LIMIT 10`,
@@ -127,7 +129,8 @@ export class ContactsService {
           [id],
         )
       ).rows;
-      return { ...contact, has_account: Boolean(user_id), duplicates, consents };
+      const kept = contact.erasure_requested_at ? (await tx.query("SELECT what, until FROM erasure_state($1)", [id])).rows[0] : null;
+      return { ...contact, has_account: Boolean(user_id), duplicates, consents, kept };
     });
   }
 
@@ -193,7 +196,7 @@ export class ContactsService {
   log(actor: Actor, id: string, kind: (typeof ACTIVITY_KINDS)[number], body: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.write");
-      if ((await find(tx, id)).merged_into) throw NOT_FOUND;
+      if ((await find(tx, id, true)).merged_into) throw NOT_FOUND;
       const activity = uuidv7();
       await tx.query("INSERT INTO activities (id, tenant_id, contact_id, kind, body, created_by) VALUES ($1, app_tenant(), $2, $3, $4, app_user())", [
         activity,

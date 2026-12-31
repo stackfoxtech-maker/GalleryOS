@@ -6,7 +6,7 @@ export interface Enquiry {
   utm: { link_id?: string } | null;
   created_at: string;
   first_reply_at: string | null;
-  contact: { id: string; name: string; email: string | null; phone: string | null };
+  contact: { id: string; name: string; email: string | null; phone: string | null; closed: boolean };
   artwork: { id: string; title: string; slug: string; inventory_no: string } | null;
 }
 
