@@ -10,6 +10,7 @@ import { VISIBLE } from "../crm/contacts.service.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
+import { today } from "../finance/tax.js";
 import { downloadUrl } from "../inventory/cloudinary.js";
 import { SECRETS, TABLES, describe, pathOf, type Column } from "./schema.js";
 
@@ -18,6 +19,8 @@ export const EXPORT_KINDS = ["full", "inventory", "contacts"] as const;
 const NEEDS: Record<ExportKind, string> = { full: "data.export.full", inventory: "inventory.export.run", contacts: "crm.contact.export" };
 /** What a person must still be able to read when they download an export that someone approved. */
 const READS: Record<ExportKind, string> = { full: "data.export.full", inventory: "inventory.work.read", contacts: "crm.contact.read" };
+/** After how many years without anything happening a contact can be deleted; also in data_rules. */
+export const QUIET_YEARS = [1, 2, 3, 5, 8];
 /** Working data, not records. Every other table with a gallery's rows is exported, also ones added later. */
 const NOT_RECORDS = ["outbox", "idempotency_keys", "imports"];
 /** Attached files that go into one export, in bytes. shortcut: the zip is made in memory; raise it when exports become a job. */
@@ -58,7 +61,7 @@ download it from its record.
  * S-SET-07: take data out. Asking needs a fresh sign-in or somebody's approval (§6.7); the link works for a day and
  * only for that person.
  * shortcut: built while it downloads and held in memory, so no copy is stored; make it a job that writes to private
- * storage when a gallery's export takes longer than a request may. No scheduled copies or retention settings yet.
+ * storage when a gallery's export takes longer than a request may. A scheduled copy is therefore a reminder with a link.
  */
 @Injectable()
 export class ExportsService {
@@ -67,7 +70,7 @@ export class ExportsService {
   list(actor: Actor) {
     return this.db.tx(actor, async (tx) => {
       const { rows } = await tx.query(
-        `SELECT e.id, e.kind, e.created_at, e.expires_at, e.expires_at <= now() AS expired, e.downloads, e.row_counts, u.display_name AS by, e.requested_by = app_user() AS mine
+        `SELECT e.id, e.kind, e.created_at, e.expires_at, e.expires_at <= now() AS expired, e.downloads, e.row_counts, u.display_name AS by, e.requested_by = app_user() AS mine, e.scheduled
            FROM exports e JOIN users u ON u.id = e.requested_by WHERE e.requested_by = app_user() OR $1 ORDER BY e.id DESC LIMIT 50`,
         [await hasPermission(tx, "data.export.full")],
       );
@@ -80,6 +83,54 @@ export class ExportsService {
       await requirePermission(tx, NEEDS[kind]);
       requireFresh(actor);
       return this.allowIn(tx, kind, actor.userId!, null);
+    });
+  }
+
+  /** Scheduled copies and how long quiet contacts are kept, with how many contacts each choice would delete today. */
+  rules(actor: Actor) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, NEEDS.full);
+      const { rows } = await tx.query(
+        `SELECT d.copies, d.next_copy_on::text AS next_copy_on, u.display_name AS copies_for, d.contacts_years, d.contacts_from::text AS contacts_from
+           FROM (SELECT 1) one LEFT JOIN data_rules d ON true LEFT JOIN users u ON u.id = d.copies_for`,
+      );
+      const quiet = await tx.query(
+        `SELECT y.years, count(q.contact_id)::int AS contacts FROM unnest($1::int[]) y (years) LEFT JOIN my_quiet_contacts() q ON q.last_at < now() - make_interval(years => y.years) GROUP BY 1 ORDER BY 1`,
+        [QUIET_YEARS],
+      );
+      return { ...rows[0], quiet: quiet.rows };
+    });
+  }
+
+  /** The first copy comes within the hour, the next ones a week or a month apart. */
+  setCopies(actor: Actor, every: "week" | "month" | null) {
+    return this.rule(actor, { copies: every }, async (tx) => {
+      await tx.query(
+        `INSERT INTO data_rules (tenant_id, copies, copies_for, next_copy_on) VALUES (app_tenant(), $1, app_user(), CASE WHEN $1::text IS NOT NULL THEN $2::date END)
+         ON CONFLICT (tenant_id) DO UPDATE SET copies = excluded.copies, copies_for = excluded.copies_for, next_copy_on = excluded.next_copy_on`,
+        [every, today()],
+      );
+    });
+  }
+
+  /** Starts after a week, so that a wrong choice can be taken back before anything is gone. Saving the same choice again changes nothing. */
+  setContacts(actor: Actor, years: number | null) {
+    return this.rule(actor, { contacts_years: years }, async (tx) => {
+      await tx.query(
+        `INSERT INTO data_rules AS d (tenant_id, contacts_years, contacts_from) VALUES (app_tenant(), $1, CASE WHEN $1::int IS NOT NULL THEN $2::date + 7 END)
+         ON CONFLICT (tenant_id) DO UPDATE SET contacts_years = excluded.contacts_years, contacts_from = excluded.contacts_from WHERE d.contacts_years IS DISTINCT FROM excluded.contacts_years`,
+        [years, today()],
+      );
+    });
+  }
+
+  private rule(actor: Actor, diff: Row, change: (tx: Tx) => Promise<void>) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, NEEDS.full);
+      requireFresh(actor);
+      await change(tx);
+      await audit(tx, "tenant.data_rules", "tenant", actor.tenantId!, diff);
+      return {};
     });
   }
 
@@ -99,11 +150,12 @@ export class ExportsService {
 
   download(actor: Actor, id: string): Promise<{ name: string; type: string; body: Buffer }> {
     return this.db.tx(actor, async (tx) => {
-      const e = (await tx.query<{ kind: ExportKind; expires_at: Date }>("SELECT kind, expires_at FROM exports WHERE id = $1 AND requested_by = app_user()", [id])).rows[0];
+      const e = (await tx.query<{ kind: ExportKind; expires_at: Date; scheduled: boolean }>("SELECT kind, expires_at, scheduled FROM exports WHERE id = $1 AND requested_by = app_user()", [id])).rows[0];
       if (!e) throw NOT_FOUND;
       if (e.expires_at <= new Date()) throw new Problem(410, "expired", "This export has expired", "Ask for a new one");
       await requirePermission(tx, READS[e.kind]);
-      const { name, today } = (await tx.query("SELECT slug AS name, to_char(now() AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS today FROM tenants WHERE id = app_tenant()")).rows[0];
+      if (e.scheduled) requireFresh(actor); // the others asked for it when they were made
+      const { name } = (await tx.query("SELECT slug AS name FROM tenants WHERE id = app_tenant()")).rows[0];
       let counts: Record<string, number>;
       let body: Buffer;
       if (e.kind === "full") {
@@ -117,7 +169,7 @@ export class ExportsService {
       }
       await tx.query("UPDATE exports SET downloads = downloads + 1, downloaded_at = now(), row_counts = $2 WHERE id = $1", [id, JSON.stringify(counts)]);
       await audit(tx, "export.download", "export", id, { kind: e.kind, rows: counts });
-      return { name: `${name}-${e.kind}-${today}.${e.kind === "full" ? "zip" : "csv"}`, type: e.kind === "full" ? "application/zip" : "text/csv; charset=utf-8", body };
+      return { name: `${name}-${e.kind}-${today()}.${e.kind === "full" ? "zip" : "csv"}`, type: e.kind === "full" ? "application/zip" : "text/csv; charset=utf-8", body };
     });
   }
 

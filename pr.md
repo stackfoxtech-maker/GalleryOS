@@ -1,13 +1,16 @@
-What to do when something goes wrong: the guides that the bible requires before launch (§36.1), and the one tool they were missing.
+The two features missing from **Import and export** (S-SET-07). Both are off until an owner switches them on, and changing either asks for a new sign-in code.
 
-**Guide**, `docs/runbooks/incidents.md`: takedowns inside the legal clocks, a data breach, a leaked key, payments that do not arrive, emails that do not go out, taking access away, erasure requests, abuse, search and feed. WhatsApp, fair tablets and the PDF queue are in the bible's list but not in release 1.
+**Regular copies.** Every week or month a full export is made ready and its owner gets an email. It can be downloaded for seven days, only by that person, and only with a recent sign-in. If they no longer may export, the next owner gets it.
 
-**Tool**, `tools/change-field-key`: until now there was no way back if `FIELD_ENCRYPTION_KEY` leaked. It encrypts all PANs, bank accounts, Razorpay secrets and files again under a new key.
+**How long contacts are kept.** After 1, 2, 3, 5 or 8 years without anything happening, contacts are deleted with their conversations and notes.
 
-- It changes everything or nothing. With the wrong old key it changes nothing.
-- It lists entries that were already damaged and leaves them out only when told to.
-- After a key change, links in emails already sent stop working (agreements to sign, shared documents, invoices). The guide says so.
+- The page says how many contacts each choice would delete today.
+- Deleting starts seven days after the choice, so a mistake can be taken back.
+- Contacts stay while the law makes the gallery keep something, something is still open with them, or they agreed to news.
+- Each deletion is in the audit log.
 
-**Checked** on a separate copy of the local database: 1,031 sealed entries opened with the new key and held the same content as before; a wrong key changed nothing. The other 1,471 entries were damaged on purpose by earlier tests, and stayed as they were. The guide's SQL was run there too. 102 unit tests pass.
+One migration: table `data_rules`, column `exports.scheduled`, and an hourly job.
 
-**Not checked:** steps in the dashboards of Supabase, Railway, Cloudinary and Razorpay. A lawyer should confirm the reporting duties and times.
+**Checked:** 102 unit tests, 943 database tests (17 new, one for each reason to keep a contact), all 54 end-to-end suites (one new). The page was looked at wide and on a phone size.
+
+**Not checked:** speed with many thousands of old contacts. A copy is still built while it downloads, so nothing is stored.

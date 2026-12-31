@@ -15,6 +15,7 @@ export const TABLES: Record<string, string> = {
   consignments: "Consignment agreements, with the text that was signed",
   contacts: "Collectors, advisors, institutions and other people",
   content_limits: "Content that Gallery OS took down or labelled",
+  data_rules: "When copies of everything are made, and after how long quiet contacts are deleted",
   editions: "Copies of a work. A unique work has one",
   enquiries: "Questions about a work or to the gallery",
   exhibition_works: "The works in a show",

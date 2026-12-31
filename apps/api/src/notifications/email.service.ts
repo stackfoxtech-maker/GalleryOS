@@ -10,7 +10,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, secondFactorChanged, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, exportReady, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, secondFactorChanged, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -220,6 +220,12 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     if (!row?.payee_email) return null;
     const items = (await tx.query("SELECT description, invoice, amount_minor FROM payout_items WHERE payout_id = $1 ORDER BY position", [id])).rows;
     return payoutPaid(row, items, row.by_email ? { name: row.by, address: row.by_email } : undefined);
+  },
+
+  /** Only to the one who can download it. */
+  async "export.ready"(tx, id) {
+    const row = (await tx.query("SELECT t.name AS gallery, e.expires_at, u.email FROM exports e JOIN tenants t ON t.id = e.tenant_id JOIN users u ON u.id = e.requested_by WHERE e.id = $1 AND e.expires_at > now() AND u.deleted_at IS NULL", [id])).rows[0];
+    return row?.email ? exportReady(row, [row.email], config.publicWebUrl) : null;
   },
 
   "invoice.copy": toBuyer,

@@ -37,7 +37,7 @@ or government orders, 36 hours for a formal copyright notice (our choice; a lawy
 
 1. **Stop it.** One account: end its sessions (below). A gallery: suspend it. Everywhere: stop the API on Railway. A leaked key: see the next part.
 2. **Keep the proof.** Copy the database (the weekly copy in the restore guide), and save the Railway, Vercel and Supabase logs before they expire.
-3. **Find out what was seen.** `/admin/system/audit` for staff and platform actions; in SQL, `audit_log` for changes, exports and viewed
+3. **Find out what was seen.** `/admin/system/audit` for staff and platform actions; in SQL, `audit_log` for changes, exports and
    bank details, and `sessions` in the `auth` schema for who was signed in from where.
 4. **Tell.** The lawyer confirms what applies; the bible (§33.3) names: CERT-In within **6 hours** of noticing; the Data
    Protection Board and the people concerned, without delay. For each person: what happened, which of their data, what it can

@@ -313,6 +313,18 @@ ${webUrl}/app/consignments/${a.id}
   };
 }
 
+export function exportReady(e: { gallery: string; expires_at: Date }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Your copy of everything at ${line(e.gallery, 60)} is ready`,
+    text: `The scheduled copy of all records of ${line(e.gallery)} is ready. Download it by ${e.expires_at.toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" })} and keep it somewhere safe, because it holds your clients' details:
+${webUrl}/app/settings/data
+
+We ask for a new sign-in code first. On the same page you can change how often it comes, or stop it.
+`,
+  };
+}
+
 const rupees = (minor: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(minor / 100);
 const longDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "UTC" });
 
