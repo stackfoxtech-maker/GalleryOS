@@ -163,7 +163,7 @@ export class PublicationsService {
     }
     const exhibition = input.show_id ? (await tx.query("SELECT title, starts_on::text, ends_on::text, concat_ws(', ', venue_name, venue_address, venue_city) AS venue, curator FROM exhibitions WHERE id = $1", [input.show_id])).rows[0] : null;
     if (input.show_id && !exhibition) throw new Problem(400, "invalid_request", "The request is not valid", "show_id is not one of the gallery's shows");
-    const works = await this.works(tx, input);
+    const works = await sourceWorks(tx, input);
     const title = input.title ?? (exhibition ? `${exhibition.title}: ${KINDS[input.kind].toLowerCase()}` : works.length === 1 && input.kind !== "price_list" ? `${KINDS[input.kind]}: ${works[0]!.title}` : KINDS[input.kind]).slice(0, 200);
     const document = writeQuick(
       {
@@ -182,30 +182,31 @@ export class PublicationsService {
     );
     return { document, title, warnings: works.flatMap((w) => warningsFor(w, input.kind, input, recipient !== null)), problems: works.flatMap((w) => problemsFor(w, input.kind)) };
   }
+}
 
-  private async works(tx: Tx, input: QuickInput): Promise<SourceWork[]> {
-    await requirePermission(tx, "inventory.work.read");
-    const wanted: { id: string; kind: string | null; copy_no: number | null }[] = input.show_id
-      ? (await tx.query("SELECT e.artwork_id AS id, e.kind, e.copy_no FROM exhibition_works w JOIN editions e ON e.id = w.edition_id WHERE w.exhibition_id = $1 ORDER BY w.position, e.id", [input.show_id])).rows
-      : input.works.map((id) => ({ id, kind: input.copy?.kind ?? null, copy_no: input.copy?.no ?? null }));
-    if (!wanted.length) throw new Problem(400, "invalid_request", "The request is not valid", input.show_id ? "This show has no works yet" : "Choose at least one work");
-    const { rows } = await tx.query<SourceWork>(
-      `SELECT a.id, a.inventory_no, r.name AS artist, r.bio AS artist_bio, r.birth_year, a.title, a.year_made, a.medium, a.about, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status,
-              a.retail_price_minor, a.currency, a.price_visibility, m.storage_key AS picture, m.credit,
-              CASE WHEN x.kind IS NOT NULL AND (a.edition_size > 1 OR x.kind <> 'numbered') THEN edition_label(x.kind, x.copy_no, a.edition_size) END AS copy
-         FROM unnest($1::uuid[], $2::text[], $3::int[]) WITH ORDINALITY x(id, kind, copy_no, n) JOIN artworks a ON a.id = x.id JOIN artists r ON r.id = a.artist_id
-         LEFT JOIN LATERAL (SELECT storage_key, credit FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' AND media_open(media) ORDER BY sort_order, id LIMIT 1) m ON true
-        WHERE a.status NOT IN ('returned','archived') AND (x.kind IS DISTINCT FROM 'numbered' OR x.copy_no <= a.edition_size)
-          AND (x.kind IS NULL OR x.kind = 'numbered' OR EXISTS (SELECT 1 FROM editions e WHERE e.artwork_id = a.id AND e.kind = x.kind AND e.copy_no = x.copy_no))
-        ORDER BY x.n`,
-      [wanted.map((w) => w.id), wanted.map((w) => w.kind), wanted.map((w) => w.copy_no)],
-    );
-    if (rows.length !== wanted.length) {
-      const detail = input.copy ? "This work has no such copy" : "A work is no longer with the gallery. Choose the works again";
-      throw new Problem(409, "work_gone", "Not every work can be used", detail);
-    }
-    return rows;
+/** The works of a document or of labels, in order. */
+export async function sourceWorks(tx: Tx, input: Pick<QuickInput, "works" | "show_id" | "copy">): Promise<SourceWork[]> {
+  await requirePermission(tx, "inventory.work.read");
+  const wanted: { id: string; kind: string | null; copy_no: number | null }[] = input.show_id
+    ? (await tx.query("SELECT e.artwork_id AS id, e.kind, e.copy_no FROM exhibition_works w JOIN editions e ON e.id = w.edition_id WHERE w.exhibition_id = $1 ORDER BY w.position, e.id", [input.show_id])).rows
+    : input.works.map((id) => ({ id, kind: input.copy?.kind ?? null, copy_no: input.copy?.no ?? null }));
+  if (!wanted.length) throw new Problem(400, "invalid_request", "The request is not valid", input.show_id ? "This show has no works yet" : "Choose at least one work");
+  const { rows } = await tx.query<SourceWork>(
+    `SELECT a.id, a.inventory_no, r.name AS artist, r.bio AS artist_bio, r.birth_year, a.title, a.year_made, a.medium, a.about, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status,
+            a.retail_price_minor, a.currency, a.price_visibility, m.storage_key AS picture, m.credit,
+            CASE WHEN x.kind IS NOT NULL AND (a.edition_size > 1 OR x.kind <> 'numbered') THEN edition_label(x.kind, x.copy_no, a.edition_size) END AS copy
+       FROM unnest($1::uuid[], $2::text[], $3::int[]) WITH ORDINALITY x(id, kind, copy_no, n) JOIN artworks a ON a.id = x.id JOIN artists r ON r.id = a.artist_id
+       LEFT JOIN LATERAL (SELECT storage_key, credit FROM media WHERE subject_type = 'artwork' AND subject_id = a.id AND kind = 'image' AND media_open(media) ORDER BY sort_order, id LIMIT 1) m ON true
+      WHERE a.status NOT IN ('returned','archived') AND (x.kind IS DISTINCT FROM 'numbered' OR x.copy_no <= a.edition_size)
+        AND (x.kind IS NULL OR x.kind = 'numbered' OR EXISTS (SELECT 1 FROM editions e WHERE e.artwork_id = a.id AND e.kind = x.kind AND e.copy_no = x.copy_no))
+      ORDER BY x.n`,
+    [wanted.map((w) => w.id), wanted.map((w) => w.kind), wanted.map((w) => w.copy_no)],
+  );
+  if (rows.length !== wanted.length) {
+    const detail = input.copy ? "This work has no such copy" : "A work is no longer with the gallery. Choose the works again";
+    throw new Problem(409, "work_gone", "Not every work can be used", detail);
   }
+  return rows;
 }
 
 export const sharingLink = (id: string) => `${config.publicWebUrl}/d/${id}/${sharingSeal(config.fieldKey, id)}`;

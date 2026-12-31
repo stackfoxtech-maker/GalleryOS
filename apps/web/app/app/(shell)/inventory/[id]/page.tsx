@@ -158,7 +158,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             </p>
             <p className="hint">
               {work.published_at ? "Scanning opens this work." : "Until the work is public, scanning shows only the gallery."}{" "}
-              <Link href={`/s/${links[0].code}/nfc`}>Write it to an NFC tag</Link>
+              <Link href={`/app/inventory/labels?id=${work.id}`}>Print its label</Link> · <Link href={`/s/${links[0].code}/nfc`}>Write it to an NFC tag</Link>
             </p>
           </>
         ) : can("inventory.link.write") ? (

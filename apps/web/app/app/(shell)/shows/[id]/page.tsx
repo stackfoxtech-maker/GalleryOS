@@ -90,6 +90,11 @@ export default async function ShowPage({ params, searchParams }: { params: Promi
             Make a <Link href={`/app/catalogue/quick?kind=checklist&show=${show.id}`}>checklist</Link> or a <Link href={`/app/catalogue/quick?kind=price_list&show=${show.id}`}>price list</Link> of these works
           </p>
         )}
+        {show.works.length > 0 && ["inventory.link.write", "inventory.location.write"].some((key) => gallery.permissions.includes(key)) && (
+          <p>
+            Print the <Link href={`/app/inventory/labels?show=${show.id}`}>wall labels</Link>
+          </p>
+        )}
         {show.works.length > 0 ? (
           <table>
             <thead>

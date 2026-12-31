@@ -2,7 +2,7 @@ import { day } from "../../invoices/invoice";
 import type { Price, QuickDocument } from "./quick";
 
 const amount = (minor: number, currency: string) => new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency, maximumFractionDigits: minor % 100 ? 2 : 0 }).format(minor / 100);
-const priceText = (p: Price) => ("label" in p ? p.label : [amount(p.minor, p.currency), p.note].filter(Boolean).join(", "));
+export const priceText = (p: Price) => ("label" in p ? p.label : [amount(p.minor, p.currency), p.note].filter(Boolean).join(", "));
 
 /** The name of the reader across the whole document. A background repeats over every printed page by itself. */
 function Mark({ name }: { name: string }) {

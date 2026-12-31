@@ -33,6 +33,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const query = new URLSearchParams(Object.entries({ q, status, place, before }).filter((e): e is [string, string] => Boolean(e[1])));
   const { works, next } = await api<{ works: Row[]; next: string | null }>(`/v1/artworks?${query}`, { tenant: gallery.id });
   const canAdd = gallery.permissions.includes("inventory.work.write");
+  const canLabel = ["inventory.link.write", "inventory.location.write"].some((key) => gallery.permissions.includes(key));
   const canPrint = gallery.permissions.includes("catalogue.publication.write");
 
   return (
@@ -98,7 +99,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <table>
             <thead>
               <tr>
-                {(canAdd || canPrint) && (
+                {(canAdd || canPrint || canLabel) && (
                   <th scope="col">
                     <span className="visually-hidden">Choose</span>
                   </th>
@@ -115,7 +116,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             <tbody>
               {works.map((w) => (
                 <tr key={w.id}>
-                  {(canAdd || canPrint) && (
+                  {(canAdd || canPrint || canLabel) && (
                     <td>
                       <input type="checkbox" name="id" value={w.id} aria-label={`Choose ${w.title}`} />
                     </td>
@@ -148,6 +149,11 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             {canPrint && (
               <button type="submit" formAction="/app/catalogue/quick" className="button-quiet">
                 Price list or tear sheets of the ticked works
+              </button>
+            )}
+            {canLabel && (
+              <button type="submit" formAction="/app/inventory/labels" className="button-quiet">
+                Labels for the ticked works
               </button>
             )}
           </p>

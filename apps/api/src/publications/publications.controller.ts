@@ -5,17 +5,22 @@ import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { parseCopy } from "../sales/availability.js";
 import { CURRENCIES, KINDS, PRICES, type Kind } from "./document.js";
+import { LABELS, LabelsService } from "./labels.service.js";
 import { PublicationsService, type QuickInput } from "./publications.service.js";
 
 type Body = Record<string, unknown> | undefined;
 const MAX_WORKS = 100;
 
-function quick(body: Body): QuickInput {
-  const kind = oneOf("kind", body?.kind, Object.keys(KINDS) as Kind[]);
-  const showId = body?.show_id ? uuid("show_id", body.show_id) : null;
+/** The works, or all those of a show. */
+function chosen(body: Body) {
   const given = body?.works ?? [];
   if (!Array.isArray(given) || given.length > MAX_WORKS) invalid(`works must be a list of up to ${MAX_WORKS}`);
-  const works = [...new Set(given.map((id: unknown, i: number) => uuid(`work ${i + 1}`, id)))];
+  return { show_id: body?.show_id ? uuid("show_id", body.show_id) : null, works: [...new Set(given.map((id: unknown, i: number) => uuid(`work ${i + 1}`, id)))] };
+}
+
+function quick(body: Body): QuickInput {
+  const kind = oneOf("kind", body?.kind, Object.keys(KINDS) as Kind[]);
+  const { show_id: showId, works } = chosen(body);
   const copy = body?.copy ? parseCopy("copy", body.copy) : null;
   if (copy && (works.length !== 1 || showId)) invalid("copy is for one work at a time");
   const prices = kind === "certificate" ? "none" : oneOf("prices", body?.prices, PRICES, "none");
@@ -69,6 +74,19 @@ export class PublicationsController {
   @HttpCode(200)
   withdraw(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.publications.withdraw(actor, uuid("id", id));
+  }
+}
+
+/** S-INV-08 (bible: /v1/labels). */
+@Controller("v1/labels")
+@UseGuards(AuthGuard)
+export class LabelsController {
+  constructor(private readonly labels: LabelsService) {}
+
+  @Post()
+  @HttpCode(200)
+  make(@CurrentActor() actor: Actor, @Body() body: Body) {
+    return this.labels.make(actor, { ...chosen(body), kind: oneOf("kind", body?.kind, LABELS), price: body?.price === true, language: oneOf("language", body?.language, ["en", "hi"] as const, "en") });
   }
 }
 

@@ -3,7 +3,7 @@ import QRCode from "qrcode";
 import { requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
-import { Db, type Actor } from "../db/db.service.js";
+import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { imageUrl } from "../inventory/cloudinary.js";
 import { newCode } from "./code.js";
 import { publicLinks } from "./links.service.js";
@@ -48,11 +48,35 @@ const view = (row: Row) => ({
   nfc_url: `${config.publicWebUrl}/s/${row.code}?src=nfc`,
 });
 
+/** One link per target, channel and placement (bible §20.8): asking again returns the existing link. */
+export async function linkFor(tx: Tx, input: NewShortLink) {
+  const key = [input.targetType, input.targetId, input.channel, input.placement];
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const found = await tx.query<Row>(
+      `SELECT ${COLUMNS} FROM short_links WHERE target_type = $1 AND target_id = $2
+          AND channel IS NOT DISTINCT FROM $3 AND placement IS NOT DISTINCT FROM $4`,
+      key,
+    );
+    if (found.rows[0]) return { link: view(found.rows[0]), created: false };
+    // A taken code or a concurrent insert of the same link inserts nothing; look again and retry.
+    const inserted = await tx.query<Row>(
+      `INSERT INTO short_links (code, tenant_id, target_type, target_id, channel, placement, created_by)
+       VALUES ($5, app_tenant(), $1, $2, $3, $4, app_user())
+       ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
+      [...key, newCode()],
+    );
+    if (inserted.rows[0]) return { link: view(inserted.rows[0]), created: true };
+  }
+  throw new Error("could not allocate a short link code");
+}
+
+/** The QR of a printed label. It carries src=qr so scans are told apart from typed or tapped visits. */
+export const qrOf = (code: string, lang?: "hi") => QRCode.toString(`${config.publicWebUrl}/s/${code}?src=qr${lang ? `&lang=${lang}` : ""}`, { type: "svg", errorCorrectionLevel: "Q", margin: 4 });
+
 @Injectable()
 export class ShortLinksService {
   constructor(private readonly db: Db) {}
 
-  /** One link per target, channel and placement (bible §20.8): asking again returns the existing link. */
   create(actor: Actor, input: NewShortLink) {
     // shortcut: show and gallery targets are not checked yet; check them once shows and gallery profiles exist.
     return this.db.tx(actor, async (tx) => {
@@ -61,24 +85,7 @@ export class ShortLinksService {
       if (table && !(await tx.query(`SELECT 1 FROM ${table} WHERE id = $1`, [input.targetId])).rowCount) {
         throw new Problem(400, "invalid_request", "The request is not valid", `target_id is not one of this gallery's ${table}`);
       }
-      const key = [input.targetType, input.targetId, input.channel, input.placement];
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const found = await tx.query<Row>(
-          `SELECT ${COLUMNS} FROM short_links WHERE target_type = $1 AND target_id = $2
-              AND channel IS NOT DISTINCT FROM $3 AND placement IS NOT DISTINCT FROM $4`,
-          key,
-        );
-        if (found.rows[0]) return { link: view(found.rows[0]), created: false };
-        // A taken code or a concurrent insert of the same link inserts nothing; look again and retry.
-        const inserted = await tx.query<Row>(
-          `INSERT INTO short_links (code, tenant_id, target_type, target_id, channel, placement, created_by)
-           VALUES ($5, app_tenant(), $1, $2, $3, $4, app_user())
-           ON CONFLICT DO NOTHING RETURNING ${COLUMNS}`,
-          [...key, newCode()],
-        );
-        if (inserted.rows[0]) return { link: view(inserted.rows[0]), created: true };
-      }
-      throw new Error("could not allocate a short link code");
+      return linkFor(tx, input);
     });
   }
 
@@ -93,13 +100,12 @@ export class ShortLinksService {
     });
   }
 
-  /** The QR for a wall label. It carries ?src=qr so scans are told apart from typed or tapped visits. */
   qrSvg(actor: Actor, code: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.read");
       const { rowCount } = await tx.query("SELECT 1 FROM short_links WHERE code = $1", [code]);
       if (!rowCount) throw new Problem(404, "short_link_not_found", "No such short link");
-      return QRCode.toString(`${config.publicWebUrl}/s/${code}?src=qr`, { type: "svg", errorCorrectionLevel: "Q", margin: 4 });
+      return qrOf(code);
     });
   }
 

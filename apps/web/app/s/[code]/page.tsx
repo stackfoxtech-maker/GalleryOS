@@ -5,7 +5,7 @@ import { StoryView, type Story } from "./story";
 
 interface Props {
   params: Promise<{ code: string }>;
-  searchParams: Promise<{ src?: string; e?: string; c?: string }>;
+  searchParams: Promise<{ src?: string; e?: string; c?: string; lang?: string }>;
 }
 
 export const metadata: Metadata = { robots: { index: false } };
@@ -17,7 +17,7 @@ export const metadata: Metadata = { robots: { index: false } };
  * shortcut: artist and show codes show the gallery; their own stories come when links can belong to them.
  */
 export default async function StoryPage({ params, searchParams }: Props) {
-  const [{ code }, { src, e, c }, requestHeaders] = await Promise.all([params, searchParams, headers()]);
+  const [{ code }, { src, e, c, lang }, requestHeaders] = await Promise.all([params, searchParams, headers()]);
   // e and c are what a secure tag adds on each tap; the API checks them.
   const forwarded = Object.entries({ src, e, c }).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   const query = forwarded.length ? `?${new URLSearchParams(forwarded)}` : "";
@@ -27,5 +27,6 @@ export default async function StoryPage({ params, searchParams }: Props) {
   });
   if (res.status === 404) notFound();
   if (!res.ok) throw new Error(`story ${code}: API returned ${res.status}`);
-  return <StoryView story={(await res.json()) as Story} first={/^hi\b/i.test(requestHeaders.get("accept-language") ?? "") ? "hi" : "en"} />;
+  // A label printed in Hindi opens in Hindi; otherwise the phone's own language decides.
+  return <StoryView story={(await res.json()) as Story} first={/^hi\b/i.test(lang ?? requestHeaders.get("accept-language") ?? "") ? "hi" : "en"} />;
 }
