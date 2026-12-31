@@ -38,6 +38,7 @@ export async function createGallery(_: CreateGalleryState, form: FormData): Prom
     gallery = await api<GallerySummary>("/v1/galleries", { method: "POST", body: { name } });
   } catch (e) {
     if (e instanceof ApiError && e.status === 400) return { name, error: "Enter the gallery's name, 2 to 100 characters." };
+    if (e instanceof ApiError && e.problem?.code === "switched_off") return { name, error: `${e.problem.title}. ${e.problem.detail}` };
     throw e;
   }
   (await cookies()).set(TENANT_COOKIE, gallery.id, remember);

@@ -1,0 +1,85 @@
+-- S-ADM-10: switches for all or one gallery, reference data only after a second person's yes, and nothing of it open to galleries.
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SELECT plan(36);
+GRANT USAGE ON SCHEMA extensions TO app, app_platform;
+GRANT app, app_platform TO current_user WITH INHERIT FALSE, SET TRUE;
+INSERT INTO auth.users (id, email) VALUES ('0a230000-0000-7000-8000-000000000001', 'sys-one@x.test'), ('0a230000-0000-7000-8000-000000000002', 'sys-two@x.test'), ('0a230000-0000-7000-8000-000000000003', 'sys-sup@x.test');
+INSERT INTO platform_staff (user_id, role) VALUES ('0a230000-0000-7000-8000-000000000001', 'PSA'), ('0a230000-0000-7000-8000-000000000002', 'PSA'), ('0a230000-0000-7000-8000-000000000003', 'SUP');
+INSERT INTO tenants (id, name, slug, status) VALUES ('0a230000-0000-7000-8000-0000000000a1', 'Sys One', 'sys-one', 'active'), ('0a230000-0000-7000-8000-0000000000a2', 'Sys Two', 'sys-two', 'active');
+
+-- Switches
+SET LOCAL ROLE app_platform;
+SELECT set_config('app.user_id', '0a230000-0000-7000-8000-000000000001', true);
+PREPARE put(uuid, text) AS INSERT INTO feature_flags (flag, tenant_id, value, note, changed_by) VALUES ('test_flag', $1, $2, 'Test', app_user())
+    ON CONFLICT (flag, tenant_id) DO UPDATE SET value = EXCLUDED.value;
+RESET ROLE;
+SELECT ok(flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a1'), 'without a row it is on');
+SET LOCAL ROLE app_platform;
+EXECUTE put('0a230000-0000-7000-8000-0000000000a1', 'off');
+RESET ROLE;
+SELECT ok(NOT flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a1') AND flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a2'), 'off for one gallery only');
+SET LOCAL ROLE app_platform;
+EXECUTE put(NULL, 'off');
+EXECUTE put('0a230000-0000-7000-8000-0000000000a1', 'on');
+RESET ROLE;
+SELECT ok(flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a1') AND NOT flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a2'), 'off for everyone but one: a pilot');
+SELECT ok(NOT flag_on('test_flag', NULL), 'and off where there is no gallery');
+SET LOCAL ROLE app_platform;
+EXECUTE put(NULL, 'stopped');
+RESET ROLE;
+SELECT ok(NOT flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a1'), 'stopped beats what the gallery has');
+SET LOCAL ROLE app_platform;
+EXECUTE put(NULL, 'on');
+EXECUTE put('0a230000-0000-7000-8000-0000000000a1', 'default');
+RESET ROLE;
+SELECT ok(flag_on('test_flag', '0a230000-0000-7000-8000-0000000000a1'), 'default does as everyone');
+SET LOCAL ROLE app_platform;
+SELECT throws_ok($$EXECUTE put(NULL, 'default')$$, '23514', NULL, 'everyone has no default to follow');
+SELECT throws_ok($$EXECUTE put('0a230000-0000-7000-8000-0000000000a1', 'stopped')$$, '23514', NULL, 'and one gallery is off, not stopped');
+SELECT throws_ok($$DELETE FROM feature_flags$$, '42501', NULL, 'switches are not deleted');
+
+-- Reference data
+SELECT throws_ok($$INSERT INTO legal_limits VALUES ('pan_required_above', '2099-01-01', 1, 'x')$$, '42501', NULL, 'staff cannot write a limit themselves');
+SELECT throws_ok($$INSERT INTO tax_rates (id, hsn, description, rate_bps, effective_from) VALUES (gen_random_uuid(), '99999999', 'x', 1, '2099-01-01')$$, '42501', NULL, 'nor a rate');
+SELECT throws_ok($$INSERT INTO art_treasure_artists (name, effective_from, source) VALUES ('X Y', '2099-01-01', 'x')$$, '42501', NULL, 'nor an artist');
+PREPARE propose(uuid, text, text, bigint, date) AS INSERT INTO reference_changes (id, kind, key, name, value, effective_from, source, proposed_by) VALUES ($1, $2, $3, 'Something', $4, $5, 'Test', app_user());
+SELECT lives_ok($$EXECUTE propose('0a230000-0000-7000-8000-0000000000c1', 'legal_limit', 'pan_required_above', 30000000, '2099-01-01')$$, 'a proposal');
+SELECT throws_ok($$EXECUTE propose('0a230000-0000-7000-8000-0000000000c2', 'legal_limit', 'pan_required_above', 1, '2099-01-01')$$, '23505', NULL, 'one for each day');
+SELECT throws_ok($$EXECUTE propose('0a230000-0000-7000-8000-0000000000c2', 'tax_rate', '97', 1, '2099-01-01')$$, '23514', NULL, 'an HSN has 4 to 8 digits');
+SELECT throws_ok($$UPDATE reference_changes SET state = 'active', decided_by = app_user(), decided_at = now()$$, '42501', NULL, 'nobody writes the outcome');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c1', true), 'second_person', 'nor approves their own');
+SELECT set_config('app.user_id', '0a230000-0000-7000-8000-000000000003', true);
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c1', true), 'not_found', 'support does not decide');
+SELECT is((SELECT count(*)::int FROM legal_limits WHERE effective_from = '2099-01-01'), 0, 'nothing changed so far');
+SELECT set_config('app.user_id', '0a230000-0000-7000-8000-000000000002', true);
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c1', true), 'active', 'a second admin approves');
+SELECT is((SELECT value_minor FROM legal_limits WHERE code = 'pan_required_above' AND effective_from = '2099-01-01'), 30000000::bigint, 'then it is there');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c1', false), 'decided', 'and decided once');
+SELECT is(legal_limit('pan_required_above'), 20000000::bigint, 'the limit of today stays');
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c3', 'legal_limit', 'pan_required_above', 1, '2026-04-01');
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c4', 'legal_limit', 'pan_required_above', 40000000, '2099-01-01');
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c5', 'tax_rate', '99999999', 1200, '2020-01-01');
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c6', 'art_treasure', 'Test  O''Painter', 1, (now() AT TIME ZONE 'Asia/Kolkata')::date);
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c7', 'art_treasure', 'Jamini Roy', 0, (now() AT TIME ZONE 'Asia/Kolkata')::date);
+EXECUTE propose('0a230000-0000-7000-8000-0000000000c8', 'art_treasure', 'test o painter', 0, (now() AT TIME ZONE 'Asia/Kolkata')::date + 1);
+SELECT set_config('app.user_id', '0a230000-0000-7000-8000-000000000001', true);
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c3', true), 'past', 'nothing reaches back');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c4', true), 'active', 'one that is still to come can be corrected');
+SELECT is((SELECT value_minor FROM legal_limits WHERE code = 'pan_required_above' AND effective_from = '2099-01-01'), 40000000::bigint, 'by proposing it again');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c5', true), 'active', 'the first rate of an HSN may be an old one');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c6', true), 'active', 'an artist is listed');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c7', true), 'active', 'another one is not any more');
+SELECT is(decide_reference_change('0a230000-0000-7000-8000-0000000000c8', true), 'active', 'and one ends tomorrow');
+RESET ROLE;
+
+SET LOCAL ROLE app;
+SELECT ok(art_treasure('TEST o-painter') AND NOT art_treasure('Jamini Roy') AND art_treasure('amrita sher gil') AND NOT art_treasure('Somebody Else') AND NOT art_treasure(NULL), 'a name counts however it is written, from its day on');
+SELECT throws_ok($$SELECT 1 FROM feature_flags$$, '42501', NULL, 'galleries cannot read the switches of others');
+SELECT throws_ok($$SELECT 1 FROM reference_changes$$, '42501', NULL, 'nor what is proposed');
+SELECT throws_ok($$SELECT * FROM platform_people()$$, '42501', NULL, 'nor who is staff');
+SELECT throws_ok($$SELECT decide_reference_change('0a230000-0000-7000-8000-0000000000c1', true)$$, '42501', NULL, 'nor decide');
+RESET ROLE;
+SELECT ok(NOT has_function_privilege('authenticated', 'platform_find(text)', 'EXECUTE') AND NOT has_table_privilege('anon', 'art_treasure_artists', 'SELECT'), 'none of it is open to the hosted API''s roles');
+SELECT * FROM finish();
+ROLLBACK;

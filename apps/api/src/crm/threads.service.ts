@@ -8,6 +8,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
+import { flagOn, requireFlag } from "../system/flags.js";
 import { HELD, suspicious } from "../moderation/rules.js";
 import { fileType } from "../platform/rules.js";
 import { CARD, card } from "../presence/cards.js";
@@ -33,11 +34,11 @@ export const filesOn = () => config.clamav !== null;
 /** The file as it may be stored. Its type is what its bytes say, whatever its name does. */
 async function checked(file: NewFile | null) {
   if (!file) return null;
-  if (!config.clamav) throw new Problem(503, "files_off", "Files cannot be sent yet");
+  if (!config.clamav) throw new Problem(409, "files_off", "Files cannot be sent yet");
   const mime = fileType(file.data);
   if (!mime) throw new Problem(400, "invalid_file", "The file must be a PDF, JPEG or PNG");
   const threat = await threatIn(file.data, config.clamav).catch(() => {
-    throw new Problem(503, "scanner_down", "We could not check the file", "Send the message without it, or try again later");
+    throw new Problem(409, "scanner_down", "We could not check the file", "Send the message without it, or try again later");
   });
   if (threat) throw new Problem(422, "file_refused", "This file is not safe", "Our malware check found something in it, so it was not sent");
   return { ...file, mime };
@@ -60,6 +61,7 @@ export async function write(tx: Tx, threadId: string, fromGallery: boolean, mess
   if (message.file) {
     const { name, mime, data } = message.file;
     const { rows } = await tx.query("SELECT app_tenant()::text AS t");
+    await requireFlag(tx, "message_files");
     await tx.query("INSERT INTO message_files (id, tenant_id, message_id, file_name, mime, size, data_enc) VALUES ($1, app_tenant(), $2, $3, $4, $5, $6)", [uuidv7(), id, name, mime, data.length, seal(config.fieldKey, rows[0].t, data)]);
   }
   if (fromGallery) {
@@ -102,7 +104,7 @@ export class ThreadsService {
   read(actor: Actor, id: string) {
     return this.me(actor, async (tx) => {
       const { tenant_id, spam, person_read_at, gallery_read_at, ...thread } = await this.own(tx, id);
-      return { ...thread, files_on: filesOn(), seen_at: gallery_read_at, messages: await this.messages(tx, id, true) };
+      return { ...thread, files_on: filesOn() && (await flagOn(tx, "message_files", tenant_id)), seen_at: gallery_read_at, messages: await this.messages(tx, id, true) };
     });
   }
 
@@ -178,7 +180,7 @@ export class ThreadsService {
       const { blocked, ...thread } = await this.gallerys(tx, id);
       const advisors = (await hasPermission(tx, "crm.contact.write")) ? (await tx.query(`${ADVISORS} ORDER BY name, u.id`)).rows : [];
       const notes = (await tx.query("SELECT x.id, x.body, x.created_at AS at, u.display_name AS by FROM activities x JOIN users u ON u.id = x.created_by WHERE x.contact_id = $1 AND x.kind = 'note' ORDER BY x.created_at DESC LIMIT 20", [thread.contact_id])).rows;
-      return { ...thread, open: thread.open && !blocked, files_on: filesOn(), advisors, notes, messages: await this.messages(tx, id, false) };
+      return { ...thread, open: thread.open && !blocked, files_on: filesOn() && (await flagOn(tx, "message_files")), advisors, notes, messages: await this.messages(tx, id, false) };
     });
   }
 

@@ -36,13 +36,15 @@ export class TaxSettingsService {
       const rates = (await tx.query("SELECT id, hsn, description, rate_bps, effective_from::text FROM tax_rates WHERE tenant_id = app_tenant() ORDER BY hsn, effective_from DESC")).rows;
       const suggested = (
         await tx.query(
-          `SELECT s.hsn, s.description, s.rate_bps, s.effective_from::text FROM tax_rates s
-            WHERE s.tenant_id IS NULL AND NOT EXISTS (SELECT 1 FROM tax_rates o WHERE o.tenant_id = app_tenant() AND o.hsn = s.hsn) ORDER BY s.hsn`,
+          // The newest one of each HSN, unless the gallery has that rate or a later word of its own.
+          `SELECT s.hsn, s.description, s.rate_bps, s.effective_from::text FROM (SELECT DISTINCT ON (hsn) * FROM tax_rates WHERE tenant_id IS NULL ORDER BY hsn, effective_from DESC) s
+             LEFT JOIN LATERAL (SELECT o.rate_bps, o.effective_from FROM tax_rates o WHERE o.tenant_id = app_tenant() AND o.hsn = s.hsn ORDER BY o.effective_from DESC LIMIT 1) own ON true
+            WHERE own.rate_bps IS NULL OR (own.rate_bps <> s.rate_bps AND own.effective_from < s.effective_from) ORDER BY s.hsn`,
         )
       ).rows;
       const registrations = (await tx.query("SELECT id, name, gstin FROM locations WHERE kind = 'gallery' ORDER BY name, id")).rows;
       const series = (await tx.query("SELECT gstin, fy, kind, next_no FROM invoice_series ORDER BY fy DESC, gstin, kind")).rows;
-      const limits = (await tx.query("SELECT DISTINCT ON (code) code, value_minor, source FROM legal_limits WHERE effective_from <= current_date ORDER BY code, effective_from DESC")).rows;
+      const limits = (await tx.query("SELECT DISTINCT ON (code) code, value_minor, source FROM legal_limits WHERE effective_from <= (now() AT TIME ZONE 'Asia/Kolkata')::date ORDER BY code, effective_from DESC")).rows;
       return { settings: settings ?? null, fy: financialYear(today()), rates, suggested, registrations, series, limits };
     });
   }

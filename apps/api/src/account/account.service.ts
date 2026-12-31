@@ -4,6 +4,7 @@ import { audit } from "../db/audit.js";
 import { mayRequest } from "../approvals/actions.js";
 import { Db, type Actor } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
+import { type Flag, FLAGS, requireFlag } from "../system/flags.js";
 import { slugify, withSuffix } from "./slug.js";
 
 const ACTIVE = "m.user_id = app_user() AND m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > now())";
@@ -64,12 +65,13 @@ export class AccountService {
           [permissions.includes("settings.access.manage") && !visiting],
         )
       ).rows;
+      const off = (await tx.query<{ flag: Flag }>("SELECT flag FROM unnest($1::text[]) flag WHERE flag <> 'new_galleries' AND NOT flag_on(flag, app_tenant())", [Object.keys(FLAGS)])).rows.map((r) => FLAGS[r.flag].label);
       const locations = await tx.query("SELECT id, name, kind FROM locations WHERE kind IN ('gallery','storage') ORDER BY name, id");
       return {
         user,
         galleries,
         invitations,
-        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting },
+        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting, off },
       };
     });
   }
@@ -81,6 +83,7 @@ export class AccountService {
   createGallery(userId: string, name: string): Promise<Gallery> {
     const id = uuidv7();
     return this.db.tx({ userId, tenantId: id }, async (tx) => {
+      await requireFlag(tx, "new_galleries");
       let slug = slugify(name);
       for (let attempt = 0; ; attempt++) {
         await tx.query("SAVEPOINT slug");

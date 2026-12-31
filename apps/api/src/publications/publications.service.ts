@@ -8,6 +8,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
+import { requireFlag } from "../system/flags.js";
 import { picture } from "../presence/cards.js";
 import type { Copy } from "../sales/availability.js";
 import { KINDS, problemsFor, sharingSeal, warningsFor, writeQuick, type Kind, type PriceOptions, type SourceWork } from "./document.js";
@@ -64,6 +65,7 @@ export class PublicationsService {
       if (hash.toString("hex") !== seen) throw new Problem(409, "changed", "Something changed since you looked", "Look at the document again: a work was sold or changed, or its price was");
       let to: string | null = null;
       if (send) {
+        await requireFlag(tx, "shared_documents");
         if (!input.contact_id) throw new Problem(400, "invalid_request", "The request is not valid", "Choose who gets the link");
         to = (await tx.query("SELECT email FROM contacts WHERE id = $1", [input.contact_id])).rows[0].email;
         if (!to) throw new Problem(422, "no_email", "This contact has no email address", "Add one, or save the document as a PDF and send it yourself");

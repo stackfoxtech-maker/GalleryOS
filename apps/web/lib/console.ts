@@ -27,6 +27,8 @@ export interface Context {
         support: { id: string; agent: string; scopes: string[]; ends_at: string | null; emergency: boolean; mine: boolean; waiting: boolean }[];
         /** True for the agent: here for support, not a member. */
         visiting: boolean;
+        /** What Gallery OS switched off for now (ADM-008). */
+        off: string[];
       })
     | null;
 }

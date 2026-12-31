@@ -5,6 +5,8 @@ import { ActionForm } from "../../../app/action-form";
 import { MINUTES, SCOPES } from "../../../../lib/support";
 import { setSuspended } from "../../actions";
 import { askAccess } from "../../support/actions";
+import type { FlagState } from "../../system/page";
+import { setFlag } from "../../system/actions";
 import { LEVELS, STATUS, type Tenant } from "../tenant";
 
 export const metadata: Metadata = { title: "Gallery · Admin" };
@@ -33,6 +35,7 @@ const WORDS: Record<string, string> = {
 export default async function TenantPage({ params }: { params: Promise<{ id: string }> }) {
   const [g, me] = await Promise.all([adminApi<Detail>(`/tenants/${encodeURIComponent((await params).id)}`), staff()]);
   const suspended = g.status === "suspended";
+  const flags = me.roles.includes("PSA") ? (await adminApi<{ flags: FlagState[] }>("/system/flags")).flags.filter((f) => f.flag !== "new_galleries") : [];
   return (
     <>
       <p className="hint">
@@ -135,6 +138,39 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
             </div>
             <button type="submit">{suspended ? "Restore the gallery" : "Suspend the gallery"}</button>
           </ActionForm>
+        </section>
+      )}
+      {flags.length > 0 && (
+        <section className="card stack" aria-labelledby="switches">
+          <h2 id="switches">Switches</h2>
+          {flags.map((f) => {
+            const own = f.galleries.find((x) => x.tenant_id === g.id);
+            return (
+              <details key={f.flag}>
+                <summary>
+                  {f.label}: {f.value === "stopped" ? "stopped for everyone" : own ? `${own.value} for this gallery` : `as for everyone (${f.value})`}
+                </summary>
+                <p className="hint">
+                  When off: {f.stops} {f.value === "stopped" && "It is stopped for everyone now, whatever is set here."}
+                </p>
+                <ActionForm action={setFlag.bind(null, f.flag, g.id)}>
+                  <div className="field">
+                    <label htmlFor={`${f.flag}-value`}>{f.label}</label>
+                    <select id={`${f.flag}-value`} name="value" defaultValue={own?.value ?? "default"}>
+                      <option value="default">As for everyone</option>
+                      <option value="on">On</option>
+                      <option value="off">Off</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${f.flag}-note`}>Why</label>
+                    <input id={`${f.flag}-note`} name="note" maxLength={500} required />
+                  </div>
+                  <button type="submit">Set</button>
+                </ActionForm>
+              </details>
+            );
+          })}
         </section>
       )}
       <section aria-labelledby="history">

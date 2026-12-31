@@ -9,6 +9,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { emit } from "../db/outbox.js";
 import { uuidv7 } from "../db/uuid.js";
+import { requireFlag } from "../system/flags.js";
 import { post } from "../finance/ledger.js";
 import { today } from "../finance/tax.js";
 import { PaymentsService } from "../sales/payments.service.js";
@@ -61,6 +62,7 @@ export class PaymentLinksService {
       const invoice = await this.invoice(tx, input.invoice_id, true);
       const to = await this.connections.current(tx);
       if (!to) throw NOT_CONNECTED;
+      await requireFlag(tx, "payment_links");
       if (!["issued", "part_paid"].includes(invoice.status) || invoice.kind !== "tax_invoice") throw new Problem(409, "invoice_not_open", "This invoice takes no payments", "Only an issued invoice with money owed does");
       if (input.amount_minor > invoice.owed_minor) throw new Problem(409, "more_than_owed", "That is more than is owed", "Check the amount, or reload to see payments recorded since");
       const { rowCount } = await tx.query(

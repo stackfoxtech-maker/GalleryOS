@@ -4,6 +4,7 @@ import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
+import { requireFlag } from "../system/flags.js";
 import type { AI_DECLARATIONS } from "../inventory/artworks.service.js";
 import { picture } from "../presence/cards.js";
 import { editPost } from "./edit.js";
@@ -125,6 +126,7 @@ export class PostsService {
       const post = (await tx.query("SELECT status, show_id FROM posts WHERE id = $1 FOR UPDATE", [id])).rows[0];
       if (!post) throw NOT_FOUND;
       if (post.status !== "draft") throw new Problem(409, "not_a_draft", "This post is not a draft");
+      await requireFlag(tx, "posts");
       const { rowCount } = await tx.query("SELECT 1 FROM listed_post_works WHERE post_id = $1 UNION ALL SELECT 1 FROM listed_shows WHERE id = $2 LIMIT 1", [id, post.show_id]);
       if (!rowCount) throw new Problem(422, "not_ready", "This post cannot be published yet", "Tag a work or show that visitors can see: it needs a public page, and so does your gallery");
       await tx.query("UPDATE posts SET status = 'live', publish_at = now(), updated_at = now() WHERE id = $1", [id]);

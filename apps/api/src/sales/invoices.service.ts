@@ -546,17 +546,17 @@ export class InvoicesService {
   }
 
   private async workProblems(tx: Tx, invoice: Invoice, lines: Line[], exported: boolean): Promise<string[]> {
-    const { rows } = await tx.query<{ title: string; status: string; kind: string; export_restriction: string; held: boolean; uncovered: boolean }>(
-      `SELECT a.title, a.status, e.kind, a.export_restriction, a.ownership = 'consigned' AND active_agreement(a.id) IS NULL AS uncovered,
+    const { rows } = await tx.query<{ title: string; status: string; kind: string; treasure: boolean; held: boolean; uncovered: boolean }>(
+      `SELECT a.title, a.status, e.kind, a.export_restriction <> 'none' OR art_treasure(r.name) AS treasure, a.ownership = 'consigned' AND active_agreement(a.id) IS NULL AS uncovered,
               EXISTS (SELECT 1 FROM holds h JOIN contacts x ON x.id = h.contact_id WHERE h.edition_id = l.id AND ${LIVE} AND h.contact_id <> $2) AS held
-         FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id`,
+         FROM unnest($1::uuid[]) AS l(id) JOIN editions e ON e.id = l.id JOIN artworks a ON a.id = e.artwork_id JOIN artists r ON r.id = a.artist_id`,
       [lines.flatMap((l) => l.edition_id ?? []), invoice.contact_id],
     );
     return rows.flatMap((w) => [
       ...(w.held ? [`${w.title} is on hold for someone else`] : []),
       ...(w.uncovered ? [`${w.title} is consigned but no signed agreement covers it today: see Consignments`] : []),
       ...(["available", "on_hold", "reserved"].includes(w.status) || (w.kind !== "numbered" && w.status === "sold") ? [] : [`${w.title} is ${w.status.replace(/_/g, " ")}, not available`]),
-      ...(exported && w.export_restriction !== "none" ? [`${w.title} is an antiquity or art treasure and cannot be exported`] : []),
+      ...(exported && w.treasure ? [`${w.title} is an antiquity or art treasure and cannot be exported`] : []),
     ]);
   }
 

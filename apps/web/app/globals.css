@@ -406,6 +406,9 @@ td {
   gap: var(--s-2);
   align-items: end;
 }
+.system-tabs {
+  margin-bottom: var(--s-4);
+}
 .row-actions form p:empty,
 .inline p:empty {
   margin: 0; /* stays in the page so screen readers still announce the answer */

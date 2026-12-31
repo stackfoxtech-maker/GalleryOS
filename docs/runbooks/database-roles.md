@@ -22,7 +22,7 @@ The API's `DATABASE_URL` uses the transaction pooler (port 6543) with user `gall
 INSERT INTO platform_staff (user_id, role) SELECT id, 'PSA' FROM users WHERE lower(email) = lower('<email>');
 ```
 
-To end someone's access: `UPDATE platform_staff SET revoked_at = now() WHERE user_id = '<id>';`
+The first admin adds and ends everybody else at `/admin/system/staff`. Add a second admin soon: changes to reference data need two. If the only admin is gone, use the statement above again, and to end their access: `UPDATE platform_staff SET revoked_at = now() WHERE user_id = '<id>';`
 
 Also in the Supabase dashboard:
 
