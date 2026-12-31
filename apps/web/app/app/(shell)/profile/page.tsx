@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Place } from "../../../(public)/g/[slug]/gallery";
-import { api, getContext } from "../../../../lib/console";
+import { apiIfAllowed, getContext } from "../../../../lib/console";
 import { ActionForm } from "../../action-form";
 import { moveProfile, removePicture, saveProfile } from "./actions";
 import { PictureUpload } from "./picture-upload";
@@ -60,7 +60,15 @@ function checklist(p: Profile): [string, number, number, string][] {
 export default async function ProfilePage() {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("presence.profile.write")) redirect("/app");
-  const p = await api<Profile>("/v1/gallery-profile", { tenant: gallery.id });
+  const p = await apiIfAllowed<Profile>("/v1/gallery-profile", { tenant: gallery.id });
+  if (!p) {
+    return (
+      <>
+        <h1>Public profile</h1>
+        <p>This gallery has not started its public profile.</p>
+      </>
+    );
+  }
   const checks = checklist(p);
   const waiting = p.pending && [(p.pending.name !== undefined || p.pending.city !== undefined) && "name or city", p.pending.places && "address"].filter(Boolean).join(" and ");
 

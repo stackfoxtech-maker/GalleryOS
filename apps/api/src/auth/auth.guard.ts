@@ -36,6 +36,7 @@ export class UserGuard implements CanActivate {
       tenantId: tenantHeader(req),
       sessionId: claims.session_id,
       signedInAt: Math.max(0, ...(claims.amr ?? []).map((a) => a.timestamp)),
+      request: { method: req.method, path: req.originalUrl.split("?")[0]!.slice(0, 500) },
     };
     return true;
   }

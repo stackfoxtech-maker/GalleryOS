@@ -40,7 +40,12 @@ export class AccountService {
             WHERE i.status = 'pending' AND i.email = app_user_email() AND i.expires_at > now() ORDER BY i.created_at`,
         )
       ).rows;
-      const current = galleries.find((g) => g.id === actor.tenantId);
+      let current = galleries.find((g) => g.id === actor.tenantId);
+      const visiting = !current && Boolean((await tx.query("SELECT 1 FROM support_session(app_user(), app_tenant())")).rowCount);
+      if (visiting) {
+        current = (await tx.query<Gallery>("SELECT id, name, slug, status FROM tenants WHERE id = app_tenant()")).rows[0]!;
+        galleries.push(current);
+      }
       if (!current) return { user, galleries, invitations, gallery: null };
 
       const roles = await tx.query(
@@ -48,17 +53,23 @@ export class AccountService {
            JOIN roles r ON r.id = mr.role_id WHERE ${ACTIVE} AND m.tenant_id = app_tenant() ORDER BY r.code`,
       );
       // The same rule as requirePermission.
-      const permissions = await tx.query<{ key: string }>(
-        `SELECT DISTINCT rp.permission_key AS key FROM memberships m
-           JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
-          WHERE ${ACTIVE} AND m.tenant_id = app_tenant() AND ${GRANTED} ORDER BY 1`,
-      );
+      const permissions = (await tx.query<{ key: string }>(`SELECT DISTINCT rp.permission_key AS key FROM acting_grants rp WHERE ${GRANTED} ORDER BY 1`)).rows.map((p) => p.key);
+      // §6.9: everyone in the gallery sees who is let in; only who decides sees what waits.
+      const support = (
+        await tx.query(
+          `SELECT g.id, u.display_name AS agent, g.scopes, g.ends_at, g.emergency, g.agent_user_id = app_user() AS mine, g.starts_at IS NULL AS waiting
+             FROM support_grants g JOIN users u ON u.id = g.agent_user_id
+            WHERE g.tenant_id = app_tenant() AND g.revoked_at IS NULL AND (g.ends_at > now() OR ($1 AND g.starts_at IS NULL AND NOT g.emergency AND g.requested_at > now() - interval '7 days'))
+            ORDER BY g.requested_at`,
+          [permissions.includes("settings.access.manage") && !visiting],
+        )
+      ).rows;
       const locations = await tx.query("SELECT id, name, kind FROM locations WHERE kind IN ('gallery','storage') ORDER BY name, id");
       return {
         user,
         galleries,
         invitations,
-        gallery: { ...current, roles: roles.rows, permissions: permissions.rows.map((p) => p.key), may_request: await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows },
+        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting },
       };
     });
   }

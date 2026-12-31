@@ -1,3 +1,5 @@
+import { hours, SCOPES, type SupportScope } from "../support/scopes.js";
+
 /** Plain-text emails: names and messages come from strangers, and text needs no escaping. */
 export interface Email {
   to: string[];
@@ -499,6 +501,63 @@ export function grievanceUrgent(g: Ticket, to: string[], webUrl: string): Email 
 ${g.kind}
 
 ${webUrl}/admin/grievances/${g.id}
+`,
+  };
+}
+
+interface SupportGrant {
+  id: string;
+  agent: string;
+  gallery: string;
+  scopes: SupportScope[];
+  minutes: number;
+  ticket: string;
+  reason: string;
+  starts_at: Date | null;
+  ends_at: Date | null;
+}
+const about = (g: SupportGrant) => `What: ${g.scopes.map((s) => SCOPES[s]).join("; ")}
+How long: ${hours(g.minutes)}
+Ticket: ${line(g.ticket)}
+Reason: ${g.reason}`;
+
+export function supportAsked(g: SupportGrant, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Gallery OS support asks to look at ${line(g.gallery)}`,
+    text: `${line(g.agent)} from Gallery OS support asks to look at your gallery's records to help you.
+
+${about(g)}
+
+They can look but not change anything, and you can end it at any moment. Nothing opens unless you allow it here:
+${webUrl}/app/settings/security/support
+
+If you did not ask for help, do not allow it.
+`,
+  };
+}
+
+export function supportEmergency(g: SupportGrant, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Gallery OS opened ${line(g.gallery)} for a security incident`,
+    text: `Because of a security incident, two members of Gallery OS staff opened your gallery's records without asking you first. ${line(g.agent)} can look, but not change anything, until ${moment(g.ends_at!)}.
+
+${about(g)}
+
+See every page they open, or end it now:
+${webUrl}/app/settings/security/support
+`,
+  };
+}
+
+export function supportDecided(g: SupportGrant, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `${line(g.gallery)} ${g.starts_at ? "let you in" : "did not let you in"} (${line(g.ticket)})`,
+    text: `${g.starts_at ? `You can look at the gallery's records until ${moment(g.ends_at!)}.` : "The gallery declined your request for access."}
+
+${webUrl}/admin/support/${g.id}
 `,
   };
 }

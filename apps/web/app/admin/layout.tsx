@@ -14,6 +14,7 @@ const NAV: (NavItem & { roles: StaffRole[] })[] = [
   { href: "/admin/claims", label: "Claims", roles: ["VER", "TNS", "PSA"] },
   { href: "/admin/moderation", label: "Moderation", roles: ["TNS", "PSA"] },
   { href: "/admin/grievances", label: "Grievances", roles: ["TNS", "PSA"] },
+  { href: "/admin/support", label: "Support access", roles: ["SUP", "PSA"] },
   { href: "/admin/curation", label: "Home page", roles: ["PCUR", "PSA"] },
 ];
 

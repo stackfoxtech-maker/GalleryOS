@@ -3,7 +3,7 @@ import { Problem } from "../common/problem.js";
 
 /**
  * Refuses unless the acting user has an active, unexpired membership in the current gallery with a role that
- * allows `key` (bible §6.1). Run it inside the same transaction as the work it guards.
+ * allows `key` (bible §6.1), or is let in for support with a scope that shows it (§6.9). Run it inside the same transaction as the work it guards.
  * shortcut: approval mode and plan limits are not applied yet, so an "approval" grant does not pass.
  * Of the scopes only "own" is (ownOnly); "location" and "team" need records that carry one.
  */
@@ -28,28 +28,12 @@ export function mayDraft(tx: Tx, key: string): Promise<boolean> {
 }
 
 async function granted(tx: Tx, key: string, modes: string): Promise<boolean> {
-  const { rowCount } = await tx.query(
-    `SELECT 1 FROM memberships m
-       JOIN member_roles mr ON mr.membership_id = m.id
-       JOIN role_permissions rp ON rp.role_id = mr.role_id
-      WHERE m.user_id = app_user() AND m.tenant_id = app_tenant() AND m.status = 'active'
-        AND (m.expires_at IS NULL OR m.expires_at > now())
-        AND rp.permission_key = $1 AND ${modes}
-      LIMIT 1`,
-    [key],
-  );
+  const { rowCount } = await tx.query(`SELECT 1 FROM acting_grants rp WHERE rp.permission_key = $1 AND ${modes} LIMIT 1`, [key]);
   return Boolean(rowCount);
 }
 
 async function scopes(tx: Tx, key: string): Promise<string[]> {
-  const { rows } = await tx.query<{ scope: string }>(
-    `SELECT DISTINCT rp.scope FROM memberships m
-       JOIN member_roles mr ON mr.membership_id = m.id
-       JOIN role_permissions rp ON rp.role_id = mr.role_id
-      WHERE m.user_id = app_user() AND m.tenant_id = app_tenant() AND m.status = 'active'
-        AND (m.expires_at IS NULL OR m.expires_at > now()) AND rp.permission_key = $1 AND ${GRANTED}`,
-    [key],
-  );
+  const { rows } = await tx.query<{ scope: string }>(`SELECT DISTINCT rp.scope FROM acting_grants rp WHERE rp.permission_key = $1 AND ${GRANTED}`, [key]);
   return rows.map((r) => r.scope);
 }
 

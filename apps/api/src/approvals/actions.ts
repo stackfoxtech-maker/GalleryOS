@@ -44,8 +44,7 @@ export const ACTION_NAMES = Object.keys(ACTIONS) as Action[];
 /** What the acting user has to ask for, because they may not do it themselves. */
 export async function mayRequest(tx: Tx): Promise<Action[]> {
   const { rows } = await tx.query<{ key: string }>(
-    `SELECT DISTINCT rp.permission_key AS key FROM memberships m JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
-      WHERE m.user_id = app_user() AND m.tenant_id = app_tenant() AND m.status = 'active' AND (m.expires_at IS NULL OR m.expires_at > now()) AND rp.mode = 'approval'`,
+    "SELECT DISTINCT permission_key AS key FROM acting_grants WHERE mode = 'approval'",
   );
   const found: Action[] = [];
   for (const name of ACTION_NAMES) {

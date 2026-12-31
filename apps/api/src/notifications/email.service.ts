@@ -9,7 +9,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -65,6 +65,16 @@ async function agreementAnswer(tx: Tx, id: string): Promise<Email | null> {
 async function ticket(tx: Tx, id: string) {
   const row = (await tx.query("SELECT * FROM grievance_mail($1)", [id])).rows[0];
   return row && { ...row, kind: GRIEVANCES[row.kind as GrievanceKind].label };
+}
+
+async function supportGrant(tx: Tx, id: string) {
+  return (
+    await tx.query(
+      `SELECT g.id, g.scopes, g.minutes, g.ticket, g.reason, g.starts_at, g.ends_at, g.revoked_at, u.display_name AS agent, u.email AS agent_email, t.name AS gallery
+         FROM support_grants g JOIN users u ON u.id = g.agent_user_id JOIN tenants t ON t.id = g.tenant_id WHERE g.id = $1`,
+      [id],
+    )
+  ).rows[0];
 }
 
 /** What each event sends; null when there is no longer anything to say. */
@@ -201,6 +211,22 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const row = (await tx.query("SELECT name, status = 'suspended' AS suspended, status_reason AS reason FROM tenants WHERE id = $1", [id])).rows[0];
     const to = row ? await staff(tx, "settings.org.write", null) : [];
     return to.length ? galleryStatus(row, to, config.publicWebUrl) : null;
+  },
+
+  /** §6.9: to who can let support in, then the answer to the agent. An emergency is told to the owners at once. */
+  async "support.requested"(tx, id) {
+    const row = await supportGrant(tx, id);
+    const to = row && !row.starts_at && !row.revoked_at ? await staff(tx, "settings.access.manage", null) : [];
+    return to.length ? supportAsked(row, to, config.publicWebUrl) : null;
+  },
+  async "support.emergency"(tx, id) {
+    const row = await supportGrant(tx, id);
+    const to = row ? await staff(tx, "settings.access.manage", null) : [];
+    return to.length ? supportEmergency(row, to, config.publicWebUrl) : null;
+  },
+  async "support.decided"(tx, id) {
+    const row = await supportGrant(tx, id);
+    return row?.agent_email ? supportDecided(row, [row.agent_email], config.publicWebUrl) : null;
   },
 
   /** To the platform's staff who moderate: a legal clock started, or a deadline is close. shortcut: by email; add a phone call when there is a provider. */

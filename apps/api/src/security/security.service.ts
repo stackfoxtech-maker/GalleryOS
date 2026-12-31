@@ -10,7 +10,7 @@ import { uuidv7 } from "../db/uuid.js";
 /** What the log can be narrowed to, as patterns of its action names. */
 export const TOPICS = {
   prices: ["artwork.price", "edition.price"],
-  access: ["member.%", "invitation.%"],
+  access: ["member.%", "invitation.%", "support.%"],
   sign_ins: ["session.%"],
   exports: ["export.%"],
   approvals: ["approval.%"],

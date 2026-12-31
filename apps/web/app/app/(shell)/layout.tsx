@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { when } from "../../../lib/admin";
 import { getContext } from "../../../lib/console";
+import { seen } from "../../../lib/support";
+import { leaveGallery } from "../../admin/support/actions";
 import { signOut, switchGallery } from "../actions";
 import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
@@ -39,8 +42,8 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
 
 /**
  * S-DSH-01 workspace shell: one frame for every console screen.
- * shortcut: search, global create and alerts in the top bar, the location switcher and the support-session
- * banner come with the modules they open (search R2a, inventory, notifications, admin).
+ * shortcut: search, global create and alerts in the top bar and the location switcher come with the modules
+ * they open (search R2a, inventory, notifications).
  */
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
@@ -97,6 +100,27 @@ export default async function ShellLayout({ children }: { children: ReactNode })
             <Link href="/app/new">See invitations</Link>
           </p>
         )}
+        {gallery.support.map((s) => (
+          <div key={s.id} className="banner banner-warn" role="status">
+            {s.waiting ? (
+              <>
+                {s.agent} from Gallery OS support asks to look at your records. <Link href="/app/settings/security/support">Decide</Link>
+              </>
+            ) : s.mine ? (
+              <form action={leaveGallery.bind(null, s.id)}>
+                You are here for support until {when(s.ends_at!)}: {seen(s.scopes)}. You can look but not change anything, and every request is kept.{" "}
+                <button type="submit" className="button-quiet">
+                  Leave
+                </button>
+              </form>
+            ) : (
+              <>
+                {s.agent} from Gallery OS support can look at this gallery until {when(s.ends_at!)}: {seen(s.scopes)}.{s.emergency && " Opened for a security incident."}{" "}
+                {gallery.permissions.includes("settings.access.manage") && !gallery.visiting && <Link href="/app/settings/security/support">See or end it</Link>}
+              </>
+            )}
+          </div>
+        ))}
         {gallery.status === "suspended" && (
           <p className="banner banner-danger" role="status">
             This gallery is suspended. You can look at records but not change them. Gallery OS emailed the reason to its owners.

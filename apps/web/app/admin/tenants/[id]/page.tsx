@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { adminApi, staff, when } from "../../../../lib/admin";
 import { ActionForm } from "../../../app/action-form";
+import { MINUTES, SCOPES } from "../../../../lib/support";
 import { setSuspended } from "../../actions";
+import { askAccess } from "../../support/actions";
 import { LEVELS, STATUS, type Tenant } from "../tenant";
 
 export const metadata: Metadata = { title: "Gallery · Admin" };
@@ -21,6 +23,10 @@ const WORDS: Record<string, string> = {
   "verification.rejected": "Not approved",
   "verification.split": "Claim given its own listing",
   "verification.reversed": "Transfer of a listing reversed",
+  "support.ask": "Support asked for access",
+  "support.ask_emergency": "Support asked for emergency access",
+  "support.emergency": "Emergency access confirmed",
+  "support.end": "Support access ended by staff",
 };
 
 /** S-ADM-01 one gallery: its account and how it is doing, no business records. */
@@ -74,6 +80,46 @@ export default async function TenantPage({ params }: { params: Promise<{ id: str
           ))}
         </ul>
       </section>
+      {me.roles.some((r) => r === "SUP" || r === "PSA") && g.status !== "closed" && (
+        <section className="card stack" aria-labelledby="support">
+          <h2 id="support">Ask for support access</h2>
+          <p>An owner of the gallery has to allow it. You can then look, but not change anything, at what you tick here. Ask for as little as the ticket needs.</p>
+          <ActionForm action={askAccess.bind(null, g.id)}>
+            <fieldset className="plain">
+              <legend>What you need to see</legend>
+              <div className="choices">
+                {Object.entries(SCOPES).map(([key, label]) => (
+                  <label key={key}>
+                    <input type="checkbox" name="scopes" value={key} /> {label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="field">
+              <label htmlFor="minutes">How long</label>
+              <select id="minutes" name="minutes" defaultValue={60}>
+                {Object.entries(MINUTES).map(([m, label]) => (
+                  <option key={m} value={m}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ticket">Ticket</label>
+              <input id="ticket" name="ticket" maxLength={100} required />
+            </div>
+            <div className="field">
+              <label htmlFor="why">Reason, as the owners will read it</label>
+              <textarea id="why" name="reason" rows={3} maxLength={1000} required />
+            </div>
+            <label className="check">
+              <input type="checkbox" name="emergency" value="yes" /> Emergency, for a security incident only: another member of staff confirms instead of the owner, and the owners are told
+            </label>
+            <button type="submit">Ask</button>
+          </ActionForm>
+        </section>
+      )}
       {me.roles.includes("PSA") && g.status !== "closed" && (
         <section className="card stack" aria-labelledby="suspend">
           <h2 id="suspend">{suspended ? "Restore" : "Suspend"}</h2>

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { GalleryHead, Overview, Visit, type Gallery } from "../../../../(public)/g/[slug]/gallery";
-import { api, getContext } from "../../../../../lib/console";
+import { apiIfAllowed, getContext } from "../../../../../lib/console";
 
 export const metadata: Metadata = { title: "Preview · Gallery OS" };
 
@@ -10,7 +10,8 @@ export const metadata: Metadata = { title: "Preview · Gallery OS" };
 export default async function PreviewPage() {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("presence.profile.write")) redirect("/app");
-  const profile = await api<Gallery>("/v1/gallery-profile/preview", { tenant: gallery.id });
+  const profile = await apiIfAllowed<Gallery>("/v1/gallery-profile/preview", { tenant: gallery.id });
+  if (!profile) redirect("/app/profile");
   return (
     <>
       <p className="banner" role="status">

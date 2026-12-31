@@ -101,6 +101,9 @@ const WORDS: Record<string, string> = {
   "movement.deliver": "delivered to the buyer",
   "tenant.update": "changed the gallery's details",
   "tenant.create": "created the gallery",
+  "support.allow": "let Gallery OS support look at the records",
+  "support.decline": "did not let Gallery OS support in",
+  "support.end": "ended the access of Gallery OS support",
 };
 function words(action: string) {
   const [thing = "", verb = ""] = action.replaceAll("_", " ").split(".");
@@ -179,6 +182,11 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         </tbody>
       </table>
       <p className="hint">Owners get an email when someone signs in on a device they have not used before.</p>
+      {gallery.permissions.includes("settings.access.manage") && (
+        <p>
+          <Link href="/app/settings/security/support">Access by Gallery OS support</Link>
+        </p>
+      )}
       {canRead && (
         <>
           <h2>Who did what</h2>

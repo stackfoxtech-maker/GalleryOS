@@ -23,6 +23,10 @@ export interface Context {
         may_request: string[];
         may_draft_posts: boolean;
         locations: { id: string; name: string; kind: string }[];
+        /** §6.9: support that is let in and, for who decides, what waits. */
+        support: { id: string; agent: string; scopes: string[]; ends_at: string | null; emergency: boolean; mine: boolean; waiting: boolean }[];
+        /** True for the agent: here for support, not a member. */
+        visiting: boolean;
       })
     | null;
 }
@@ -41,6 +45,14 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: Init = {}): Promise<T> {
   const res = await apiFetch(path, init);
   return (res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text()) as T;
+}
+
+/** As api, but null when opening the page would have to make a record and this person can only look (a suspended gallery, or support). */
+export async function apiIfAllowed<T>(path: string, init: Init = {}): Promise<T | null> {
+  return api<T>(path, init).catch((e: unknown) => {
+    if (e instanceof ApiError && ["suspended", "support_read_only"].includes(e.problem?.code ?? "")) return null;
+    throw e;
+  });
 }
 
 interface Init {

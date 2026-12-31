@@ -22,7 +22,11 @@ export interface Actor {
   /** The session the request came with, and when its person last typed a one-time code (Unix seconds). */
   sessionId?: string;
   signedInAt?: number;
+  /** What was asked for, so support access can be logged; `noted` once it is. */
+  request?: { method: string; path: string; noted?: boolean };
 }
+
+const LOOK_ONLY = new Problem(403, "support_read_only", "Support can look but not change anything");
 
 @Injectable()
 export class Db implements OnModuleInit, OnApplicationShutdown {
@@ -44,24 +48,44 @@ export class Db implements OnModuleInit, OnApplicationShutdown {
   async tx<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     let broken = false;
+    let support = false;
     try {
-      await client.query("BEGIN");
-      const { rows } = await client.query<{ live: boolean; locked: boolean }>(
-        "SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), $3::uuid IS NULL OR session_live($3) AS live, $3 IS NOT NULL AND tenant_locked(nullif($1, '')::uuid) AS locked",
-        [actor.tenantId ?? "", actor.userId ?? "", actor.sessionId ?? null],
-      );
-      if (!rows[0]!.live) throw new Problem(401, "unauthorized", "Sign in again");
-      if (rows[0]!.locked) await client.query("SET TRANSACTION READ ONLY"); // a suspended gallery looks but does not change
+      support = await this.begin(client, actor);
       const result = await fn(client);
       await client.query("COMMIT");
       return result;
     } catch (e) {
       await client.query("ROLLBACK").catch(() => (broken = true));
+      if (support && (e as { code?: string }).code === "25006") throw LOOK_ONLY;
       if ((e as { code?: string }).code === "25006") throw new Problem(403, "suspended", "This gallery is suspended", "You can look at records but not change them");
       throw e;
     } finally {
       client.release(broken);
     }
+  }
+
+  /** Opens the transaction for the actor; true when they are in the gallery for support (§6.9): then they only look, and the request is on record before it is answered. */
+  private async begin(client: Tx, actor: Actor): Promise<boolean> {
+    await client.query("BEGIN");
+    const { rows } = await client.query<{ live: boolean; locked: boolean; support: string | null }>(
+      `SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), $3::uuid IS NULL OR session_live($3) AS live, $3 IS NOT NULL AND tenant_locked(nullif($1, '')::uuid) AS locked,
+              (SELECT id FROM support_session(nullif($2, '')::uuid, nullif($1, '')::uuid)) AS support`,
+      [actor.tenantId ?? "", actor.userId ?? "", actor.sessionId ?? null],
+    );
+    const { live, locked, support } = rows[0]!;
+    if (!live) throw new Problem(401, "unauthorized", "Sign in again");
+    if (support && !actor.request?.noted) {
+      if (actor.request?.method !== "GET") throw LOOK_ONLY;
+      await client.query(
+        "INSERT INTO support_requests (tenant_id, grant_id, agent_user_id, authorised_by, method, path) SELECT app_tenant(), id, app_user(), authorised_by, $1, $2 FROM support_session(app_user(), app_tenant())",
+        [actor.request.method, actor.request.path],
+      );
+      await client.query("COMMIT");
+      actor.request.noted = true;
+      return this.begin(client, actor);
+    }
+    if (locked || support) await client.query("SET TRANSACTION READ ONLY"); // a suspended gallery looks but does not change
+    return support !== null;
   }
 
   /**
