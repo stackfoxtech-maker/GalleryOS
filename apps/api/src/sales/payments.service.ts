@@ -72,7 +72,8 @@ export class PaymentsService {
   due(actor: Actor, invoiceId: string | null) {
     return this.db.tx(actor, async (tx) => {
       const { rows } = await tx.query(
-        `SELECT i.id, i.number, i.buyer_name, i.status, i.total_minor, i.due_on::text, i.due_on < $3::date AS overdue, x.paid AS paid_minor
+        `SELECT i.id, i.number, i.buyer_name, i.status, i.total_minor, i.due_on::text, x.paid AS paid_minor,
+                (SELECT coalesce(sum(r.owed_minor), 0)::bigint FROM receivable_parts r WHERE r.invoice_id = i.id AND r.due_on < $3::date) AS overdue_minor
            FROM invoices i JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id), LATERAL (SELECT invoice_paid(i.id) AS paid) x
           WHERE ${VISIBLE("$1")} AND i.kind = 'tax_invoice' AND ($2::uuid IS NULL OR i.id = $2)
             AND (i.status IN ('issued','part_paid') OR (i.status = 'cancelled' AND x.paid > 0) OR x.paid > i.total_minor) ORDER BY i.due_on, i.id LIMIT 200`,

@@ -90,6 +90,14 @@ export async function issueInvoice(id: string, total: number, _: FormState) {
   return change(id, "/issue", "POST", { total_minor: total }, "Issued.");
 }
 
+export async function emailInvoice(id: string, kind: "copy" | "reminder", _: FormState) {
+  return change(id, "/send", "POST", { kind }, kind === "copy" ? "Sent." : "Reminder sent.");
+}
+
+export async function setReminders(id: string, on: boolean, _: FormState) {
+  return change(id, "/reminders", "PUT", { on }, on ? "Reminders are on." : "Reminders are off.");
+}
+
 export async function deleteDraft(id: string, _: FormState): Promise<FormState> {
   const res = await send(`/v1/invoices/${id}`, "DELETE");
   if (res.error) return { error: res.error };

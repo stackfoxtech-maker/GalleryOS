@@ -159,12 +159,15 @@ export class ReportsService {
   }
 
   private async receivables(tx: Tx, s: Scope): Promise<Body> {
-    const { rows } = await tx.query<{ id: string; number: string; buyer: string; due_on: string; late: number; owed: number }>(
-      `SELECT * FROM (SELECT i.id, i.number, i.buyer_name AS buyer, i.due_on::text AS due_on, coalesce($3::date - i.due_on, 0) AS late, CASE i.status WHEN 'cancelled' THEN 0 ELSE i.total_minor END - invoice_paid(i.id) AS owed
-         FROM ${DOCUMENTS} WHERE i.kind = 'tax_invoice' AND i.status <> 'draft') x WHERE owed <> 0 ORDER BY due_on NULLS LAST, id`,
+    const { rows } = await tx.query<{ id: string; number: string; buyer: string; due_on: string; late: number; owed: number; parts: { late: number; owed: number }[] }>(
+      `SELECT x.id, x.number, x.buyer, coalesce(p.due_on, x.due_on)::text AS due_on, coalesce($3::date - p.due_on, 0) AS late, x.owed, p.parts FROM (SELECT i.id, i.number, i.buyer_name AS buyer, i.due_on, CASE i.status WHEN 'cancelled' THEN 0 ELSE i.total_minor END - invoice_paid(i.id) AS owed
+         FROM ${DOCUMENTS} WHERE i.kind = 'tax_invoice' AND i.status <> 'draft') x
+        CROSS JOIN LATERAL (SELECT min(r.due_on) AS due_on, coalesce(jsonb_agg(jsonb_build_object('late', $3::date - r.due_on, 'owed', r.owed_minor)), '[]') AS parts FROM receivable_parts r WHERE r.invoice_id = x.id) p
+        WHERE x.owed <> 0 ORDER BY 4 NULLS LAST, x.id`,
       [s.own, s.location_id, today()],
     );
     const owed = rows.filter((r) => r.owed > 0);
+    const parts = owed.flatMap((r) => r.parts.map((p) => ({ ...p, id: r.id })));
     const total = sum(rows, (r) => r.owed);
     const ledger = (
       await tx.query<{ n: number }>(
@@ -182,14 +185,14 @@ export class ReportsService {
     return {
       figures: [
         { label: "Owed by buyers", value: sum(owed, (r) => r.owed), kind: "money" },
-        { label: "Of which late", value: sum(owed.filter((r) => r.late > 0), (r) => r.owed), kind: "money" },
+        { label: "Of which late", value: sum(parts.filter((p) => p.late > 0), (p) => p.owed), kind: "money" },
         { label: "Unpaid invoices", value: owed.length, kind: "count" },
         ...(back.length ? [{ label: "To refund to buyers", value: -sum(back, (r) => r.owed), kind: "money" as const }] : []),
       ],
       ledger: { label: back.length ? "Owed, less what is to be refunded" : "Owed by buyers", minor: ledger, matches: ledger === total },
       trend: null,
       tables: [
-        { title: "By age", columns: cols(["Age", "text"], ["Invoices", "count"], ["Owed", "money"]), rows: ages.map(([label, is]) => { const of = owed.filter((r) => is(r.late)); return { cells: [label, of.length, sum(of, (r) => r.owed)] }; }) },
+        { title: "By age", columns: cols(["Age", "text"], ["Invoices", "count"], ["Owed", "money"]), rows: ages.map(([label, is]) => { const of = parts.filter((p) => is(p.late)); return { cells: [label, new Set(of.map((p) => p.id)).size, sum(of, (p) => p.owed)] }; }) },
         {
           title: "Invoices",
           columns: cols(["Number", "text"], ["Buyer", "text"], ["Due", "day"], ["Days late", "count"], ["Owed", "money"]),
@@ -197,7 +200,7 @@ export class ReportsService {
         },
       ],
       notes: [
-        "An invoice paid in parts counts as late from its last due date.",
+        "An invoice paid in parts can be in more than one age: each part counts from its own due date.",
         ...(back.length ? ["A minus amount is money already paid on an invoice that was credited. It is to be refunded."] : []),
       ],
     };

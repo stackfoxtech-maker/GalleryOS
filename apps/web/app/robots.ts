@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default function robots(): MetadataRoute.Robots {
   if (process.env.NOINDEX) return { rules: { userAgent: "*", disallow: "/" } };
   return {
-    rules: { userAgent: "*", disallow: ["/app", "/admin", "/auth", "/me", "/sign/", "/d/", "/s/", "/appeal/", "/report/", "/unsubscribe/", "/board/"] },
+    rules: { userAgent: "*", disallow: ["/app", "/admin", "/auth", "/me", "/sign/", "/d/", "/i/", "/s/", "/appeal/", "/report/", "/unsubscribe/", "/board/"] },
     sitemap: `${siteUrl()}/sitemap.xml`,
   };
 }

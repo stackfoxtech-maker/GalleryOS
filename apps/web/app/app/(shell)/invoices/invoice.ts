@@ -50,6 +50,8 @@ export interface Invoice {
   lines: InvoiceLine[];
   flags: { code: string; status: string }[];
   /** Issued documents only. */
+  mail?: { can_email: boolean; reminds: boolean; quiet: boolean; overdue_since: string | null };
+  notices?: { id: string; kind: "copy" | "reminder"; created_at: string; by: string | null }[];
   payments?: { id: string; receipt_number: string; method: string; amount_minor: number; refunded_minor: number; received_on: string }[];
 }
 

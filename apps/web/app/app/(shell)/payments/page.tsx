@@ -54,7 +54,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       {!before && (
         <section className="card" aria-labelledby="owed">
           <h2 id="owed">Owed to you: {money(sum(owed))}</h2>
-          {owed.some((i) => i.overdue) && <p className="error">Overdue: {money(sum(owed.filter((i) => i.overdue)))}</p>}
+          {owed.some((i) => i.overdue_minor) && <p className="error">Overdue: {money(owed.reduce((n, i) => n + i.overdue_minor, 0))}</p>}
           {owed.length === 0 ? (
             <p className="hint">No invoice is waiting for money.</p>
           ) : (
@@ -77,9 +77,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                       {money(i.total_minor - i.paid_minor)}
                       {i.paid_minor > 0 && <span className="hint"> of {money(i.total_minor)}</span>}
                     </td>
-                    <td className={i.overdue ? "error" : undefined}>
+                    <td className={i.overdue_minor ? "error" : undefined}>
                       {i.due_on && day(i.due_on)}
-                      {i.overdue && ", overdue"}
+                      {i.overdue_minor > 0 && `, ${money(i.overdue_minor)} overdue`}
                     </td>
                     <td>
                       {can("finance.payment.record") && (

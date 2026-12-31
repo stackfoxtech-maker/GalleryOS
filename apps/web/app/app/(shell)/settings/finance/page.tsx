@@ -24,6 +24,7 @@ interface Tax {
     payment_details: string | null;
     lut_number: string | null;
     lut_fy: string | null;
+    remind_buyers: boolean;
   } | null;
   fy: string;
   rates: Rate[];
@@ -167,6 +168,12 @@ export default async function TaxPage() {
                   : `Letter of undertaking for ${fy}. With it, exports are invoiced without tax.`}
               </p>
             </div>
+          </div>
+          <div className="choices field">
+            <label>
+              <input type="checkbox" name="remind_buyers" value="yes" defaultChecked={settings?.remind_buyers} /> Remind buyers by email: 3 days before a payment is due, and
+              1, 7, 14 and 30 days after
+            </label>
           </div>
           <div className="field">
             <label htmlFor="payment_details">Payment details printed on documents</label>

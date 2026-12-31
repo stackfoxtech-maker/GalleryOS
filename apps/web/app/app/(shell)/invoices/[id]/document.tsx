@@ -83,11 +83,11 @@ export function Document({ invoice: i }: { invoice: Invoice }) {
           {i.lines.map((l) => (
             <tr key={l.id}>
               <td>{l.description}</td>
-              <td>{l.hsn}</td>
-              <td>{l.qty}</td>
-              <td>{money(l.unit_minor)}</td>
-              <td>{l.discount_minor > 0 ? money(l.discount_minor) : "—"}</td>
-              <td>{money(l.taxable_minor)}</td>
+              <td data-label="HSN: ">{l.hsn}</td>
+              <td data-label="Qty: ">{l.qty}</td>
+              <td data-label="Price: ">{money(l.unit_minor)}</td>
+              <td data-label="Discount: ">{l.discount_minor > 0 ? money(l.discount_minor) : "—"}</td>
+              <td data-label="Taxable value: ">{money(l.taxable_minor)}</td>
               {i.gstin && (
                 <td>
                   {l.igst_minor > 0 && `IGST ${pct(l.tax_rate_bps ?? 0)} ${money(l.igst_minor)}`}

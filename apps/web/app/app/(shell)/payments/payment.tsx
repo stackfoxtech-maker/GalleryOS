@@ -26,7 +26,8 @@ export interface Due {
   total_minor: number;
   paid_minor: number;
   due_on: string | null;
-  overdue: boolean;
+  /** What should have been paid by now. */
+  overdue_minor: number;
 }
 
 export const METHODS = { upi: "UPI", bank_transfer: "Bank transfer", card: "Card", netbanking: "Net banking", wallet: "Wallet", cheque: "Cheque", cash: "Cash" } as const;

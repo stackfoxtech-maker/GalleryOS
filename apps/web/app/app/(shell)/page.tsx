@@ -49,7 +49,7 @@ export default async function DashboardPage() {
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const toAnswer = offers?.offers.filter((o) => !o.from_gallery) ?? [];
   const owed = due?.invoices.filter((i) => i.status !== "cancelled") ?? [];
-  const overdue = owed.filter((i) => i.overdue);
+  const overdue = owed.reduce((n, i) => n + i.overdue_minor, 0);
   const sum = (rows: Due[]) => money(rows.reduce((n, i) => n + i.total_minor - i.paid_minor, 0));
   const toPay = payouts?.payees.filter((p) => p.due_minor > 0) ?? [];
   const toDecide = asked?.approvals.filter((a) => a.can_decide) ?? [];
@@ -157,7 +157,7 @@ export default async function DashboardPage() {
       {owed.length > 0 && (
         <section className="card" aria-labelledby="money-owed">
           <h2 id="money-owed">Owed to the gallery: {sum(owed)}</h2>
-          {overdue.length > 0 && <p className="error">{sum(overdue)} of it is overdue.</p>}
+          {overdue > 0 && <p className="error">{money(overdue)} of it is overdue.</p>}
           <p>
             <Link href="/app/payments">See payments</Link>
           </p>

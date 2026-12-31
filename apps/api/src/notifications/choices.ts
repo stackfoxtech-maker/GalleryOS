@@ -20,6 +20,7 @@ const OPTIONAL: Record<string, MailKind> = {
   "offer.expired": "reminders",
   "consignment.expiring": "reminders",
   "payout.due": "reminders",
+  "invoice.overdue": "reminders",
 };
 
 const seal = (key: Buffer, user: string, kind: string) => createHmac("sha256", key).update(`mail-choice:${user}:${kind}`).digest("base64url").slice(0, 32);

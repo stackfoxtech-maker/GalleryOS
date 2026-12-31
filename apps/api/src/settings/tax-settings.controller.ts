@@ -26,6 +26,7 @@ export class TaxSettingsController {
       payment_terms_days: int("payment_terms_days", body?.payment_terms_days, 0, 365, true)!,
       payment_details: text("payment_details", body?.payment_details, 1000),
       lut_number: text("lut_number", body?.lut_number, 50),
+      remind_buyers: body?.remind_buyers === true,
     });
   }
 

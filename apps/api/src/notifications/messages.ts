@@ -358,6 +358,57 @@ The page is Razorpay's, and the money goes to the gallery's own account. Questio
   };
 }
 
+const DOCUMENTS = { quote: "quote", proforma: "proforma invoice", tax_invoice: "invoice", credit_note: "credit note" };
+export interface BuyerMail {
+  notice: "copy" | "reminder";
+  kind: keyof typeof DOCUMENTS;
+  number: string;
+  gallery: string;
+  buyer_name: string;
+  email: string;
+  total_minor: number;
+  /** Of an invoice that is not paid yet: the next payment's day, what is to pay by now (or by that day), and all that is owed. */
+  due_on: string | null;
+  late: boolean | null;
+  now_minor: number | null;
+  owed_minor: number | null;
+  payment_details: string | null;
+  pay_url: string | null;
+}
+export function invoiceToBuyer(m: BuyerMail, link: string, replyTo: Email["replyTo"]): Email {
+  const what = `${DOCUMENTS[m.kind]} ${m.number}`;
+  const gallery = line(m.gallery, 80);
+  const due = m.due_on && m.now_minor ? `${rupees(m.now_minor)} ${m.late ? "was" : "is"} due on ${longDay(m.due_on)}.${m.owed_minor! > m.now_minor ? ` In all, ${rupees(m.owed_minor!)} is still to pay.` : ""}\n\n` : "";
+  const pay = due && (m.pay_url ? `Pay by UPI, card or net banking:\n${m.pay_url}\n\n` : m.payment_details ? `How to pay:\n${m.payment_details.trim()}\n\n` : "");
+  const reminder = m.notice === "reminder";
+  return {
+    to: [m.email],
+    replyTo,
+    subject: reminder ? `Reminder: ${what} from ${gallery}` : `${what[0]!.toUpperCase()}${what.slice(1)} from ${gallery}`,
+    text: `Dear ${line(m.buyer_name)},
+
+${reminder ? `This is a reminder about ${what} from ${gallery}.` : `${gallery} sent you ${what}, for ${rupees(m.total_minor)}.`}
+
+${due}${pay}See and print it here:
+${link}
+
+${reminder ? "If you have paid already, thank you, and please ignore this. " : ""}Questions? Reply to this email.
+`,
+  };
+}
+
+export function invoiceOverdue(i: { id: string; number: string; buyer_name: string; due_on: string; owed_minor: number; reminding: boolean }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `Overdue: ${rupees(i.owed_minor)} from ${line(i.buyer_name, 60)} for ${i.number}`,
+    text: `${line(i.buyer_name)} still owes ${rupees(i.owed_minor)} for invoice ${i.number}. It was due on ${longDay(i.due_on)}.
+
+${i.reminding ? "We remind the buyer by email." : "The buyer gets no automatic reminder. You can send one from the invoice."}
+${webUrl}/app/invoices/${i.id}
+`,
+  };
+}
+
 export function documentSent(d: { kind: string; title: string; sent_to: string; link_until: Date; name: string; gallery: string; by: string }, link: string, replyTo: Email["replyTo"]): Email {
   return {
     to: [d.sent_to],

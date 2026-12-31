@@ -108,30 +108,31 @@ export async function discountLimit(tx: Tx): Promise<number> {
   return (await tx.query<{ bps: number }>("SELECT coalesce((SELECT discount_limit_bps FROM tax_settings WHERE tenant_id = app_tenant()), 1000) AS bps")).rows[0]!.bps;
 }
 
-const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
+export const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
 
 /**
  * S-SAL-02/03: quotes, proformas, tax invoices and credit notes.
  * A draft's tax is worked out afresh each time it is shown and when it is issued, so it always uses today's rate;
  * an issued document never changes again (the database refuses it).
- * shortcut: INR only, whole credit notes only, no margin scheme, e-invoice number, reminders or sending by email.
+ * shortcut: INR only, whole credit notes only, no margin scheme or e-invoice number.
  */
 @Injectable()
 export class InvoicesService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { kind: string | null; status: string | null; overdue: boolean; before: string | null; artwork: string | null }) {
+  list(actor: Actor, filter: { kind: string | null; status: string | null; overdue: [number, number] | null; before: string | null; artwork: string | null; q: string | null }) {
     return this.db.tx(actor, async (tx) => {
       const limited = await this.reader(tx);
       const { rows } = await tx.query(
         `SELECT i.id, i.kind, i.number, i.status, i.buyer_name, i.total_minor, i.currency, i.due_on::text, i.issued_at, i.created_at,
-                i.kind = 'tax_invoice' AND i.status IN ('issued','part_paid') AND i.due_on < $5::date AS overdue,
+                (SELECT min(r.due_on)::text FROM receivable_parts r WHERE r.invoice_id = i.id AND r.due_on < $5::date) AS overdue_since,
                 CASE WHEN i.kind = 'tax_invoice' THEN invoice_paid(i.id) END AS paid_minor
            FROM ${FROM} WHERE ${VISIBLE("$1")} AND ($2::text IS NULL OR i.kind = $2) AND ($3::text IS NULL OR i.status = $3) AND ($4::uuid IS NULL OR i.id < $4)
-            AND (NOT $6 OR (i.kind = 'tax_invoice' AND i.status IN ('issued','part_paid') AND i.due_on < $5::date))
+            AND ($6::int IS NULL OR EXISTS (SELECT 1 FROM receivable_parts r WHERE r.invoice_id = i.id AND greatest($5::date - r.due_on, 0) BETWEEN $6 AND $8))
+            AND ($9::text IS NULL OR i.number ILIKE $9 OR i.buyer_name ILIKE $9 OR c.full_name ILIKE $9)
             AND ($7::uuid IS NULL OR EXISTS (SELECT 1 FROM invoice_lines l WHERE l.invoice_id = i.id AND l.artwork_id = $7))
           ORDER BY i.id DESC LIMIT 51`,
-        [limited, filter.kind, filter.status, filter.before, today(), filter.overdue, filter.artwork],
+        [limited, filter.kind, filter.status, filter.before, today(), filter.overdue?.[0], filter.artwork, filter.overdue?.[1], filter.q && `%${filter.q.replace(/[\\%_]/g, "\\$&")}%`],
       );
       const page = rows.slice(0, 50);
       return { invoices: page, next: rows.length > 50 ? page.at(-1)!.id : null };
@@ -165,7 +166,17 @@ export class InvoicesService {
             [id],
           )
         ).rows;
-        return { ...invoice, lines, flags, payments, place: placeName(invoice.place_of_supply) };
+        const mail = (
+          await tx.query(
+            `SELECT c.email IS NOT NULL AND c.erasure_requested_at IS NULL AS can_email, coalesce((SELECT remind_buyers FROM tax_settings), false) AS reminds,
+                    EXISTS (SELECT 1 FROM invoice_quiet WHERE invoice_id = $1) AS quiet,
+                    (SELECT min(due_on)::text FROM receivable_parts WHERE invoice_id = $1 AND due_on < $2::date) AS overdue_since
+               FROM contacts c WHERE c.id = $3`,
+            [id, today(), invoice.contact_id],
+          )
+        ).rows[0];
+        const notices = (await tx.query("SELECT n.id, n.kind, n.created_at, u.display_name AS by FROM invoice_notices n LEFT JOIN users u ON u.id = n.created_by WHERE n.invoice_id = $1 AND n.kind <> 'overdue' ORDER BY n.created_at DESC LIMIT 20", [id])).rows;
+        return { ...invoice, lines, flags, payments, mail, notices, place: placeName(invoice.place_of_supply) };
       }
       const lines = await this.lines(tx, id);
       const now = await this.compute(tx, invoice, lines);
@@ -395,7 +406,7 @@ export class InvoicesService {
   // --- access and locking ------------------------------------------------------------------------------
 
   /** S-SAL-02 roles: whoever drafts, and accountants. True when only documents for one's own contacts may be seen. */
-  private async reader(tx: Tx): Promise<boolean> {
+  async reader(tx: Tx): Promise<boolean> {
     if (!(await hasPermission(tx, "sales.invoice.draft"))) await requirePermission(tx, "finance.report.read");
     return ownOnly(tx, "finance.report.read");
   }

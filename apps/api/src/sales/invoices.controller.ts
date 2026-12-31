@@ -6,6 +6,7 @@ import type { Actor } from "../db/db.service.js";
 import { FOREIGN, STATES } from "../finance/tax.js";
 import { validGstin, validPan } from "../settings/tax-ids.js";
 import { parseCopy } from "./availability.js";
+import { AGES, InvoiceMailService } from "./invoice-mail.service.js";
 import { InvoicesService, KINDS, STATUSES, type InvoiceInput, type Instalment, type LineInput } from "./invoices.service.js";
 
 type Body = Record<string, unknown> | undefined;
@@ -61,18 +62,30 @@ function invoice(body: Body): InvoiceInput {
 @Controller("v1/invoices")
 @UseGuards(AuthGuard)
 export class InvoicesController {
-  constructor(private readonly invoices: InvoicesService) {}
+  constructor(
+    private readonly invoices: InvoicesService,
+    private readonly mail: InvoiceMailService,
+  ) {}
 
   @Get()
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("overdue") overdue: unknown, @Query("before") before: unknown, @Query("artwork_id") artwork: unknown) {
+  list(@CurrentActor() actor: Actor, @Query("kind") kind: unknown, @Query("status") status: unknown, @Query("overdue") overdue: unknown, @Query("before") before: unknown, @Query("artwork_id") artwork: unknown, @Query("age") age: unknown, @Query("q") q: unknown) {
+    const from = age ? AGES.indexOf(int("age", age, 0, 91) as (typeof AGES)[number]) : overdue ? 1 : -1;
+    if (age && from < 0) invalid(`age must be one of ${AGES.join(", ")}`);
     return this.invoices.list(actor, {
       kind: kind ? oneOf("kind", kind, [...KINDS, "credit_note"] as const) : null,
       status: status ? oneOf("status", status, STATUSES) : null,
-      overdue: Boolean(overdue),
+      overdue: from < 0 ? null : [AGES[from]!, age ? (AGES[from + 1] ?? 1e6) - 1 : 1e6],
       before: before ? uuid("before", before) : null,
       artwork: artwork ? uuid("artwork_id", artwork) : null,
+      q: text("q", q, 100),
     });
+  }
+
+  @Get("summary")
+  @Header("Cache-Control", "no-store")
+  summary(@CurrentActor() actor: Actor) {
+    return this.mail.summary(actor);
   }
 
   @Post()
@@ -126,8 +139,32 @@ export class InvoicesController {
     return this.invoices.issue(actor, uuid("id", id), int("total_minor", body?.total_minor, 0, Number.MAX_SAFE_INTEGER, true)!);
   }
 
+  @Post(":id/send")
+  @HttpCode(200)
+  send(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.mail.send(actor, uuid("id", id), oneOf("kind", body?.kind, ["copy", "reminder"] as const));
+  }
+
+  @Put(":id/reminders")
+  reminders(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    if (typeof body?.on !== "boolean") invalid("on must be true or false");
+    return this.mail.setReminders(actor, uuid("id", id), body!.on as boolean);
+  }
+
   @Post(":id/credit-note")
   credit(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
     return this.invoices.credit(actor, uuid("id", id), text("reason", body?.reason, 500, true)!);
+  }
+}
+
+/** For the buyer who was emailed an invoice; they have no account. */
+@Controller("v1/public/invoices")
+export class SharedInvoicesController {
+  constructor(private readonly mail: InvoiceMailService) {}
+
+  @Get(":id/:seal")
+  @Header("Cache-Control", "no-store")
+  open(@Param("id") id: string, @Param("seal") seal: string) {
+    return this.mail.open(uuid("id", id), seal);
   }
 }

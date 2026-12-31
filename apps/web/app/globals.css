@@ -424,6 +424,20 @@ form.row-actions > fieldset {
   thead {
     display: none;
   }
+  /* short ones stay tables */
+  .small-table {
+    display: table;
+  }
+  .small-table tbody {
+    display: table-row-group;
+  }
+  .small-table tr {
+    display: table-row;
+  }
+  .small-table td {
+    display: table-cell;
+    padding: var(--s-2) var(--s-1);
+  }
 }
 
 /* inventory */
@@ -912,6 +926,10 @@ form.row-actions > fieldset {
   margin: 0;
   font-size: var(--text-24);
   font-weight: 600;
+}
+.figures dd.hint {
+  font-size: var(--text-14);
+  font-weight: 400;
 }
 .columns {
   position: relative;

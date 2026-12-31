@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { AskApproval } from "../../approvals/ask";
-import { creditInvoice, duplicateInvoice } from "../actions";
+import { creditInvoice, duplicateInvoice, emailInvoice, setReminders } from "../actions";
 import { day, KIND_LABELS, money, STATUS_LABELS, type Draft, type Invoice } from "../invoice";
 import { Document } from "./document";
 import { Editor } from "./editor";
@@ -27,6 +27,8 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   }
   const kind = KIND_LABELS[invoice.kind];
   const payments = invoice.payments ?? [];
+  const mail = invoice.mail!; // of an issued document
+  const owing = invoice.kind === "tax_invoice" && ["issued", "part_paid"].includes(invoice.status);
   const paid = payments.reduce((n, p) => n + p.amount_minor - p.refunded_minor, 0);
 
   return (
@@ -38,6 +40,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         <h1>{invoice.number ?? `${kind} draft`}</h1>
         <p className="hint">
           {kind} · {STATUS_LABELS[invoice.status]}
+          {invoice.mail?.overdue_since && <span className="error"> · Overdue since {day(invoice.mail.overdue_since)}</span>}
           {invoice.reference_id && (
             <>
               {" "}
@@ -97,6 +100,50 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               </section>
             )}
             {can("finance.payment.record") && invoice.kind === "tax_invoice" && <PaymentLink tenant={gallery.id} invoiceId={invoice.id} owed={["issued", "part_paid"].includes(invoice.status) ? invoice.total_minor - paid : 0} />}
+            {can("sales.invoice.draft") && (
+              <section className="card stack" aria-labelledby="email">
+                <h2 id="email">Email to the buyer</h2>
+                {mail.can_email ? (
+                  <div className="row-actions">
+                    <ActionForm action={emailInvoice.bind(null, invoice.id, "copy")}>
+                      <button type="submit">Send the {kind.toLowerCase()}</button>
+                    </ActionForm>
+                    {owing && (
+                      <ActionForm action={emailInvoice.bind(null, invoice.id, "reminder")}>
+                        <button type="submit" className="button-quiet">
+                          Send a reminder
+                        </button>
+                      </ActionForm>
+                    )}
+                    {owing && mail.reminds && (
+                      <ActionForm action={setReminders.bind(null, invoice.id, mail.quiet)}>
+                        <button type="submit" className="button-quiet">
+                          {mail.quiet ? "Turn automatic reminders on" : "Turn automatic reminders off"}
+                        </button>
+                      </ActionForm>
+                    )}
+                  </div>
+                ) : (
+                  <p>
+                    There is no email address to send it to. Add one to <Link href={`/app/contacts/${invoice.contact_id}`}>{invoice.contact}</Link>.
+                  </p>
+                )}
+                <p className="hint">
+                  The buyer gets a private link to this page, which they can print.
+                  {owing && (mail.reminds ? (mail.quiet ? " Automatic reminders are off for this invoice." : " We also remind them when a payment is due.") : " Automatic reminders are off. They can be turned on in Tax and invoicing.")}
+                </p>
+                {invoice.notices!.length > 0 && (
+                  <ul>
+                    {invoice.notices!.map((n) => (
+                      <li key={n.id}>
+                        {n.kind === "copy" ? "Sent" : "Reminder"} on {day(n.created_at)}
+                        {n.by ? ` by ${n.by}` : ", automatic"}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
             {can("sales.invoice.draft") && invoice.kind !== "credit_note" && (
               <section className="card stack" aria-labelledby="copy">
                 <h2 id="copy">Copy to a new draft</h2>

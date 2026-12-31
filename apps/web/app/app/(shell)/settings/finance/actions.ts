@@ -23,6 +23,7 @@ export async function saveTaxSettings(_: FormState, form: FormData): Promise<For
       payment_terms_days: field(form, "payment_terms_days"),
       payment_details: field(form, "payment_details"),
       lut_number: field(form, "lut_number"),
+      remind_buyers: form.get("remind_buyers") === "yes",
     },
     "Saved.",
   );

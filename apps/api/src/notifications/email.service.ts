@@ -4,12 +4,13 @@ import { Poller } from "../common/poller.js";
 import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
+import { invoiceLink } from "../sales/invoice-mail.service.js";
 import { signingSeal } from "../consignments/document.js";
 import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules.js";
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -102,6 +103,25 @@ async function supportGrant(tx: Tx, id: string) {
       [id],
     )
   ).rows[0];
+}
+
+/** A document or a reminder, to the buyer. Answers go to who sent it, or to the buyer's advisor or whoever made the document. */
+async function toBuyer(tx: Tx, id: string): Promise<Email | null> {
+  const row = (
+    await tx.query(
+      `SELECT n.kind AS notice, i.id, i.kind, i.number, i.supplier_name AS gallery, i.buyer_name, i.total_minor, i.payment_details, c.email, coalesce(n.created_by, c.advisor_id, i.created_by) AS person,
+              (SELECT min(due_on)::text FROM receivable_parts r WHERE r.invoice_id = i.id) AS due_on, (SELECT min(due_on) < (now() AT TIME ZONE 'Asia/Kolkata')::date FROM receivable_parts r WHERE r.invoice_id = i.id) AS late,
+              (SELECT sum(owed_minor)::bigint FROM receivable_parts r WHERE r.invoice_id = i.id) AS owed_minor,
+              (SELECT sum(owed_minor)::bigint FROM receivable_parts r WHERE r.invoice_id = i.id AND r.due_on <= greatest((now() AT TIME ZONE 'Asia/Kolkata')::date, (SELECT min(due_on) FROM receivable_parts f WHERE f.invoice_id = i.id))) AS now_minor,
+              (SELECT url FROM payment_links l WHERE l.invoice_id = i.id AND l.status = 'open' AND l.expires_at > now()) AS pay_url
+         FROM invoice_notices n JOIN invoices i ON i.id = n.invoice_id JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id)
+        WHERE n.id = $1 AND c.email IS NOT NULL AND c.erasure_requested_at IS NULL`,
+      [id],
+    )
+  ).rows[0];
+  if (!row || (row.notice === "reminder" && !row.owed_minor)) return null; // paid meanwhile
+  const [answers] = await staff(tx, "sales.invoice.draft", row.person);
+  return invoiceToBuyer(row, invoiceLink(row.id), answers ? { name: row.gallery, address: answers } : undefined);
 }
 
 /** What each event sends; null when there is no longer anything to say. */
@@ -197,6 +217,21 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     return payoutPaid(row, items, row.by_email ? { name: row.by, address: row.by_email } : undefined);
   },
 
+  "invoice.copy": toBuyer,
+  "invoice.reminder": toBuyer,
+  /** To the buyer's advisor, or everyone who takes payments. */
+  async "invoice.overdue"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT i.id, i.number, i.buyer_name, n.due_on::text, c.advisor_id, coalesce((SELECT remind_buyers FROM tax_settings), false) AND c.email IS NOT NULL AND NOT EXISTS (SELECT 1 FROM invoice_quiet q WHERE q.invoice_id = i.id) AS reminding,
+                (SELECT sum(r.owed_minor)::bigint FROM receivable_parts r WHERE r.invoice_id = i.id AND r.due_on <= n.due_on) AS owed_minor
+           FROM invoice_notices n JOIN invoices i ON i.id = n.invoice_id JOIN contacts o ON o.id = i.contact_id JOIN contacts c ON c.id = coalesce(o.merged_into, o.id) WHERE n.id = $1`,
+        [id],
+      )
+    ).rows[0];
+    const to = row?.owed_minor ? await staff(tx, "finance.payment.record", row.advisor_id) : [];
+    return to.length ? invoiceOverdue(row, to, config.publicWebUrl) : null;
+  },
   async "payment_link.sent"(tx, id) {
     const row = (
       await tx.query(
