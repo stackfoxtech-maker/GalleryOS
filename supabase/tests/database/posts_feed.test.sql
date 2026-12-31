@@ -1,7 +1,7 @@
 -- Posts, system posts, follows and reactions (S-MKT-07, S-PUB-14, S-PUB-15).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(28);
+SELECT plan(30);
 
 INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000001a1', 'one@posts.test'), ('00000000-0000-0000-0000-0000000001a2', 'two@posts.test');
 INSERT INTO tenants (id, name, slug, status) VALUES
@@ -58,7 +58,10 @@ SELECT posts_shown(ARRAY['00000000-0000-0000-0000-0000000004a1']::uuid[]);
 SELECT posts_shown(ARRAY['00000000-0000-0000-0000-0000000004a1']::uuid[]);
 SELECT is((SELECT impressions FROM listed_posts WHERE id = '00000000-0000-0000-0000-0000000004a1'), 1, 'a person counts as one view');
 SELECT is((SELECT count(*)::int FROM post_seen), 1, 'which only they can see');
+INSERT INTO feed_orders (id, user_id, post_ids) VALUES ('00000000-0000-0000-0000-0000000005a1', app_user(), '{}');
+SELECT throws_ok($$INSERT INTO feed_orders (id, user_id, post_ids) VALUES ('00000000-0000-0000-0000-0000000005a2', '00000000-0000-0000-0000-0000000001a2', '{}')$$, '42501', NULL, 'nobody saves a feed order for someone else');
 SELECT set_config('app.user_id', '00000000-0000-0000-0000-0000000001a2', true);
+SELECT is_empty('SELECT 1 FROM feed_orders', 'a feed order is its reader''s own');
 SELECT is_empty('SELECT 1 FROM post_seen UNION ALL SELECT 1 FROM follows UNION ALL SELECT 1 FROM reactions', 'another person sees none of it');
 DELETE FROM reactions;
 SELECT is((SELECT likes FROM listed_posts WHERE id = '00000000-0000-0000-0000-0000000004a1'), 1, 'nor can they take a like back');

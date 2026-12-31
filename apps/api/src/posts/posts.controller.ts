@@ -81,12 +81,13 @@ export class PostsController {
   }
 }
 
-/** "1798691789522.10": when the feed was opened, and how many posts came before this page. */
+/** "1798691789522.10.<id>": when the feed was opened, how many posts came before this page, and for "For you" the saved order. */
 function cursor(value: unknown) {
   if (!value) return null;
-  const [at, offset] = String(value).split(".").map(Number);
-  if (!Number.isInteger(offset) || offset! < 0 || offset! > 5000 || !(at! > 0) || Number.isNaN(new Date(at!).getTime())) invalid("cursor is not valid");
-  return { at: new Date(at!), offset: offset! };
+  const [opened, before, order] = String(value).split(".");
+  const [at, offset] = [Number(opened), Number(before)];
+  if (!Number.isInteger(offset) || offset < 0 || offset > 5000 || !(at > 0) || Number.isNaN(new Date(at).getTime())) invalid("cursor is not valid");
+  return { at: new Date(at), offset, order: order ? uuid("cursor", order) : null };
 }
 
 /** S-PUB-14 and S-PUB-15 (bible: GET /v1/feed, GET /v1/posts/{id}). A removed post leaves at once, so nothing is cached. */

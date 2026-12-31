@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { Problem } from "../common/problem.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
+import { uuidv7 } from "../db/uuid.js";
 import { GALLERY, galleryCard } from "../discovery/discovery.service.js";
 import { cityOf } from "../discovery/words.js";
 import { SHOW, showCard } from "../exhibitions/public-shows.service.js";
@@ -26,8 +27,8 @@ export interface FeedFilter {
   tab: (typeof TABS)[number];
   city: string | null;
   no_ai: boolean;
-  /** The moment the feed was opened and how many posts were read since, so later pages carry on from the first. */
-  cursor: { at: Date; offset: number } | null;
+  /** The moment the feed was opened, how many posts were read since, and the order saved then, so later pages carry on from the first. */
+  cursor: { at: Date; offset: number; order: string | null } | null;
 }
 
 /** S-PUB-14 and S-PUB-15, from the listed_* views only; the actor is empty for a visitor. */
@@ -39,27 +40,30 @@ export class FeedService {
     return this.db.tx(actor, async (tx) => {
       const at = f.cursor?.at ?? ((await tx.query("SELECT date_trunc('milliseconds', now()) AS at")).rows[0].at as Date);
       const offset = f.cursor?.offset ?? 0;
-      const { rows, more } = f.tab === "foryou" ? await this.forYou(tx, f, at, offset) : await this.latest(tx, f, at, offset);
+      const { rows, more, order } = f.tab === "foryou" ? await this.forYou(tx, actor, f, at, offset) : { ...(await this.latest(tx, f, at, offset)), order: null };
       const posts = await this.fill(tx, actor, rows, 4);
       if (actor.userId && rows.length) await tx.query("SELECT posts_shown($1)", [rows.map((r) => r.id)]);
       return {
         posts: posts.map((p, i) => ({ ...p, reason: rows[i]!.reason })),
-        next: more ? `${at.getTime()}.${offset + PAGE}` : null,
+        next: more ? `${at.getTime()}.${offset + PAGE}${order ? `.${order}` : ""}` : null,
         suggested: offset === 0 ? await this.suggested(tx, f.city) : [],
       };
     });
   }
 
   /** shortcut: ranks the newest 500 posts on every read; keep timelines in Redis (§12.5) when that is over 300 ms. */
-  private async forYou(tx: Tx, f: FeedFilter, at: Date, offset: number) {
+  private async forYou(tx: Tx, actor: Actor, f: FeedFilter, at: Date, offset: number) {
+    // An order that was deleted after a day, or saved before they signed in, is not found: then the feed is ranked again.
+    const saved = f.cursor?.order ? ((await tx.query("SELECT post_ids FROM feed_orders WHERE id = $1", [f.cursor.order])).rows[0]?.post_ids as string[] | undefined) : undefined;
+    const ids = saved?.slice(offset, offset + PAGE);
     const { rows } = await tx.query(
       `SELECT ${POST}, p.followers, p.impressions, p.comment_count AS comments, coalesce(lower(p.city) = lower($3) OR lower(p.show_city) = lower($3), false) AS local, fg.target_id IS NOT NULL AS follows_gallery,
               (SELECT w.artist_name FROM listed_post_works w JOIN follows a ON a.target_type = 'artist' AND a.target_id = w.identity_id AND NOT a.muted WHERE w.post_id = p.id LIMIT 1) AS follows_artist,
               EXISTS (SELECT 1 FROM follows s WHERE s.target_type = 'show' AND s.target_id = p.show_id AND NOT s.muted) AS follows_show,
               EXISTS (SELECT 1 FROM post_seen v WHERE v.post_id = p.id AND v.seen_at < $1) AS seen
          FROM listed_posts p LEFT JOIN follows fg ON fg.target_type = 'gallery' AND fg.target_id = p.gallery_id
-        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND NOT p.restricted AND ${SHOWN} ORDER BY p.publish_at DESC, p.id LIMIT 500`,
-      [at, f.no_ai, f.city && cityOf(f.city)],
+        WHERE p.publish_at <= $1 AND NOT (p.ai_labelled AND $2) AND NOT coalesce(fg.muted, false) AND NOT p.restricted AND ${SHOWN} AND ($4::uuid[] IS NULL OR p.id = ANY ($4)) ORDER BY p.publish_at DESC, p.id LIMIT 500`,
+      [at, f.no_ai, f.city && cityOf(f.city), ids ?? null],
     );
     const liked = new Map(
       (
@@ -69,9 +73,16 @@ export class FeedService {
         )
       ).rows.map((r) => [r.id as string, r.n as number]),
     );
-    const ranked = rank(rows.map((r) => ({ ...r, author: r.gallery_id, published: r.publish_at, trust: r.verification_level, liked: liked.get(r.gallery_id) ?? 0 }) as Candidate & Record<string, any>), at);
-    const page = ranked.slice(offset, offset + PAGE);
-    return { rows: page.map((r) => ({ ...r, reason: because(reason(r), r, f.city) }) as Record<string, any>), more: ranked.length > offset + PAGE };
+    const candidates = rows.map((r) => ({ ...r, author: r.gallery_id, published: r.publish_at, trust: r.verification_level, liked: liked.get(r.gallery_id) ?? 0 }) as Candidate & Record<string, any>);
+    const ranked = saved ? [] : rank(candidates, at);
+    const page = ids ? ids.flatMap((id) => candidates.find((c) => c.id === id) ?? []) : ranked.slice(offset, offset + PAGE);
+    const more = (saved ?? ranked).length > offset + PAGE;
+    let order = saved ? f.cursor!.order : null;
+    if (more && !order) {
+      order = uuidv7();
+      await tx.query("INSERT INTO feed_orders (id, user_id, post_ids) VALUES ($1, $2, $3)", [order, actor.userId || null, ranked.map((r) => r.id)]);
+    }
+    return { rows: page.map((r) => ({ ...r, reason: because(reason(r), r, f.city) }) as Record<string, any>), more, order };
   }
 
   /** Following: strictly the newest first, nothing added (§12.3). Nearby: the same for one city. */
