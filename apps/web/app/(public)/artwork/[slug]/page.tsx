@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ACCESS_COOKIE, sessionEmail } from "../../../lib/auth";
+import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
+import { jsonLd as script } from "../../../../lib/public";
+import { priceLine, type Availability } from "../../work-card";
 import { EnquiryForm } from "./enquiry-form";
 
 interface PublicWork {
@@ -15,22 +18,14 @@ interface PublicWork {
   width_mm: number | null;
   depth_mm: number | null;
   edition_size: number;
-  status: "available" | "on_hold" | "reserved" | "sold" | "on_loan" | "not_for_sale";
+  status: Availability;
   ai_declaration: "none" | "assisted" | "generated";
   price: { minor: number; currency: string } | null;
-  artist: { name: string; birth_year: number | null; bio: string | null };
-  gallery: { name: string; slug: string };
+  artist: { name: string; birth_year: number | null; bio: string | null; slug: string | null };
+  /** No slug while the gallery has no public profile. */
+  gallery: { name: string; slug: string | null; verified: boolean };
   images: { width: number | null; height: number | null; alt: string | null; credit: string | null; thumb: string | null; large: string | null }[];
 }
-
-const AVAILABILITY: Record<PublicWork["status"], string> = {
-  available: "Available",
-  on_hold: "On hold",
-  reserved: "Reserved",
-  sold: "Sold",
-  on_loan: "On loan",
-  not_for_sale: "Not for sale",
-};
 
 /** null when the work is not listed: unpublished, never existed, or archived ("gone"). */
 const load = cache(async (slug: string): Promise<PublicWork | "gone" | null> => {
@@ -48,9 +43,6 @@ function size(w: PublicWork): string | null {
   const inches = mm.map((n) => (n / 25.4).toLocaleString("en-IN", { maximumFractionDigits: 1 })).join(" × ");
   return `${cm} cm (${inches} in)`;
 }
-
-const price = (p: NonNullable<PublicWork["price"]>) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: p.currency, maximumFractionDigits: 0 }).format(p.minor / 100);
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const work = await load((await params).slug);
@@ -105,8 +97,8 @@ export default async function ArtworkPage({
   };
 
   return (
-    <main className="artwork">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
+    <main id="main" className="artwork" tabIndex={-1}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={script(jsonLd)} />
       <div className="artwork-media">
         {main?.large && (
           <figure>
@@ -127,10 +119,13 @@ export default async function ArtworkPage({
         )}
       </div>
       <div className="artwork-info">
-        <p className="hint">{work.gallery.name}</p>
+        <p className="hint">
+          {work.gallery.slug ? <Link href={`/g/${work.gallery.slug}`}>{work.gallery.name}</Link> : work.gallery.name}
+          {work.gallery.verified && " · Verified gallery"}
+        </p>
         <h1 className="serif">{work.title}</h1>
         <p>
-          <strong>{work.artist.name}</strong>
+          <strong>{work.artist.slug ? <Link href={`/artist/${work.artist.slug}`}>{work.artist.name}</Link> : work.artist.name}</strong>
           {work.artist.birth_year && <span className="hint"> (b. {work.artist.birth_year})</span>}
         </p>
         <dl className="facts">
@@ -166,12 +161,12 @@ export default async function ArtworkPage({
           )}
         </dl>
         <p className="availability">
-          {work.status === "available" ? (work.price ? price(work.price) : "Price on request") : AVAILABILITY[work.status]}
+          {priceLine(work)}
         </p>
         <section aria-labelledby="enquire">
           <h2 id="enquire">Ask about this work</h2>
           <EnquiryForm
-            slug={work.slug}
+            about={{ artwork: work.slug }}
             gallery={work.gallery.name}
             via={typeof via === "string" ? via : undefined}
             signedInAs={sessionEmail(jar.get(ACCESS_COOKIE)?.value)}

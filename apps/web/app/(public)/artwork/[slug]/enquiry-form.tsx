@@ -4,7 +4,8 @@ import { startTransition, useActionState, type FormEvent } from "react";
 import { enquire, type EnquiryState } from "./actions";
 
 interface Props {
-  slug: string;
+  /** The work asked about, or only the gallery. */
+  about: { artwork: string } | { gallery: string };
   gallery: string;
   /** The short link the visitor came through, passed on for attribution. */
   via?: string;
@@ -13,7 +14,7 @@ interface Props {
 }
 
 /** Submitting by hand keeps what was typed when React would reset the form; without JavaScript it still posts. */
-export function EnquiryForm({ slug, gallery, via, signedInAs }: Props) {
+export function EnquiryForm({ about, gallery, via, signedInAs }: Props) {
   const [state, dispatch, pending] = useActionState(enquire, { step: "details" } as EnquiryState);
   const v = state.values;
   if (state.step === "sent") {
@@ -32,7 +33,9 @@ export function EnquiryForm({ slug, gallery, via, signedInAs }: Props) {
 
   return (
     <form action={dispatch} onSubmit={submit} aria-busy={pending} noValidate>
-      <input type="hidden" name="artwork" value={slug} />
+      {Object.entries(about).map(([name, slug]) => (
+        <input key={name} type="hidden" name={name} value={slug} />
+      ))}
       {via && <input type="hidden" name="via" value={via} />}
       {state.sentTo && <input type="hidden" name="sent_to" value={state.sentTo} />}
       <fieldset disabled={pending} className="plain">

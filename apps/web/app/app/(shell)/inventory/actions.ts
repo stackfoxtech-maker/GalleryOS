@@ -147,6 +147,15 @@ export async function recordDelivery(artworkId: string, _: FormState, form: Form
 
 const artistBody = (form: FormData) => ({ name: field(form, "name"), birth_year: field(form, "birth_year"), bio: field(form, "bio") });
 
+/** §11.5: this artist is the one on that public page, or gets a page of their own again. */
+export async function joinArtist(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const identity = field(form, "identity_id");
+  const res = await send(`/v1/artists/${id}/identity`, "PUT", { identity_id: identity || null });
+  if (res.error) return { error: res.error };
+  revalidatePath(`/app/artists/${id}`);
+  return { saved: identity ? "Joined. Your works now appear on that page." : "This artist has a page of their own again." };
+}
+
 export async function createArtist(_: FormState, form: FormData): Promise<FormState> {
   const res = await send<{ id: string }>("/v1/artists", "POST", artistBody(form));
   if (res.error) return { error: res.error };

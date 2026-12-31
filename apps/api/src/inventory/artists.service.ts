@@ -37,7 +37,7 @@ export class ArtistsService {
   get(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.read");
-      const artist = (await tx.query("SELECT id, name, birth_year, bio FROM artists WHERE id = $1", [id])).rows[0];
+      const artist = (await tx.query("SELECT id, name, birth_year, bio, identity_id FROM artists WHERE id = $1", [id])).rows[0];
       if (!artist) throw new Problem(404, "not_found", "Not found");
       const works = await tx.query(
         `SELECT id, inventory_no, title, year_made, status, published_at,
@@ -45,7 +45,32 @@ export class ArtistsService {
           WHERE artist_id = $1 AND status <> 'archived' ORDER BY created_at DESC`,
         [id],
       );
-      return { ...artist, works: works.rows };
+      // §11.5: the public page these works appear on, who else shows the artist, and other pages that may be the same person.
+      const { identity_id, ...record } = artist;
+      const page = (
+        await tx.query("SELECT min(slug) AS slug, coalesce(array_agg(gallery_name ORDER BY gallery_name) FILTER (WHERE tenant_id <> app_tenant()), '{}') AS others FROM listed_artists WHERE identity_id = $1", [identity_id])
+      ).rows[0];
+      const matches = (await tx.query("SELECT * FROM artist_matches($1, $2) WHERE identity_id <> $3", [artist.name, artist.birth_year, identity_id])).rows;
+      return { ...record, works: works.rows, page, matches };
+    });
+  }
+
+  /**
+   * §11.5: a person says this artist is the one on another public page; null gives the record a page of its own again.
+   * Nothing merges by itself, and each gallery keeps its own record, works and prices.
+   */
+  join(actor: Actor, id: string, identityId: string | null) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.work.write");
+      const artist = (await tx.query("SELECT name, birth_year, identity_id FROM artists WHERE id = $1 FOR UPDATE", [id])).rows[0];
+      if (!artist) throw new Problem(404, "not_found", "Not found");
+      if (identityId) {
+        const { rowCount } = await tx.query("SELECT 1 FROM artist_matches($1, $2) WHERE identity_id = $3", [artist.name, artist.birth_year, identityId]);
+        if (!rowCount) throw new Problem(400, "invalid_request", "The request is not valid", "That page is not a match for this artist");
+      }
+      await tx.query("UPDATE artists SET identity_id = $2 WHERE id = $1", [id, identityId]);
+      await audit(tx, identityId ? "artist.join" : "artist.separate", "artist", id, { from: artist.identity_id, to: identityId });
+      return { id };
     });
   }
 

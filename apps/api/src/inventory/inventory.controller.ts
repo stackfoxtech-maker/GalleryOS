@@ -95,6 +95,11 @@ export class ArtistsController {
   update(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
     return this.artists.update(actor, uuid("id", id), artist(body));
   }
+
+  @Put(":id/identity")
+  join(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.artists.join(actor, uuid("id", id), body?.identity_id ? uuid("identity_id", body.identity_id) : null);
+  }
 }
 
 /** S-INV-01 to 04 (bible: /v1/artworks, /v1/media). */

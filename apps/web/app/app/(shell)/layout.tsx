@@ -23,6 +23,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/invoices", label: "Invoices", permission: ["sales.invoice.draft", "finance.report.read"] },
   { href: "/app/payments", label: "Payments", permission: ["finance.payment.record", "finance.report.read"] },
   { href: "/app/payouts", label: "Payouts", permission: ["finance.payout.prepare", "finance.payout.release"] },
+  { href: "/app/profile", label: "Public profile", permission: "presence.profile.write" },
   { href: "/app/reports", label: "Reports", permission: "finance.report.read" },
   { href: "/app/tax", label: "Tax and exports", permission: "finance.ledger.read" },
   { href: "/app/settings", label: "Settings", permission: "settings.org.write" },

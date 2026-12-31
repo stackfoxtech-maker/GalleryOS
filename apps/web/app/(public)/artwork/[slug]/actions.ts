@@ -1,7 +1,7 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
-import { ACCESS_COOKIE, needsRefresh, sendCode, sessionCookies, verifyCode, type Session } from "../../../lib/auth";
+import { ACCESS_COOKIE, needsRefresh, sendCode, sessionCookies, verifyCode, type Session } from "../../../../lib/auth";
 
 export interface EnquiryValues {
   name: string;
@@ -26,7 +26,7 @@ const NOTICE_VERSION = "enq-1.0";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * S-PUB-03 enquire, signed out (§9 sequence): details, then a one-time code to the email, which also signs the
+ * S-PUB-03 enquire about a work and S-PUB-05 message a gallery, signed out (§9 sequence): details, then a one-time code to the email, which also signs the
  * visitor in; someone already signed in skips the code. The email the gallery gets is the account's.
  */
 export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryState> {
@@ -77,7 +77,8 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     cache: "no-store",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({
-      artwork: field("artwork"),
+      artwork: field("artwork") || undefined,
+      gallery: field("gallery") || undefined,
       name: values.name,
       phone: values.phone,
       message: values.message,

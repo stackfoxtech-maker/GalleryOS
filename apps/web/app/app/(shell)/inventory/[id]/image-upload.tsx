@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { sendToCloudinary } from "../../../upload";
 import { addImage, presignImage } from "../actions";
 
 async function sha256(file: File): Promise<string> {
@@ -13,18 +14,8 @@ async function sha256(file: File): Promise<string> {
 export async function uploadImage(artworkId: string, file: File, altText: string, credit: string) {
   const signed = await presignImage(artworkId);
   if (signed.error || !signed.data) throw new Error(signed.error ?? "Could not start the upload");
-  const body = new FormData();
-  for (const [k, v] of Object.entries(signed.data.fields)) body.append(k, String(v));
-  body.append("file", file);
-  const res = await fetch(signed.data.url, { method: "POST", body });
-  const up = await res.json();
-  if (!res.ok) throw new Error(up?.error?.message ?? `${file.name} was not accepted`);
   const saved = await addImage(artworkId, {
-    public_id: up.public_id,
-    version: up.version,
-    signature: up.signature,
-    width: up.width,
-    height: up.height,
+    ...(await sendToCloudinary(file, signed.data)),
     sha256: await sha256(file),
     alt_text: altText,
     credit,

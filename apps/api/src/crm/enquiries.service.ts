@@ -14,7 +14,9 @@ export const NOTICE_VERSION = "enq-1.0";
 const DAILY_LIMIT = 5;
 
 export interface NewEnquiry {
-  slug: string;
+  /** The work asked about, or the gallery when it is about none. */
+  artwork: string | null;
+  gallery: string | null;
   name: string;
   phone: string | null;
   message: string;
@@ -35,19 +37,19 @@ export class EnquiriesService {
   constructor(private readonly db: Db) {}
 
   /**
-   * S-PUB-03 / §27.5: a signed-in visitor asks about a published work, having accepted that the gallery gets
+   * S-PUB-03, S-PUB-05 / §27.5: a signed-in visitor asks about a published work or writes to a gallery, having accepted that the gallery gets
    * their name and contact. One transaction: contact, consent, enquiry and the outbox event.
    * The email is the account's own, which the one-time code proved; name and phone are as typed. What they typed
    * stays with the enquiry: a contact the gallery already keeps under that email is linked, never overwritten.
    */
   create(userId: string, input: NewEnquiry) {
     return this.db.tx({ userId }, async (tx) => {
-      const { rows } = await tx.query<{ tenant_id: string; artwork_id: string; sent_today: number }>(
-        "SELECT tenant_id, artwork_id, sent_today FROM enquiry_target($1)",
-        [input.slug],
+      const { rows } = await tx.query<{ tenant_id: string; artwork_id: string | null; sent_today: number }>(
+        "SELECT tenant_id, artwork_id, sent_today FROM enquiry_target($1, $2)",
+        [input.artwork, input.gallery],
       );
       const target = rows[0];
-      if (!target) throw new Problem(404, "not_found", "This work is not listed");
+      if (!target) throw new Problem(404, "not_found", input.artwork ? "This work is not listed" : "This gallery is not listed");
       if (target.sent_today >= DAILY_LIMIT) {
         throw new Problem(429, "too_many_enquiries", "You have sent a lot of enquiries today", "Try again tomorrow");
       }
@@ -69,8 +71,8 @@ export class EnquiriesService {
       const contactId = contact.rows[0]!.id;
       await tx.query(
         `INSERT INTO consents (id, tenant_id, subject_user_id, contact_id, purpose, action, notice_version, source)
-         VALUES ($1, app_tenant(), app_user(), $2, 'enquiry_contact_share', 'granted', $3, 'artwork_page')`,
-        [uuidv7(), contactId, NOTICE_VERSION],
+         VALUES ($1, app_tenant(), app_user(), $2, 'enquiry_contact_share', 'granted', $3, $4)`,
+        [uuidv7(), contactId, NOTICE_VERSION, input.artwork ? "artwork_page" : "gallery_page"],
       );
       const id = uuidv7();
       await tx.query(
