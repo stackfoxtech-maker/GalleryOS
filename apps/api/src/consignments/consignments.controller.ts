@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { calendarDay, email, int, oneOf, text, uuid } from "../common/input.js";
+import { calendarDay, email, int, oneOf, pastDay, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { ConsignmentsService, TABS, type AgreementInput } from "./consignments.service.js";
@@ -77,9 +77,7 @@ export class ConsignmentsController {
   @Post(":id/signed-on-paper")
   @HttpCode(200)
   signedOnPaper(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
-    const day = calendarDay("day", body?.day);
-    if (day > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format()) invalid("day cannot be in the future");
-    return this.consignments.signedOnPaper(actor, uuid("id", id), text("name", body?.name, 200, true)!, day);
+    return this.consignments.signedOnPaper(actor, uuid("id", id), text("name", body?.name, 200, true)!, pastDay("day", body?.day));
   }
 
   @Post(":id/take-back")

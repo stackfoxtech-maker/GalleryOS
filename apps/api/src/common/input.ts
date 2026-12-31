@@ -57,6 +57,13 @@ export function calendarDay(field: string, value: unknown): string {
   return value as string;
 }
 
+/** A calendar day up to today in India. */
+export function pastDay(field: string, value: unknown): string {
+  const chosen = calendarDay(field, value);
+  if (chosen > new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format()) invalid(`${field} cannot be in the future`);
+  return chosen;
+}
+
 /** A calendar day from today to `maxDays` ahead in India. */
 export function day(field: string, value: unknown, maxDays = Infinity): string {
   const chosen = calendarDay(field, value);

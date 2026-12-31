@@ -232,6 +232,7 @@ export class ContactsService {
       await tx.query("UPDATE waitlist SET contact_id = $1 WHERE contact_id = $2", [id, from]);
       // Issued documents never change, so they stay on the merged record, which points here.
       await tx.query("UPDATE invoices SET contact_id = $1 WHERE contact_id = $2 AND status = 'draft'", [id, from]);
+      await tx.query("UPDATE consignments SET contact_id = $1 WHERE contact_id = $2 AND status = 'draft'", [id, from]);
       await tx.query("UPDATE contacts SET tax_id_enc = o.tax_id_enc FROM contacts o WHERE contacts.id = $1 AND o.id = $2 AND contacts.tax_id_enc IS NULL", [id, from]);
       await tx.query("UPDATE contacts SET merged_into = $1 WHERE id = $2 OR merged_into = $2", [id, from]);
       if (gone.user_id && !kept.user_id) {

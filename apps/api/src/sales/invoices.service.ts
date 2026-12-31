@@ -8,6 +8,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { nextNumber, post } from "../finance/ledger.js";
+import { defaultHsn, describeWork } from "../inventory/describe.js";
 import { financialYear, FOREIGN, lineTax, STATES, taxMode, today, type TaxMode } from "../finance/tax.js";
 import { copyRow, freeCopy, LIVE, syncAvailability, takenCopies, type Copy } from "./availability.js";
 
@@ -95,7 +96,6 @@ const MAX_MINOR = 1e15;
 const OVER_LIMIT = "A discount is over the gallery's limit";
 
 const placeName = (code: string | null) => (code === FOREIGN ? "Outside India" : code ? (STATES[code] ?? code) : null);
-const defaultHsn = (category: string) => (category === "painting" || category === "drawing" ? "9701" : null); // §29.3; the rest map with a CA
 
 /**
  * S-SAL-02/03: quotes, proformas, tax invoices and credit notes.
@@ -321,6 +321,8 @@ export class InvoicesService {
         await tx.query("UPDATE holds h SET released_at = now(), release_reason = 'sold' WHERE h.edition_id = $1 AND h.released_at IS NULL", [l.edition_id]);
       }
       for (const work of works) await syncAvailability(tx, work);
+      // S-CSG-03 "converted to sale": what was out on approval, or here on consignment, is no longer awaited.
+      await tx.query("UPDATE challan_items i SET awaited = false, invoice_id = $1 FROM invoice_lines l WHERE l.invoice_id = $1 AND l.edition_id = i.edition_id AND i.awaited", [id]);
     }
     await audit(tx, "invoice.issue", "invoice", id, { number, total_minor: now.totals.total_minor });
     return { id, number, status: "issued" };
@@ -364,6 +366,7 @@ export class InvoicesService {
     });
     await tx.query("UPDATE invoice_lines SET open_sale = false WHERE invoice_id = $1", [id]);
     await tx.query("UPDATE invoices SET status = 'cancelled' WHERE id = $1", [id]);
+    await tx.query("UPDATE challan_items SET awaited = true, invoice_id = NULL WHERE invoice_id = $1", [id]);
     await tx.query("UPDATE artworks SET status = 'available', version = version + 1, updated_at = now() WHERE id = ANY ($1::uuid[]) AND status = 'sold'", [works]);
     for (const work of works) await syncAvailability(tx, work);
     await audit(tx, "invoice.credit", "invoice", id, { credit_note: number, reason });
@@ -421,12 +424,11 @@ export class InvoicesService {
       )
     ).rows[0];
     if (!work) throw new Problem(404, "not_found", "No work with that number");
-    const size = [work.height_mm, work.width_mm, work.depth_mm].filter(Boolean).map((mm: number) => mm / 10).join(" × ");
     await this.insertLine(
       tx,
       invoice,
       {
-        description: [`${work.artist}, ${work.title}`, work.year_made, work.medium, size && `${size} cm`, work.copy && `copy ${work.copy}`].filter(Boolean).join(", "),
+        description: describeWork(work, work.copy && `copy ${work.copy}`),
         hsn: defaultHsn(work.category),
         qty: 1,
         unit_minor: canPrice && work.currency === "INR" ? (work.retail_price_minor ?? 0) : 0,

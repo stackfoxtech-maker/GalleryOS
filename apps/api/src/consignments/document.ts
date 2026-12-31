@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { describeWork, type WorkFacts } from "../inventory/describe.js";
 
 export interface Clause {
   title: string;
@@ -23,15 +24,8 @@ export interface Agreement {
   artist_share_bps: number;
   terms: Terms;
 }
-export interface AgreementWork {
+export interface AgreementWork extends WorkFacts {
   inventory_no: string;
-  artist: string;
-  title: string;
-  year_made: number | null;
-  medium: string | null;
-  height_mm: number | null;
-  width_mm: number | null;
-  depth_mm: number | null;
   edition_size: number;
   agreed_price_minor: number | null;
   artist_share_bps: number | null;
@@ -78,17 +72,12 @@ export function writeDocument(a: Agreement, gallery: { name: string; address: st
     party: { name: a.party_name, address: a.party_address },
     works: works.map((w) => ({
       inventory_no: w.inventory_no,
-      description: [w.artist, w.title, w.year_made, w.medium, sizeText(w), w.edition_size > 1 && `edition of ${w.edition_size}`].filter(Boolean).join(", "),
+      description: describeWork(w, w.edition_size > 1 && `edition of ${w.edition_size}`),
       agreed_price_minor: w.agreed_price_minor,
       share_bps: w.artist_share_bps ?? a.artist_share_bps,
     })),
     clauses: [...fixedClauses(a), ...a.terms.clauses],
   });
-}
-
-function sizeText(w: AgreementWork): string | false {
-  const sides = [w.height_mm, w.width_mm, w.depth_mm].filter((n): n is number => Boolean(n));
-  return sides.length > 1 && `${sides.map((n) => n / 10).join(" × ")} cm`;
 }
 
 export const sha256 = (text: string) => createHash("sha256").update(text).digest();

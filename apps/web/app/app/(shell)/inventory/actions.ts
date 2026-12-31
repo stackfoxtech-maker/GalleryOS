@@ -128,6 +128,21 @@ export async function imageAction(artworkId: string, mediaId: string, _: FormSta
   return { saved: remove ? "Removed." : "Now the main image." };
 }
 
+async function moved(artworkId: string, path: string, form: FormData, extra: Record<string, string>, saved: string): Promise<FormState> {
+  const res = await send(`/v1/artworks/${artworkId}/movements${path}`, "POST", { copy: field(form, "copy") || "1", day: field(form, "day"), note: field(form, "note"), ...extra });
+  if (res.error) return { error: res.error };
+  revalidatePath(`/app/inventory/${artworkId}`, "layout");
+  return { saved };
+}
+
+export async function recordMove(artworkId: string, _: FormState, form: FormData) {
+  return moved(artworkId, "", form, { to_location_id: field(form, "to_location_id"), reason: field(form, "reason") }, "Recorded.");
+}
+
+export async function recordDelivery(artworkId: string, _: FormState, form: FormData) {
+  return moved(artworkId, "/delivery", form, { name: field(form, "name") }, "Recorded.");
+}
+
 // --- artists -----------------------------------------------------------------------------------------
 
 const artistBody = (form: FormData) => ({ name: field(form, "name"), birth_year: field(form, "birth_year"), bio: field(form, "bio") });

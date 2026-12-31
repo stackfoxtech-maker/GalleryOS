@@ -105,11 +105,12 @@ export class ArtworksController {
 
   @Get("artworks")
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("status") status: unknown, @Query("before") before: unknown) {
+  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("status") status: unknown, @Query("before") before: unknown, @Query("place") place: unknown) {
     return this.works.list(actor, {
       q: text("q", q, 100),
       status: status ? oneOf("status", status, [...STATUSES, "on_hold", "returned", "archived"] as const) : null,
       before: before ? uuid("before", before) : null,
+      place: !place || place === "out" ? (place ? "out" : null) : uuid("place", place),
     });
   }
 

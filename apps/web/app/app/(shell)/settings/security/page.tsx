@@ -40,7 +40,7 @@ const TOPICS = {
   inventory: "Inventory",
   people: "Contacts and enquiries",
   sales: "Holds, invoices and payments",
-  consignments: "Consignments",
+  consignments: "Consignments and movements",
   settings: "Settings",
 };
 
@@ -75,6 +75,12 @@ const WORDS: Record<string, string> = {
   "consignment.discard": "deleted a draft agreement",
   "consignment.replace": "replaced agreement",
   "consignment.end": "ended agreement",
+  "challan.create": "made challan",
+  "challan.receive": "recorded works back on challan",
+  "challan.update": "changed the transport of challan",
+  "challan.cancel": "cancelled challan",
+  "movement.record": "moved",
+  "movement.deliver": "delivered to the buyer",
   "tenant.update": "changed the gallery's details",
   "tenant.create": "created the gallery",
 };

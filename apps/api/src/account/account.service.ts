@@ -54,7 +54,7 @@ export class AccountService {
              JOIN member_roles mr ON mr.membership_id = m.id JOIN role_permissions rp ON rp.role_id = mr.role_id
             WHERE ${ACTIVE} AND m.tenant_id = app_tenant() AND ${GRANTED} ORDER BY 1`,
         ),
-        tx.query("SELECT id, name, kind FROM locations ORDER BY name, id"),
+        tx.query("SELECT id, name, kind FROM locations WHERE kind IN ('gallery','storage') ORDER BY name, id"),
       ]);
       return {
         user,

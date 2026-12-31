@@ -115,7 +115,7 @@ function missingToPublish(work: Record<string, unknown>, images: number): string
 export class ArtworksService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { q: string | null; status: string | null; before: string | null }) {
+  list(actor: Actor, filter: { q: string | null; status: string | null; place: string | null; before: string | null }) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.read");
       const show = await visibility(tx);
@@ -128,8 +128,10 @@ export class ArtworksService {
           WHERE ($1::text IS NULL OR a.title ILIKE '%' || $1 || '%' OR r.name ILIKE '%' || $1 || '%' OR a.inventory_no ILIKE $1 || '%')
             AND ($2::text IS NULL OR a.status = $2) AND (a.status <> 'archived' OR $2 = 'archived')
             AND ($3::uuid IS NULL OR a.id < $3)
+            AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM current_locations p JOIN editions e ON e.id = p.edition_id
+                                              WHERE e.artwork_id = a.id AND CASE $4 WHEN 'out' THEN NOT p.here ELSE p.location_id::text = $4 END))
           ORDER BY a.id DESC LIMIT 51`,
-        [filter.q, filter.status, filter.before],
+        [filter.q, filter.status, filter.before, filter.place],
       );
       const page = rows.slice(0, 50).map(({ image, ...row }) => show({ ...row, thumb: image && url(image, "thumb") }));
       return { works: page, next: rows.length > 50 ? page.at(-1)!.id : null };
@@ -154,7 +156,11 @@ export class ArtworksService {
         work.ownership === "consigned" && (await hasPermission(tx, "consignment.agreement.read"))
           ? ((await tx.query("SELECT id, reference, party_name, ends_on::text AS ends_on FROM consignments WHERE id = active_agreement($1)", [id])).rows[0] ?? null)
           : undefined;
-      return { ...show(work), images, missing_to_publish: missingToPublish(work, images.length), agreement };
+      // INV-004: every place with how many copies are there; copies nobody placed yet are left out.
+      const places = (
+        await tx.query("SELECT p.name, p.here, count(*)::int AS copies FROM current_locations p JOIN editions e ON e.id = p.edition_id WHERE e.artwork_id = $1 GROUP BY p.name, p.here ORDER BY p.here DESC, p.name LIMIT 20", [id])
+      ).rows;
+      return { ...show(work), images, places, missing_to_publish: missingToPublish(work, images.length), agreement };
     });
   }
 

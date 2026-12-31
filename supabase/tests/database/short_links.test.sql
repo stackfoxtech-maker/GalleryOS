@@ -3,7 +3,7 @@ BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
 SELECT plan(14);
 
-SELECT is((SELECT count(*)::int FROM role_permissions), 243, 'the §6.5 matrix is seeded');
+SELECT is((SELECT count(*)::int FROM role_permissions), 254, 'the §6.5 matrix is seeded, and 11 grants for challans');
 SELECT is((SELECT array_agg(r.code || ':' || rp.mode ORDER BY r.code) FROM role_permissions rp
            JOIN roles r ON r.id = rp.role_id WHERE rp.permission_key = 'inventory.link.write'),
           ARRAY['CUR:allow','DIR:allow','INT:draft','MGR:allow','MKT:allow','OWN:allow','REG:allow'],

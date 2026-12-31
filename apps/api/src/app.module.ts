@@ -5,6 +5,10 @@ import { ApprovalsController } from "./approvals/approvals.controller.js";
 import { ApprovalsService } from "./approvals/approvals.service.js";
 import { AuthGuard, UserGuard } from "./auth/auth.guard.js";
 import { AgreementReminderJob } from "./consignments/agreement-reminder.job.js";
+import { ChallansController } from "./consignments/challans.controller.js";
+import { ChallansService } from "./consignments/challans.service.js";
+import { MovementsController } from "./inventory/movements.controller.js";
+import { MovementsService } from "./inventory/movements.service.js";
 import { ConsignmentsController, SigningController } from "./consignments/consignments.controller.js";
 import { ConsignmentsService } from "./consignments/consignments.service.js";
 import { ContactsController } from "./crm/contacts.controller.js";
@@ -68,9 +72,11 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     ImportsController,
     SecurityController,
     ExportsController,
+    ChallansController,
     ConsignmentsController,
+    MovementsController,
     SigningController,
   ],
-  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob],
+  providers: [Db, AuthGuard, UserGuard, AccountService, ShortLinksService, NfcTagsService, SettingsService, MembersService, ArtistsService, ArtworksService, EnquiriesService, EmailService, ContactsService, HoldsService, HoldExpiryJob, TaxSettingsService, InvoicesService, PaymentsService, ApprovalsService, EditionsService, ImportsService, SecurityService, ExportsService, ConsignmentsService, AgreementReminderJob, ChallansService, MovementsService],
 })
 export class AppModule {}

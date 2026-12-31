@@ -20,7 +20,7 @@ SELECT is((SELECT count(*)::int FROM information_schema.role_table_grants
            WHERE grantee IN ('anon','authenticated') AND table_schema = 'public'),
           0, 'Data API roles have no access to public tables');
 
-SELECT is((SELECT count(*)::int FROM permissions), 56, '56 permission keys are seeded');
+SELECT is((SELECT count(*)::int FROM permissions), 58, '56 permission keys are seeded, and 2 for challans');
 SELECT is((SELECT count(*)::int FROM roles WHERE tenant_id IS NULL), 14, '14 built-in gallery roles are seeded');
 
 -- Fixtures (as the migration owner) ----------------------------------------------------------

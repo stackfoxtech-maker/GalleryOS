@@ -92,6 +92,18 @@ export default async function AgreementPage({ params }: { params: Promise<{ id: 
                 </ActionForm>
               </section>
             )}
+            {["signed", "ended"].includes(a.status) && gallery.permissions.includes("consignment.challan.write") && (
+              <p className="row-actions">
+                {a.status === "signed" && (
+                  <Link href={`/app/consignments/challans/new?${new URLSearchParams({ purpose: "inward:consignment", agreement: a.id })}`} className="button">
+                    Record works arriving
+                  </Link>
+                )}
+                <Link href={`/app/consignments/challans/new?${new URLSearchParams({ purpose: "outward:return", agreement: a.id })}`} className="button button-quiet">
+                  Return works
+                </Link>
+              </p>
+            )}
             {a.status === "signed" && (
               <section className="card stack" aria-labelledby="now">
                 <h2 id="now">Works now</h2>

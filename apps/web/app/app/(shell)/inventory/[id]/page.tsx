@@ -38,7 +38,7 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
   const can = (key: string) => gallery.permissions.includes(key);
   const asks = (action: string) => gallery.may_request.includes(action);
   const tenant = { tenant: gallery.id };
-  let work: Artwork & { images: Image[]; missing_to_publish: string[]; agreement?: { id: string; reference: string; party_name: string; ends_on: string | null } | null };
+  let work: Artwork & { images: Image[]; missing_to_publish: string[]; places: { name: string; here: boolean; copies: number }[]; agreement?: { id: string; reference: string; party_name: string; ends_on: string | null } | null };
   try {
     work = await api(`/v1/artworks/${encodeURIComponent(id)}`, tenant);
   } catch (e) {
@@ -78,6 +78,10 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         )}
       </p>
 
+      <p>
+        <Link href={`/app/inventory/${work.id}/where`}>Where it is</Link>:{" "}
+        {work.places.length ? work.places.map((p) => (work.edition_size > 1 ? `${p.name} (${p.copies})` : p.name)).join(", ") : "not recorded yet"}
+      </p>
       {work.agreement && (
         <p>
           On consignment from {work.agreement.party_name}, agreement <Link href={`/app/consignments/${work.agreement.id}`}>{work.agreement.reference}</Link>

@@ -26,11 +26,11 @@ export const money = (minor: number, currency: string) =>
  * S-INV-01 inventory list.
  * shortcut: one table view with search and status filter; no saved views, grid or column chooser.
  */
-export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; before?: string }> }) {
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; place?: string; before?: string }> }) {
   const { gallery } = await getContext();
   if (!gallery?.permissions.includes("inventory.work.read")) redirect("/app");
-  const { q, status, before } = await searchParams;
-  const query = new URLSearchParams(Object.entries({ q, status, before }).filter((e): e is [string, string] => Boolean(e[1])));
+  const { q, status, place, before } = await searchParams;
+  const query = new URLSearchParams(Object.entries({ q, status, place, before }).filter((e): e is [string, string] => Boolean(e[1])));
   const { works, next } = await api<{ works: Row[]; next: string | null }>(`/v1/artworks?${query}`, { tenant: gallery.id });
   const canAdd = gallery.permissions.includes("inventory.work.write");
 
@@ -66,6 +66,18 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
               </option>
             ))}
         </select>
+        <label htmlFor="place" className="visually-hidden">
+          Place
+        </label>
+        <select id="place" name="place" defaultValue={place ?? ""}>
+          <option value="">Any place</option>
+          {gallery.locations.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}
+            </option>
+          ))}
+          <option value="out">With someone else</option>
+        </select>
         <button type="submit" className="button-quiet">
           Search
         </button>
@@ -73,8 +85,8 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
 
       {works.length === 0 ? (
         <section className="card">
-          <h2>{q || status ? "No works match" : "No works yet"}</h2>
-          {canAdd && !q && !status && (
+          <h2>{q || status || place ? "No works match" : "No works yet"}</h2>
+          {canAdd && !q && !status && !place && (
             <p>
               <Link href="/app/inventory/new">Add your first work</Link>. You will need at least one artist. Or <Link href="/app/imports">import a spreadsheet</Link>.
             </p>
