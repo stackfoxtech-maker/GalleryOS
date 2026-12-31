@@ -13,6 +13,14 @@ export interface Contact {
   follow_up_note: string | null;
 }
 
+/** As the list shows them. */
+export interface Listed extends Contact {
+  advisor: string | null;
+  last_touch: string;
+  /** What they last said yes to. */
+  news: ("email_marketing" | "whatsapp_marketing")[];
+}
+
 export interface Advisor {
   id: string;
   name: string;
@@ -25,6 +33,9 @@ export const TYPES: Record<string, string> = {
   press: "Press",
   vendor: "Vendor",
 };
+const CHANNELS = { email_marketing: "Email", whatsapp_marketing: "WhatsApp" };
+/** "Email, WhatsApp", or null for someone who may not get news. */
+export const newsOf = (c: Pick<Listed, "news">) => c.news.map((n) => CHANNELS[n]).join(", ") || null;
 export const BUDGETS = ["Under ₹1 lakh", "₹1 to 5 lakh", "₹5 to 25 lakh", "₹25 lakh to 1 crore", "Over ₹1 crore"];
 
 /** The fields of S-CRM-01, shared by add and edit. `advisorId` preselects the advisor of a new contact. */

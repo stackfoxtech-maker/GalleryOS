@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
-import { field, send } from "../../send";
+import { field, send, told } from "../../send";
 import type { Contact } from "./contact-fields";
 
 const commas = (form: FormData, name: string) => field(form, name).split(",").map((v) => v.trim()).filter(Boolean);
@@ -37,6 +37,23 @@ export async function logActivity(id: string, _: FormState, form: FormData): Pro
   if (res.error) return { error: res.error };
   revalidatePath(`/app/contacts/${id}`);
   return { saved: "Added to the timeline." };
+}
+
+/** An advisor and tags for the ticked contacts. */
+export async function changeContacts(ids: string[], _: FormState, form: FormData): Promise<FormState> {
+  const advisor = field(form, "advisor_id");
+  const change = { ...(advisor && { advisor_id: advisor === "none" ? null : advisor }), add_tags: commas(form, "add_tags"), remove_tags: commas(form, "remove_tags") };
+  const res = await send<{ results: { name: string; error: string | null }[] }>("/v1/contacts/bulk", "POST", { ids, ...change });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  return told(res.data!.results.map((r) => ({ title: r.name, error: r.error })), "contact", "changed");
+}
+
+export async function noteConsent(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send(`/v1/contacts/${id}/consents`, "POST", { purpose: field(form, "purpose"), agreed: field(form, "agreed") === "yes", how: field(form, "how") });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  return { saved: "Noted." };
 }
 
 /** With `done`, clears it. */

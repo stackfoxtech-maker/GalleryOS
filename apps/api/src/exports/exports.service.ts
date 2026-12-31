@@ -134,13 +134,13 @@ export class ExportsService {
 
   private async contacts(tx: Tx): Promise<Sheet> {
     const { rows } = await tx.query(
-      `SELECT c.*, c.follow_up_on::text AS follow_up, u.display_name AS advisor, consent_on(c.tenant_id, c.user_id, 'email_marketing') AS news_email, consent_on(c.tenant_id, c.user_id, 'whatsapp_marketing') AS news_whatsapp
+      `SELECT c.*, c.follow_up_on::text AS follow_up, u.display_name AS advisor, contact_news(c.id) AS news
          FROM contacts c LEFT JOIN users u ON u.id = c.advisor_id WHERE c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$1")} ORDER BY c.full_name, c.id`,
       [await ownOnly(tx, "crm.contact.read")],
     );
     return {
       head: ["Name", "Email", "Phone", "Type", "Tags", "Interests", "Budget", "Advisor", "Added", "Agreed to news by email", "Agreed to news by WhatsApp", "Follow up on", "Follow up about"],
-      rows: rows.map((c) => [c.full_name, c.email, c.phone, c.types.join("; "), c.tags.join("; "), c.interests.join("; "), c.budget_band, c.advisor, c.created_at, c.news_email ? "yes" : "no", c.news_whatsapp ? "yes" : "no", c.follow_up, c.follow_up_note]),
+      rows: rows.map((c) => [c.full_name, c.email, c.phone, c.types.join("; "), c.tags.join("; "), c.interests.join("; "), c.budget_band, c.advisor, c.created_at, c.news.includes("email_marketing") ? "yes" : "no", c.news.includes("whatsapp_marketing") ? "yes" : "no", c.follow_up, c.follow_up_note]),
     };
   }
 

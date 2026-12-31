@@ -1,12 +1,37 @@
 import { Injectable } from "@nestjs/common";
 import { hasPermission, ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
+import { attempt } from "../db/attempt.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 
 export const TYPES = ["collector", "designer", "institution", "press", "vendor"] as const;
 export const ACTIVITY_KINDS = ["note", "call", "visit", "meeting"] as const;
+
+/** The kinds of news a person can agree to, as consent purposes. */
+export const NEWS = ["email_marketing", "whatsapp_marketing"] as const;
+/** How staff heard what someone wants. */
+export const TOLD = ["in_person", "on_paper", "by_email", "by_phone"] as const;
+/** As the list() check in common/input.ts. */
+const MAX_TAGS = 30;
+
+/** What a segment is made of; null leaves a part out. */
+export interface ContactFilter {
+  q: string | null;
+  type: string | null;
+  tag: string | null;
+  interest: string | null;
+  budget: string | null;
+  /** A person's id, or "none" for shared contacts. */
+  advisor: string | null;
+  /** Not in touch for this many days. */
+  quiet: number | null;
+  news: "email" | "whatsapp" | "none" | null;
+  due: boolean;
+  ids: string[] | null;
+  page: number;
+}
 
 export interface ContactInput {
   full_name: string;
@@ -40,6 +65,8 @@ const seesInvoices = async (tx: Tx) => (await hasPermission(tx, "sales.invoice.d
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const ERASED = new Problem(409, "erasure_requested", "This person took their details back", "The record can no longer be changed");
 const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interests, c.budget_band, c.advisor_id, c.follow_up_on::text, c.follow_up_note";
+const LAST_TOUCH = `greatest(c.created_at, (SELECT max(e.created_at) FROM enquiries e WHERE e.contact_id = c.id),
+  (SELECT max(x.created_at) FROM activities x WHERE x.contact_id = c.id), (SELECT max(h.created_at) FROM holds h WHERE h.contact_id = c.id))`;
 /** This contact and the ones merged into it, which keep the documents issued to them. */
 const PERSON = "(SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)";
 const digits = (column: string) => `right(regexp_replace(${column}, '\\D', '', 'g'), 10)`;
@@ -54,7 +81,7 @@ export const ADVISORS = `SELECT DISTINCT u.id, u.display_name AS name
 async function find(tx: Tx, id: string, lock = false) {
   const own = await ownOnly(tx, "crm.contact.read");
   const { rows } = await tx.query(
-    `SELECT ${FIELDS}, c.user_id, c.merged_into, c.created_at, c.erasure_requested_at, c.erased_at FROM contacts c WHERE c.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE" : ""}`,
+    `SELECT ${FIELDS}, contact_news(c.id) AS news, c.user_id, c.merged_into, c.created_at, c.erasure_requested_at, c.erased_at FROM contacts c WHERE c.id = $1 AND ${VISIBLE("$2")} ${lock ? "FOR UPDATE" : ""}`,
     [id, own],
   );
   if (!rows[0]) throw NOT_FOUND;
@@ -73,34 +100,96 @@ const values = (i: ContactInput) => [i.full_name, i.email, i.phone, i.types, i.t
 
 /**
  * S-CRM-01 contacts and S-CRM-02 contact 360.
- * shortcut: no segments, relationships (CRM-012), important dates (CRM-020) or tasks (CRM-015), which are release 2;
+ * shortcut: no relationships (CRM-012), important dates (CRM-020) or tasks (CRM-015), which are release 2;
  * a PAN is asked for on the invoice that needs it, and the last save wins when two people edit one contact.
  */
 @Injectable()
 export class ContactsService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { q: string | null; type: string | null; due: boolean; before: string | null }) {
+  /** shortcut: the news filter looks up each contact, 1.4 s for 5,000 of them; keep the last answer on the contact when a gallery has that many. */
+  list(actor: Actor, filter: ContactFilter) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.read");
-      const own = await ownOnly(tx, "crm.contact.read");
       const { rows } = await tx.query(
-        `SELECT ${FIELDS}, u.display_name AS advisor,
-                greatest(c.created_at, (SELECT max(e.created_at) FROM enquiries e WHERE e.contact_id = c.id),
-                         (SELECT max(x.created_at) FROM activities x WHERE x.contact_id = c.id),
-                         (SELECT max(h.created_at) FROM holds h WHERE h.contact_id = c.id)) AS last_touch
-           FROM contacts c LEFT JOIN users u ON u.id = c.advisor_id
-          WHERE c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$1")}
-            AND ($2::text IS NULL OR c.full_name ILIKE '%' || $2 || '%' OR c.email ILIKE '%' || $2 || '%' OR c.phone LIKE '%' || $2 || '%'
-                 OR lower($2) = ANY (c.tags) OR lower($2) = ANY (c.interests))
-            AND ($3::text IS NULL OR $3 = ANY (c.types)) AND ($4::uuid IS NULL OR c.id < $4)
-            AND (NOT $5::boolean OR c.follow_up_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date)
-          ORDER BY CASE WHEN $5 THEN c.follow_up_on END, c.id DESC LIMIT 51`,
-        [own, filter.q, filter.type, filter.before, filter.due],
+        `WITH found AS MATERIALIZED (
+           SELECT c.id FROM contacts c
+            WHERE c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$1")}
+              AND ($2::text IS NULL OR c.full_name ILIKE '%' || $2 || '%' OR c.email ILIKE '%' || $2 || '%' OR c.phone LIKE '%' || $2 || '%'
+                   OR lower($2) = ANY (c.tags) OR lower($2) = ANY (c.interests))
+              AND ($3::text IS NULL OR $3 = ANY (c.types)) AND ($4::text IS NULL OR lower($4) = ANY (c.tags)) AND ($5::text IS NULL OR lower($5) = ANY (c.interests))
+              AND ($6::text IS NULL OR c.budget_band = $6) AND ($7::text IS NULL OR coalesce(c.advisor_id::text, 'none') = $7)
+              AND ($8::int IS NULL OR ${LAST_TOUCH} < now() - make_interval(days => $8))
+              AND ($9::text IS NULL OR CASE WHEN $9 = 'none' THEN contact_news(c.id) = '{}' ELSE $9 || '_marketing' = ANY (contact_news(c.id)) END)
+              AND (NOT $10::boolean OR c.follow_up_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date)
+              AND ($11::uuid[] IS NULL OR c.id = ANY ($11)))
+         SELECT ${FIELDS}, u.display_name AS advisor, ${LAST_TOUCH} AS last_touch, contact_news(c.id) AS news, (SELECT count(*)::int FROM found) AS total
+           FROM found JOIN contacts c ON c.id = found.id LEFT JOIN users u ON u.id = c.advisor_id
+          ORDER BY CASE WHEN $10 THEN c.follow_up_on END, c.id DESC LIMIT 51 OFFSET $12`,
+        [
+          await ownOnly(tx, "crm.contact.read"), filter.q, filter.type, filter.tag, filter.interest, filter.budget, filter.advisor, filter.quiet, filter.news, filter.due, filter.ids,
+          (filter.page - 1) * 50,
+        ],
       );
-      const page = rows.slice(0, 50);
-      // The longest overdue come first, and the rest move up as those are done, so that list has no second page.
-      return { contacts: page, next: rows.length > 50 && !filter.due ? page.at(-1)!.id : null, more: rows.length > 50 };
+      return { contacts: rows.slice(0, 50).map(({ total: _, ...c }) => c), total: (rows[0]?.total ?? 0) as number, more: rows.length > 50 };
+    });
+  }
+
+  /** The tags, interests and budgets in use, to filter by. */
+  words(actor: Actor) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "crm.contact.read");
+      const { rows } = await tx.query<{ kind: "tags" | "interests" | "budgets"; word: string }>(
+        `SELECT DISTINCT w.kind, w.word FROM contacts c
+          CROSS JOIN LATERAL (SELECT 'tags', unnest(c.tags) UNION ALL SELECT 'interests', unnest(c.interests) UNION ALL SELECT 'budgets', c.budget_band) w (kind, word)
+          WHERE w.word IS NOT NULL AND c.merged_into IS NULL AND c.erasure_requested_at IS NULL AND ${VISIBLE("$1")} ORDER BY w.word LIMIT 1000`,
+        [await ownOnly(tx, "crm.contact.read")],
+      );
+      const of = (kind: string) => rows.filter((r) => r.kind === kind).map((r) => r.word);
+      return { tags: of("tags"), interests: of("interests"), budgets: of("budgets") };
+    });
+  }
+
+  /** The same change to the ticked contacts. One that cannot be changed does not stop the others. */
+  bulk(actor: Actor, ids: string[], change: { advisor_id?: string | null; add_tags: string[]; remove_tags: string[] }) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "crm.contact.write");
+      await checkAdvisor(tx, change.advisor_id ?? null);
+      const results: { id: string; name: string; error: string | null }[] = [];
+      for (const id of [...ids].sort()) {
+        const { full_name: name } = await find(tx, id);
+        const error = await attempt(tx, async () => {
+          const c = await find(tx, id, true);
+          const tags = [...new Set([...c.tags, ...change.add_tags])].filter((t) => !change.remove_tags.includes(t));
+          if (tags.length > MAX_TAGS) throw new Problem(400, "too_many_tags", `A contact can have ${MAX_TAGS} tags`);
+          const advisor_id = change.advisor_id === undefined ? c.advisor_id : change.advisor_id;
+          await this.write(tx, c, { ...c, tags, advisor_id });
+          await audit(tx, "contact.update", "contact", id, { tags, advisor_id });
+        });
+        results.push({ id, name, error });
+      }
+      return { results };
+    });
+  }
+
+  /**
+   * Notes what someone without an account told the gallery about news. A person with an account says yes only
+   * themselves, on their privacy page, so nobody can undo their no; staff may always note a no.
+   */
+  noteConsent(actor: Actor, id: string, purpose: (typeof NEWS)[number], agreed: boolean, how: (typeof TOLD)[number]) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "crm.contact.write");
+      const c = await find(tx, id, true);
+      if (c.merged_into) throw NOT_FOUND;
+      if (agreed && c.user_id) throw new Problem(409, "has_account", "This person has an account", "Only they can say yes, under Privacy in their account");
+      const { on } = (await tx.query("SELECT $2 = ANY (contact_news($1)) AS on", [id, purpose])).rows[0];
+      if (on === agreed) return { id };
+      await tx.query(
+        `INSERT INTO consents (id, tenant_id, subject_user_id, contact_id, purpose, action, notice_version, source) VALUES ($1, app_tenant(), $2, $3, $4, $5, 'staff-1.0', $6)`,
+        [uuidv7(), c.user_id, id, purpose, agreed ? "granted" : "withdrawn", how],
+      );
+      await audit(tx, "contact.consent", "contact", id, { purpose, agreed, how });
+      return { id };
     });
   }
 

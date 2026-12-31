@@ -7,8 +7,8 @@ import { STATUS_LABELS } from "../../inventory/artwork-fields";
 import { day, money } from "../../invoices/invoice";
 import { RecordFiles } from "../../files/record-files";
 import { when } from "../../inbox/enquiry";
-import { logActivity, saveContact, setFollowUp } from "../actions";
-import { ContactFields, TYPES, type Advisor, type Contact } from "../contact-fields";
+import { logActivity, noteConsent, saveContact, setFollowUp } from "../actions";
+import { ContactFields, TYPES, type Advisor, type Contact, type Listed } from "../contact-fields";
 
 export const metadata: Metadata = { title: "Contact · Gallery OS" };
 
@@ -20,7 +20,8 @@ interface Details extends Contact {
   erased_at: string | null;
   kept: { what: string[] | null; until: string | null } | null;
   duplicates: { id: string; full_name: string; email: string | null; phone: string | null }[];
-  consents: { purpose: string; action: "granted" | "withdrawn"; notice_version: string; at: string }[];
+  consents: { purpose: string; action: "granted" | "withdrawn"; notice_version: string; source: string; at: string }[];
+  news: Listed["news"];
 }
 
 interface Entry {
@@ -75,6 +76,9 @@ const PURPOSES: Record<string, string> = {
   email_marketing: " to news from the gallery by email",
   whatsapp_marketing: " to news from the gallery by WhatsApp",
 };
+
+/** How staff heard it; the other sources are pages where the person clicked. */
+const TOLD: Record<string, string> = { in_person: "in person", on_paper: "on paper", by_email: "by email", by_phone: "by phone" };
 
 /** S-CRM-02 contact 360. What someone looked at or saved stays theirs: nobody else reads it. Relationships and important dates are release 2. */
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
@@ -313,30 +317,71 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
       {can("crm.contact.write") && <RecordFiles tenant={gallery.id} record="contact" id={contact.id} edit={!closed} />}
       <section className="card" aria-labelledby="consent">
         <h2 id="consent">Consent</h2>
-        {contact.consents.length === 0 ? (
-          <p className="hint">No consent recorded. Do not send marketing to this person.</p>
-        ) : (
-          <>
+        <p>
+          {(["email_marketing", "whatsapp_marketing"] as const).map((purpose) => (
+            <span key={purpose}>
+              News by {purpose === "email_marketing" ? "email" : "WhatsApp"}: <strong>{contact.news.includes(purpose) ? "yes" : "no, do not send any"}</strong>
+              <br />
+            </span>
+          ))}
+        </p>
+        {!closed && contact.news.length > 0 && (
           <p>
-            {(["email_marketing", "whatsapp_marketing"] as const).map((purpose) => (
-              <span key={purpose}>
-                News by {purpose === "email_marketing" ? "email" : "WhatsApp"}: <strong>{contact.consents.find((c) => c.purpose === purpose)?.action === "granted" ? "yes" : "no, do not send any"}</strong>
-                <br />
-              </span>
-            ))}
+            <Link href={`/app/contacts/news?id=${contact.id}`}>Send news</Link>
           </p>
+        )}
+        {contact.consents.length > 0 && (
           <ul>
             {contact.consents.map((c) => (
               <li key={c.at + c.purpose}>
                 {c.action === "granted" ? "Agreed" : "Withdrew agreement"}
                 {PURPOSES[c.purpose] ?? `: ${c.purpose}`}{" "}
                 <span className="hint">
-                  {c.notice_version}, {when(c.at)}
+                  {c.source in TOLD ? `told us ${TOLD[c.source]}` : c.notice_version}, {when(c.at)}
                 </span>
               </li>
             ))}
           </ul>
-          </>
+        )}
+        {canWrite && (
+          <details>
+            <summary>Note what they told you</summary>
+            <ActionForm action={noteConsent.bind(null, contact.id)}>
+              <div className="grid-3">
+                <div className="field">
+                  <label htmlFor="purpose">News by</label>
+                  <select id="purpose" name="purpose">
+                    <option value="email_marketing">Email</option>
+                    <option value="whatsapp_marketing">WhatsApp</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="agreed">They said</label>
+                  <select id="agreed" name="agreed" defaultValue={contact.has_account ? "no" : ""} required>
+                    {!contact.has_account && <option value="">Choose</option>}
+                    {!contact.has_account && <option value="yes">Yes, send it</option>}
+                    <option value="no">No, stop</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="how">How they told you</label>
+                  <select id="how" name="how">
+                    {Object.entries(TOLD).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label[0]!.toUpperCase() + label.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <button type="submit" className="button-quiet">
+                Note it
+              </button>
+            </ActionForm>
+            <p className="hint">
+              {contact.has_account ? "They have an account, so only they can say yes, on their privacy page. You can note a no." : "Note a yes only when they really said so: you may have to prove it. It stays in the history with your name in the log."}
+            </p>
+          </details>
         )}
       </section>
     </>

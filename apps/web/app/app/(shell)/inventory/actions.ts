@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "../../action-form";
-import { field, scaled, send } from "../../send";
+import { field, scaled, send, told } from "../../send";
 import { bulkBody, type BulkQuery } from "./bulk/change";
 
 function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
@@ -67,19 +67,12 @@ export async function applyBulk(query: BulkQuery, _: FormState): Promise<FormSta
 interface Several {
   results: { title: string; error: string | null }[];
 }
-/** "3 works moved. Dawn stays: It is with Asha." */
-function told({ results }: Several, done: string): FormState {
-  const stayed = results.filter((r) => r.error).map((r) => `${r.title} stays as it was: ${r.error}.`);
-  const good = results.length - stayed.length;
-  const text = [good > 0 && `${good} ${good === 1 ? "work" : "works"} ${done}.`, ...stayed].filter(Boolean).join(" ");
-  return good ? { saved: text } : { error: text };
-}
 
 export async function moveSeveral(ids: string[], _: FormState, form: FormData): Promise<FormState> {
   const res = await send<Several & { place: string }>("/v1/artworks/move", "POST", { ids, ...Object.fromEntries(["to_location_id", "reason", "day", "note"].map((name) => [name, field(form, name)])) });
   if (res.error) return { error: res.error };
   revalidatePath("/app/inventory", "layout");
-  return told(res.data!, `moved to ${res.data!.place}`);
+  return told(res.data!.results, "work", `moved to ${res.data!.place}`);
 }
 
 export async function addToShow(ids: string[], _: FormState, form: FormData): Promise<FormState> {
@@ -88,20 +81,20 @@ export async function addToShow(ids: string[], _: FormState, form: FormData): Pr
   if (res.error) return { error: res.error };
   revalidatePath("/app/shows", "layout");
   if (res.data!.results.every((r) => !r.error)) redirect(`/app/shows/${encodeURIComponent(show)}`);
-  return told(res.data!, "added");
+  return told(res.data!.results, "work", "added");
 }
 
-export async function saveView(query: string, _: FormState, form: FormData): Promise<FormState> {
-  const res = await send("/v1/saved-views", "POST", { name: field(form, "name"), query });
+export async function saveView(page: "inventory" | "contacts", query: string, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send("/v1/saved-views", "POST", { page, name: field(form, "name"), query });
   if (res.error) return { error: res.error };
-  revalidatePath("/app/inventory");
+  revalidatePath(`/app/${page}`);
   return { saved: "Saved. It is at the top of the page." };
 }
 
-export async function removeView(id: string, _: FormState): Promise<FormState> {
+export async function removeView(page: "inventory" | "contacts", id: string, _: FormState): Promise<FormState> {
   const res = await send(`/v1/saved-views/${id}`, "DELETE");
   if (res.error) return { error: res.error };
-  revalidatePath("/app/inventory");
+  revalidatePath(`/app/${page}`);
   return { saved: "Removed." };
 }
 

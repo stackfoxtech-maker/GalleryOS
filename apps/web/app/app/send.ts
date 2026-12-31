@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../lib/console";
+import type { FormState } from "./action-form";
 
 /** Calls the API in the current gallery, for server actions; a refusal becomes a message by the form. Steps that need a fresh sign-in ask for it, then return to the page. */
 export async function send<T>(path: string, method: string, body?: unknown): Promise<{ data?: T; error?: string }> {
@@ -27,4 +28,12 @@ export function scaled(form: FormData, name: string, factor: number, label: stri
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return `${label} must be a number`;
   return Math.round(n * factor);
+}
+
+/** What became of several rows: "3 works moved. Dawn stays as it was: It is with Asha." */
+export function told(results: { title: string; error: string | null }[], what: string, done: string): FormState {
+  const stayed = results.filter((r) => r.error).map((r) => `${r.title} stays as it was: ${r.error}.`);
+  const good = results.length - stayed.length;
+  const text = [good > 0 && `${good} ${good === 1 ? what : `${what}s`} ${done}.`, ...stayed].filter(Boolean).join(" ");
+  return good ? { saved: text } : { error: text };
 }

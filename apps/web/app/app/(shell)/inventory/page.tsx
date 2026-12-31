@@ -3,11 +3,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { api, getContext } from "../../../../lib/console";
 import { address, count, kept, without, type Query } from "../../../(public)/browse";
-import { ActionForm } from "../../action-form";
 import { CATEGORIES, STATUS_LABELS } from "./artwork-fields";
 import { COLUMNS, money, OWNERSHIP, upper, USUAL, where, type Row } from "./columns";
 import { Ticked } from "./ticked";
-import { removeView, saveView } from "./actions";
+import { SaveViews, viewLinks, type View } from "../saved-views";
 
 export const metadata: Metadata = { title: "Inventory · Gallery OS" };
 
@@ -32,7 +31,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const tenant = { tenant: gallery.id };
   const [{ works, total, more, counts }, views] = await Promise.all([
     api<{ works: Row[]; total: number; more: boolean; counts: Record<string, number> }>(address("/v1/artworks", { ...without(without(applied, "view"), "cols"), page: String(page) }), tenant),
-    api<{ id: string; name: string; query: string }[]>("/v1/saved-views", tenant),
+    api<View[]>("/v1/saved-views?page=inventory", tenant),
   ]);
   const now = new URLSearchParams(applied).toString();
   const canLabel = can("inventory.link.write") || can("inventory.location.write");
@@ -78,13 +77,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
       {views.length > 0 && (
         <nav aria-label="Saved views">
           <ul className="chips">
-            {views.map((v) => (
-              <li key={v.id}>
-                <Link href={`${HERE}?${v.query}`} aria-current={v.query === now ? "page" : undefined}>
-                  {v.name}
-                </Link>
-              </li>
-            ))}
+            {viewLinks("inventory", views, now)}
           </ul>
         </nav>
       )}
@@ -245,29 +238,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           {more && <Link href={address(HERE, { ...applied, page: String(page + 1) })}>More works</Link>}
         </p>
       )}
-      <details className="card">
-        <summary>Saved views</summary>
-        <ActionForm action={saveView.bind(null, now)}>
-          <div className="field">
-            <label htmlFor="view-name">Name for what you see now</label>
-            <input id="view-name" name="name" maxLength={40} required placeholder="Available in the store" aria-describedby="view-hint" />
-            <p id="view-hint" className="hint">
-              Keeps the search, the filters, the order and the columns. Only you see it. The same name replaces the old view.
-            </p>
-          </div>
-          <button type="submit">Save this view</button>
-        </ActionForm>
-        {views.map((v) => (
-          <ActionForm key={v.id} action={removeView.bind(null, v.id)}>
-            <p className="row-actions">
-              {v.name}
-              <button type="submit" className="button-quiet">
-                Remove<span className="visually-hidden"> {v.name}</span>
-              </button>
-            </p>
-          </ActionForm>
-        ))}
-      </details>
+      <SaveViews page="inventory" views={views} now={now} title="Saved views" example="Available in the store" hint="Keeps the search, the filters, the order and the columns." />
     </>
   );
 }

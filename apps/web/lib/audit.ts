@@ -35,6 +35,7 @@ const WORDS: Record<string, string> = {
   "file.add": "added a file to",
   "file.remove": "removed a file from",
   "artist.contact": "changed the contact of artist",
+  "contact.consent": "noted what they said about news from contact",
   "contact.follow_up": "set when to get back to contact",
   "artist.entry_add": "added to the CV of artist",
   "artist.entry_remove": "removed from the CV of artist",
