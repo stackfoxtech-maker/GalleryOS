@@ -1,4 +1,5 @@
 import { ACCESS, DAYS, type Place } from "../../../(public)/g/[slug]/gallery";
+import { PinField } from "./pin-field";
 
 const ZONES: [string, string][] = [
   ["Asia/Kolkata", "India"],
@@ -43,6 +44,7 @@ export function PlaceFields({ n, place }: { n: number; place?: Place & { id: str
         <label htmlFor={id("address")}>Address</label>
         <textarea id={id("address")} name={id("address")} defaultValue={place?.address ?? ""} maxLength={500} rows={3} />
       </div>
+      <PinField name={id("pin")} pin={place?.pin} />
       <fieldset className="field">
         <legend>Opening hours</legend>
         <p className="hint">Leave a day empty when you are closed.</p>

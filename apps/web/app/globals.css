@@ -502,6 +502,58 @@ form.row-actions > fieldset {
   background: #fff;
 }
 
+/* maps: the list on the same page says the same */
+.map-box {
+  position: relative;
+  margin-bottom: var(--s-4);
+}
+.map {
+  height: min(60vh, 480px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  isolation: isolate; /* its layers stay under our own */
+}
+.map-box > button {
+  position: absolute;
+  top: var(--s-3);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.leaflet-container .pin {
+  display: grid;
+  place-items: center;
+  background: #2448c8;
+  color: #fff;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  font: 700 var(--text-14) var(--font-ui);
+}
+.pin:focus-visible {
+  outline: 3px solid #111216;
+}
+.leaflet-container {
+  font: inherit;
+}
+.leaflet-container .leaflet-popup-content-wrapper,
+.leaflet-container .leaflet-popup-tip {
+  background: var(--surface);
+  color: var(--text);
+}
+.pin-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+  max-height: 200px;
+  overflow: auto;
+}
+.pin-list a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 /* public artwork page */
 .artwork {
   display: grid;

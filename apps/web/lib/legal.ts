@@ -73,7 +73,7 @@ export const DOCUMENTS: LegalDocument[] = [
     ["At the end", "The gallery can export its records. After it closes we delete them, except what the law tells us to keep."],
   ]),
   v1("sub-processors", "Sub-processor list", [
-    ["Suppliers that handle personal data for us", "- Supabase: database and sign-in, Mumbai\n- Railway: application server, Singapore\n- Vercel: website\n- Cloudinary: pictures\n- Amazon Web Services: sending email"],
+    ["Suppliers that handle personal data for us", "- Supabase: database and sign-in, Mumbai\n- Railway: application server, Singapore\n- Vercel: website\n- Cloudinary: pictures\n- Our map provider: the pictures of a map, when you open one\n- Amazon Web Services: sending email"],
     ["Chosen by the gallery", "- Razorpay: payment links, on the gallery's own account"],
   ]),
 ];

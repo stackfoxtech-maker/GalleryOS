@@ -2,6 +2,7 @@ import { Controller, Get, Header, Param, Query } from "@nestjs/common";
 import { oneOf, text } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import { CATEGORIES } from "../inventory/artworks.service.js";
+import { parseArea } from "../presence/pin.js";
 import { pageNumber } from "../presence/presence.controller.js";
 import { DiscoveryService, GALLERY_SORTS, ORIENTATIONS, PRICE_BANDS, SIZES, SORTS } from "./discovery.service.js";
 
@@ -50,6 +51,8 @@ export class DiscoveryController {
       verified: q.verified === "1",
       open: q.open === "1",
       step_free: q.step_free === "1",
+      area: parseArea(q.area),
+      map: q.map === "1",
       sort: oneOf("sort", q.sort, GALLERY_SORTS, "recommended"),
       page: pageNumber(q.page),
     });

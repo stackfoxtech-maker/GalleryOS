@@ -4,13 +4,14 @@ import { Db, type Tx } from "../db/db.service.js";
 import { cityOf } from "../discovery/words.js";
 import { CARD, card, picture } from "../presence/cards.js";
 import { openStatus } from "../presence/hours.js";
+import type { Pin } from "../presence/pin.js";
 import type { Place } from "../presence/public.service.js";
 
 const PAGE = 24;
 const SOON = 14; // days before the end that count as closing soon
 
 /** What a card of a show needs from listed_shows (as `s`). */
-export const SHOW = `s.slug, s.title, s.gallery_slug, s.gallery_name, s.verification_level, s.city, s.place->>'name' AS place_name, s.place->>'timezone' AS timezone,
+export const SHOW = `s.slug, s.title, s.gallery_slug, s.gallery_name, s.verification_level, s.city, s.place->>'name' AS place_name, s.place->>'timezone' AS timezone, s.place->'pin' AS pin,
   s.starts_on::text, s.ends_on::text, s.opening_at, s.state, s.image_key, s.image_alt, s.ends_on - s.today AS days_left, s.opens_today`;
 
 /** One show in a public list. Days are the venue's own; the opening is an instant with the venue's time zone beside it. */
@@ -21,6 +22,7 @@ export const showCard = (s: Record<string, any>) => ({
   city: s.city,
   place: s.place_name,
   timezone: s.timezone,
+  pin: (s.pin ?? null) as Pin | null,
   starts_on: s.starts_on,
   ends_on: s.ends_on,
   opening_at: s.opening_at,
@@ -75,7 +77,7 @@ export class PublicShowsService {
         curator: s.curator,
         statement: s.statement,
         credits: s.credits,
-        venue: { name: place.name, address: place.address, city: place.city, status: s.state === "open" ? openStatus(s.place) : null },
+        venue: { name: place.name, address: place.address, city: place.city, pin: place.pin ?? null, status: s.state === "open" ? openStatus(s.place) : null },
         works_shown: s.works_shown,
         works_from: s.works_from,
         works: works.map(card),

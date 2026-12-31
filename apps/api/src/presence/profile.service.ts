@@ -8,6 +8,7 @@ import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { uploadForm, verifyUpload } from "../inventory/cloudinary.js";
 import { picture } from "./cards.js";
+import type { Pin } from "./pin.js";
 import { galleryPage, type Place } from "./public.service.js";
 
 export const ACCESS = ["step_free", "lift", "accessible_toilet", "seating", "parking", "large_print"] as const;
@@ -34,7 +35,7 @@ export interface ProfileInput {
 interface Pending {
   name?: string;
   city?: string | null;
-  places?: Record<string, { address: string | null; city: string | null }>;
+  places?: Record<string, { address: string | null; city: string | null; pin?: Pin | null }>;
 }
 
 const EDIT = `id, slug, name, city, state, verification_level, about, phone, email, website, whatsapp, instagram, also_known, specialisms, by_appointment,
@@ -47,7 +48,7 @@ export function withPending<T extends { name: string; city: string | null; place
   return { ...p, ...rest, places: p.places.map((l) => ({ ...l, ...places[l.id] })) };
 }
 
-/** Splits an edit to a public profile into what is stored now and what waits. A new place waits with its address. */
+/** Splits an edit to a public profile into what is stored now and what waits. A new place waits with its address, and a pin with the address it belongs to. */
 export function splitSensitive(live: { name: string; city: string | null; places: Place[] }, next: { name: string; city: string | null; places: Place[] }) {
   const pending: Pending = {};
   if (next.name !== live.name) pending.name = next.name;
@@ -57,8 +58,8 @@ export function splitSensitive(live: { name: string; city: string | null; places
     const was = live.places.find((o) => o.id === l.id);
     if (was && was.address === l.address && was.city === l.city) return l;
     if (!was && !l.address) return l;
-    waiting[l.id] = { address: l.address, city: l.city };
-    return { ...l, address: was?.address ?? null, city: was?.city ?? null };
+    waiting[l.id] = { address: l.address, city: l.city, pin: l.pin ?? null };
+    return { ...l, address: was?.address ?? null, city: was?.city ?? null, pin: was?.pin ?? null };
   });
   if (Object.keys(waiting).length) pending.places = waiting;
   return { name: live.name, city: live.city, places, pending: Object.keys(pending).length ? pending : null };

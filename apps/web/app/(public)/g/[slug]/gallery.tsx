@@ -1,5 +1,7 @@
 import { cache } from "react";
+import { MAP_TILES, type Pin } from "../../../../lib/map";
 import { jsonLd, paragraphs, publicApi, whatsapp } from "../../../../lib/public";
+import { PinMap } from "../../../pin-map";
 import { FollowButton } from "../../follow";
 import { WorkGrid, type Work } from "../../work-card";
 
@@ -30,6 +32,7 @@ export interface Place {
   hours: Partial<Record<Day, [string, string]>>;
   closed: { from: string; to: string; reason: string | null }[];
   access: string[];
+  pin?: Pin | null;
 }
 
 export interface Gallery {
@@ -56,7 +59,8 @@ export interface Gallery {
 
 export const loadGallery = cache((slug: string) => publicApi<Gallery>(`/galleries/${encodeURIComponent(slug)}`));
 
-export const directions = (p: Pick<Place, "address" | "city">) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [p.address, p.city].filter(Boolean).join(", ") })}`;
+/** To the pin where there is one: an Indian address alone often leads to the wrong street. */
+export const directions = (p: Pick<Place, "address" | "city" | "pin">) => `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: p.pin ? `${p.pin.lat},${p.pin.lng}` : [p.address, p.city].filter(Boolean).join(", ") })}`;
 const date = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const languages = new Intl.DisplayNames(["en-IN"], { type: "language" });
 
@@ -132,6 +136,7 @@ export function Visit({ gallery: g }: { gallery: Gallery }) {
   if (g.email) contacts.push(["Email", `mailto:${g.email}`, g.email]);
   if (g.website) contacts.push(["Website", g.website, g.website.replace(/^https?:\/\/(www\.)?|\/$/g, "")]);
   if (g.instagram) contacts.push(["Instagram", `https://www.instagram.com/${g.instagram}/`, `@${g.instagram}`]);
+  const pinned = g.places.flatMap((p) => (p.pin ? [{ ...p.pin, title: p.name ?? g.name, href: directions(p), lines: [p.address, "Press the name for directions"] }] : []));
   return (
     <section aria-labelledby="visit" className="stack">
       <h2 id="visit">Visit</h2>
@@ -175,6 +180,7 @@ export function Visit({ gallery: g }: { gallery: Gallery }) {
           </div>
         ))}
       </div>
+      {MAP_TILES && pinned.length > 0 && <PinMap pins={pinned} label={`Map of ${g.name}`} tap />}
       {(contacts.length > 0 || g.languages.length > 0) && (
         <dl className="facts">
           {contacts.map(([label, href, text]) => (
@@ -205,6 +211,7 @@ export function GalleryJsonLd({ gallery: g }: { gallery: Gallery }) {
     "@type": "ArtGallery",
     name: p.name && p.name !== g.name ? `${g.name}, ${p.name}` : g.name,
     address: { "@type": "PostalAddress", streetAddress: p.address, ...(p.city && { addressLocality: p.city }) },
+    ...(p.pin && { geo: { "@type": "GeoCoordinates", latitude: p.pin.lat, longitude: p.pin.lng } }),
     openingHoursSpecification: DAYS.filter(([d]) => p.hours[d]).map(([d, label]) => ({ "@type": "OpeningHoursSpecification", dayOfWeek: label, opens: p.hours[d]![0], closes: p.hours[d]![1] })),
   }));
   const data = {

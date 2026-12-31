@@ -15,6 +15,7 @@ function places(form: FormData) {
       remove: get("remove") === "yes",
       name: get("name"),
       address: get("address"),
+      pin: get("pin"),
       city: get("city"),
       timezone: get("timezone"),
       hours: Object.fromEntries(DAYS.map(([day]) => [day, [get(`${day}_open`), get(`${day}_close`)]])),

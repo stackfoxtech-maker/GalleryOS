@@ -5,6 +5,7 @@ import { Db, type Tx } from "../db/db.service.js";
 import { SHOW, showCard, showsWhere } from "../exhibitions/public-shows.service.js";
 import { CARD, card, picture } from "../presence/cards.js";
 import { openStatus } from "../presence/hours.js";
+import type { Area } from "../presence/pin.js";
 import type { Place } from "../presence/public.service.js";
 import { due, FIRST, HERO_MAX, MODULES, order, type Layout, type ModuleId, type Ref, type Slide } from "./layout.js";
 import { rail } from "./rails.js";
@@ -45,6 +46,10 @@ export interface GalleryFilter {
   verified: boolean;
   open: boolean;
   step_free: boolean;
+  /** Only galleries with a place in this part of the map. */
+  area: Area | null;
+  /** Also give the pin of every match, not only of this page. */
+  map: boolean;
   sort: (typeof GALLERY_SORTS)[number];
   page: number;
 }
@@ -110,6 +115,12 @@ export const galleryCard = (g: Record<string, any>) => ({
   status: g.by_appointment ? { open: false, text: "By appointment" } : firstOpen(g.places),
 });
 
+/** The places of a gallery that the map can show. */
+const pinsOf = (g: Record<string, any>, area: Area | null) =>
+  (g.places as Place[]).flatMap(({ name, address, pin }) =>
+    address && pin && (!area || (pin.lat >= area[0] && pin.lng >= area[1] && pin.lat <= area[2] && pin.lng <= area[3])) ? [{ ...pin, place: name }] : [],
+  );
+
 /** Open when any of its places is; otherwise what the first one says. */
 function firstOpen(places: Place[]) {
   const all = places.filter((l) => l.address).map((l) => openStatus(l));
@@ -169,13 +180,17 @@ export class DiscoveryService {
         WHERE ($1::text IS NULL OR name ILIKE $1 OR ${SOUNDS("$6")} OR EXISTS (SELECT 1 FROM unnest(specialisms) s WHERE s ILIKE $1)) AND ($2::text IS NULL OR lower(city) = lower($2))
           AND ($3::text IS NULL OR $3 = ANY (specialisms)) AND (NOT $4 OR verification_level >= 2)
           AND (NOT $5 OR EXISTS (SELECT 1 FROM jsonb_array_elements(places) l WHERE l->'access' ? 'step_free'))
+          AND ($7::float8[] IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(places) l WHERE l->>'address' <> ''
+            AND (l->'pin'->>'lat')::float8 BETWEEN $7[1] AND $7[3] AND (l->'pin'->>'lng')::float8 BETWEEN $7[2] AND $7[4]))
         ORDER BY ${f.sort === "name" ? "lower(name)" : "quality_score DESC, lower(name)"}, id LIMIT 2000`,
-      [f.q && like(f.q), f.city && cityOf(f.city), f.specialism, f.verified, f.step_free, f.q],
+      [f.q && like(f.q), f.city && cityOf(f.city), f.specialism, f.verified, f.step_free, f.q, f.area],
     );
     // "Open now" depends on each place's own clock and holidays, so it is decided here.
     // shortcut: every match is read for each page; store the next change of state when a city passes 2,000 galleries.
-    const all = rows.map(galleryCard).filter((g) => !f.open || g.status?.open);
-    return { galleries: all.slice((f.page - 1) * PAGE, f.page * PAGE), total: all.length, more: all.length > f.page * PAGE, ...(await this.places(tx)) };
+    // shortcut: no spatial index (PostGIS) either; it is worth it when places are looked up without reading every match.
+    const all = rows.map((row) => ({ row, item: galleryCard(row) })).filter((g) => !f.open || g.item.status?.open);
+    const pins = f.map ? { pins: all.flatMap(({ row, item }) => pinsOf(row, f.area).map((p) => ({ ...p, slug: item.slug, name: item.name, status: item.status?.text ?? null }))) } : {};
+    return { galleries: all.slice((f.page - 1) * PAGE, f.page * PAGE).map((g) => g.item), total: all.length, more: all.length > f.page * PAGE, ...pins, ...(await this.places(tx)) };
   }
 
   /** The cities and specialisms there are, with how many galleries; the directory's choices and landing pages. */
@@ -192,7 +207,7 @@ export class DiscoveryService {
       const { cities, specialisms } = await this.places(tx);
       const city = cities.find((c) => c.slug === citySlug)?.name;
       const specialism = specialismSlug ? specialisms.find((s) => s.slug === specialismSlug)?.name : null;
-      const found = city && specialism !== undefined ? await this.findGalleries(tx, { q: null, city, specialism, verified: false, open: false, step_free: false, sort: "recommended", page }) : null;
+      const found = city && specialism !== undefined ? await this.findGalleries(tx, { q: null, city, specialism, verified: false, open: false, step_free: false, area: null, map: false, sort: "recommended", page }) : null;
       if (!found || found.total < 3) throw new Problem(404, "not_found", "Not found");
       return { city, specialism, ...found };
     });

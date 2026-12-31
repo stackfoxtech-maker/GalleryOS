@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
+import { parsePin } from "./pin.js";
 import { calendarDay, email, int, list, oneOf, phone, text, timezone, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
@@ -40,6 +41,7 @@ function place(l: Record<string, unknown>): ProfileInput["places"][number] {
     id: l.id ? uuid("place id", l.id) : null,
     name: text("place name", l.name, 100),
     address: text("address", l.address, 500),
+    pin: parsePin(l.pin),
     city: text("place city", l.city, 80),
     timezone: timezone("timezone", l.timezone),
     hours,

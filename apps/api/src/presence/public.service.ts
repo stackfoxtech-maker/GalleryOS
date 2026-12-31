@@ -4,6 +4,7 @@ import { Db, type Tx } from "../db/db.service.js";
 import { showsWhere } from "../exhibitions/public-shows.service.js";
 import { CARD, card, picture } from "./cards.js";
 import { openStatus, type Opening } from "./hours.js";
+import type { Pin } from "./pin.js";
 
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const PAGE = 24;
@@ -18,6 +19,8 @@ export interface Place extends Opening {
   address: string | null;
   city: string | null;
   access: string[];
+  /** Not there on places saved before there was a map. */
+  pin?: Pin | null;
 }
 
 /**

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Pin } from "../../lib/map";
 
 export interface ShowItem {
   slug: string;
@@ -8,6 +9,7 @@ export interface ShowItem {
   place: string | null;
   /** The venue's; its days and times are always shown in it (S-PUB-08). */
   timezone: string;
+  pin: Pin | null;
   starts_on: string;
   ends_on: string;
   opening_at: string | null;
