@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { ownOnly, requirePermission } from "../access/access.js";
+import { hasPermission, ownOnly, requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
@@ -34,9 +34,14 @@ export async function checkContact(tx: Tx, id: string): Promise<void> {
   if (!rowCount) throw new Problem(400, "invalid_request", "The request is not valid", "contact_id is not one of your contacts");
 }
 
+/** As InvoicesService.reader, for deciding what to show. */
+const seesInvoices = async (tx: Tx) => (await hasPermission(tx, "sales.invoice.draft")) || hasPermission(tx, "finance.report.read");
+
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const ERASED = new Problem(409, "erasure_requested", "This person took their details back", "The record can no longer be changed");
-const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interests, c.budget_band, c.advisor_id";
+const FIELDS = "c.id, c.full_name, c.email, c.phone, c.types, c.tags, c.interests, c.budget_band, c.advisor_id, c.follow_up_on::text, c.follow_up_note";
+/** This contact and the ones merged into it, which keep the documents issued to them. */
+const PERSON = "(SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)";
 const digits = (column: string) => `right(regexp_replace(${column}, '\\D', '', 'g'), 10)`;
 
 /** Staff who can answer collectors, so may be a contact's advisor. */
@@ -68,14 +73,14 @@ const values = (i: ContactInput) => [i.full_name, i.email, i.phone, i.types, i.t
 
 /**
  * S-CRM-01 contacts and S-CRM-02 contact 360.
- * shortcut: no import, export (needs approvals, S-DSH-05), segments, relationships, important dates, PAN or
- * follow-up tasks yet, and the last save wins when two people edit one contact.
+ * shortcut: no segments, relationships (CRM-012), important dates (CRM-020) or tasks (CRM-015), which are release 2;
+ * a PAN is asked for on the invoice that needs it, and the last save wins when two people edit one contact.
  */
 @Injectable()
 export class ContactsService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { q: string | null; type: string | null; before: string | null }) {
+  list(actor: Actor, filter: { q: string | null; type: string | null; due: boolean; before: string | null }) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.read");
       const own = await ownOnly(tx, "crm.contact.read");
@@ -89,11 +94,13 @@ export class ContactsService {
             AND ($2::text IS NULL OR c.full_name ILIKE '%' || $2 || '%' OR c.email ILIKE '%' || $2 || '%' OR c.phone LIKE '%' || $2 || '%'
                  OR lower($2) = ANY (c.tags) OR lower($2) = ANY (c.interests))
             AND ($3::text IS NULL OR $3 = ANY (c.types)) AND ($4::uuid IS NULL OR c.id < $4)
-          ORDER BY c.id DESC LIMIT 51`,
-        [own, filter.q, filter.type, filter.before],
+            AND (NOT $5::boolean OR c.follow_up_on <= (now() AT TIME ZONE 'Asia/Kolkata')::date)
+          ORDER BY CASE WHEN $5 THEN c.follow_up_on END, c.id DESC LIMIT 51`,
+        [own, filter.q, filter.type, filter.before, filter.due],
       );
       const page = rows.slice(0, 50);
-      return { contacts: page, next: rows.length > 50 ? page.at(-1)!.id : null };
+      // The longest overdue come first, and the rest move up as those are done, so that list has no second page.
+      return { contacts: page, next: rows.length > 50 && !filter.due ? page.at(-1)!.id : null, more: rows.length > 50 };
     });
   }
 
@@ -134,11 +141,12 @@ export class ContactsService {
     });
   }
 
-  /** Everything that happened with this person, newest first. shortcut: the last 100 entries. */
+  /** Everything that happened with this person, newest first; offers and invoices only for those who may open them. shortcut: the last 100 entries. */
   timeline(actor: Actor, id: string) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "crm.contact.read");
       await find(tx, id);
+      const [offers, invoices] = [await hasPermission(tx, "sales.offer.write"), await seesInvoices(tx)];
       const { rows } = await tx.query(
         `SELECT * FROM (
            SELECT e.id, 'enquiry' AS kind, e.created_at AS at, e.message AS body, a.title AS artwork, a.id AS artwork_id, NULL AS by
@@ -157,22 +165,65 @@ export class ContactsService {
            UNION ALL
            SELECT m.id, 'offer_' || m.kind || CASE WHEN m.from_gallery THEN '_ours' ELSE '' END, m.created_at,
                   o.currency || ' ' || to_char(m.amount_minor / 100.0, 'FM999999999999990.00') || coalesce(E'\n' || m.note, ''), a.title, a.id, u.display_name
-             FROM offer_moves m JOIN offers o ON o.id = m.offer_id JOIN artworks a ON a.id = o.artwork_id LEFT JOIN users u ON u.id = m.user_id WHERE o.contact_id = $1
+             FROM offer_moves m JOIN offers o ON o.id = m.offer_id JOIN artworks a ON a.id = o.artwork_id LEFT JOIN users u ON u.id = m.user_id WHERE $2::boolean AND o.contact_id = $1
            UNION ALL
            SELECT i.id, i.kind, i.issued_at, i.number, NULL, NULL, NULL
-             FROM invoices i WHERE i.status <> 'draft' AND i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
+             FROM invoices i WHERE $3::boolean AND i.status <> 'draft' AND i.contact_id IN ${PERSON}
            UNION ALL
            SELECT p.id, 'document', p.created_at, p.title, NULL, NULL, u.display_name
-             FROM publications p JOIN users u ON u.id = p.created_by WHERE p.sent_to IS NOT NULL AND p.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
+             FROM publications p JOIN users u ON u.id = p.created_by WHERE p.sent_to IS NOT NULL AND p.contact_id IN ${PERSON}
            UNION ALL
            SELECT m.id, m.kind, m.created_at, to_char(m.amount / 100.0, 'FM"₹"999999999999990.00') || ', ' || i.number, NULL, NULL, NULL
              FROM (SELECT id, 'payment' AS kind, created_at, amount_minor AS amount, invoice_id FROM payments WHERE status IN ('captured','refunded')
                    UNION ALL SELECT r.id, 'refund', r.created_at, r.amount_minor, p.invoice_id FROM refunds r JOIN payments p ON p.id = r.payment_id) m
-             JOIN invoices i ON i.id = m.invoice_id WHERE i.contact_id IN (SELECT id FROM contacts WHERE id = $1 OR merged_into = $1)
+             JOIN invoices i ON i.id = m.invoice_id WHERE $3::boolean AND i.contact_id IN ${PERSON}
          ) t ORDER BY at DESC, id DESC LIMIT 100`,
-        [id],
+        [id, offers, invoices],
       );
       return { entries: rows };
+    });
+  }
+
+  /** What they bought, and the works they asked about, held, made an offer on or wait for. Amounts only for those who see invoices. */
+  works(actor: Actor, id: string) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "crm.contact.read");
+      await find(tx, id);
+      const money = await seesInvoices(tx);
+      const sold = `i.kind = 'tax_invoice' AND i.status NOT IN ('draft','cancelled') AND i.contact_id IN ${PERSON}`;
+      const { rows: bought } = await tx.query(
+        `SELECT l.id, a.id AS artwork_id, a.title, r.name AS artist, i.id AS invoice_id, i.number, i.issued_at,
+                CASE WHEN $2::boolean THEN l.taxable_minor + l.cgst_minor + l.sgst_minor + l.igst_minor END AS total_minor
+           FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id JOIN artworks a ON a.id = l.artwork_id JOIN artists r ON r.id = a.artist_id
+          WHERE ${sold} ORDER BY i.issued_at DESC, l.id LIMIT 100`,
+        [id, money],
+      );
+      const { rows: interested } = await tx.query(
+        `SELECT a.id, a.title, r.name AS artist, a.status, array_agg(DISTINCT t.how ORDER BY t.how) AS how, max(t.at) AS at
+           FROM (SELECT artwork_id, 'asked' AS how, created_at AS at FROM enquiries WHERE contact_id IN ${PERSON}
+                 UNION ALL SELECT e.artwork_id, 'held', h.created_at FROM holds h JOIN editions e ON e.id = h.edition_id WHERE h.contact_id IN ${PERSON}
+                 UNION ALL SELECT artwork_id, 'offered', created_at FROM offers WHERE contact_id IN ${PERSON}
+                 UNION ALL SELECT artwork_id, 'waiting', created_at FROM waitlist WHERE contact_id IN ${PERSON}) t
+           JOIN artworks a ON a.id = t.artwork_id JOIN artists r ON r.id = a.artist_id
+          WHERE NOT EXISTS (SELECT 1 FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id WHERE l.artwork_id = a.id AND ${sold})
+          GROUP BY a.id, r.name ORDER BY max(t.at) DESC, a.id LIMIT 50`,
+        [id],
+      );
+      const spent = money
+        ? (await tx.query(`SELECT coalesce(sum(i.total_minor), 0)::bigint AS total_minor, count(*)::int AS invoices, max(i.issued_at) AS last_at FROM invoices i WHERE ${sold}`, [id])).rows[0]
+        : null;
+      return { bought, interested, spent };
+    });
+  }
+
+  /** When to get back to them, and why. Null once it is done. */
+  followUp(actor: Actor, id: string, on: string | null, note: string | null) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "crm.contact.write");
+      if ((await find(tx, id, true)).merged_into) throw NOT_FOUND;
+      await tx.query("UPDATE contacts SET follow_up_on = $2, follow_up_note = $3 WHERE id = $1", [id, on, on && note]);
+      await audit(tx, "contact.follow_up", "contact", id, { on, note: on && note });
+      return { id };
     });
   }
 
@@ -247,6 +298,12 @@ export class ContactsService {
       await tx.query("UPDATE invoices SET contact_id = $1 WHERE contact_id = $2 AND status = 'draft'", [id, from]);
       await tx.query("UPDATE consignments SET contact_id = $1 WHERE contact_id = $2 AND status = 'draft'", [id, from]);
       await tx.query("UPDATE contacts SET tax_id_enc = o.tax_id_enc FROM contacts o WHERE contacts.id = $1 AND o.id = $2 AND contacts.tax_id_enc IS NULL", [id, from]);
+      // The sooner of two follow-ups, with both notes.
+      await tx.query(
+        `UPDATE contacts c SET follow_up_on = least(c.follow_up_on, o.follow_up_on), follow_up_note = nullif(left(concat_ws('; ', c.follow_up_note, o.follow_up_note), 500), '')
+           FROM contacts o WHERE c.id = $1 AND o.id = $2 AND o.follow_up_on IS NOT NULL`,
+        [id, from],
+      );
       await tx.query("UPDATE contacts SET merged_into = $1 WHERE id = $2 OR merged_into = $2", [id, from]);
       if (gone.user_id && !kept.user_id) {
         await tx.query("UPDATE contacts SET user_id = NULL WHERE id = $1", [from]);

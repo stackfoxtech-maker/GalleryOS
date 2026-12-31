@@ -39,6 +39,14 @@ export async function logActivity(id: string, _: FormState, form: FormData): Pro
   return { saved: "Added to the timeline." };
 }
 
+/** With `done`, clears it. */
+export async function setFollowUp(id: string, done: boolean, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send(`/v1/contacts/${id}/follow-up`, "PUT", done ? {} : { on: field(form, "on"), note: field(form, "note") });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app", "layout");
+  return { saved: done ? "Done. Set another date if there is more to do." : "Saved." };
+}
+
 /** Merges `from` into `id`. For each field the form says which of the two to keep; types, tags and interests are joined. */
 export async function mergeContacts(id: string, from: string, _: FormState, form: FormData): Promise<FormState> {
   const [kept, other] = await Promise.all([send<Contact>(`/v1/contacts/${id}`, "GET"), send<Contact>(`/v1/contacts/${from}`, "GET")]);

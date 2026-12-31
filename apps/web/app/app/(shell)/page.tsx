@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { api, getContext } from "../../../lib/console";
 import { LABELS, type Label } from "../../../lib/moderation";
-import { money } from "./invoices/invoice";
+import { day, money } from "./invoices/invoice";
 import type { Due } from "./payments/payment";
 import type { PayeeRow } from "./payouts/page";
 import type { Approval } from "./approvals/page";
 import type { Hold } from "./holds/hold-table";
 import type { Offer } from "./offers/offer";
+import type { Contact } from "./contacts/contact-fields";
 import { when, type Enquiry } from "./inbox/enquiry";
 
 export const metadata: Metadata = { title: "Dashboard · Gallery OS" };
@@ -27,7 +28,7 @@ interface Limit {
 export default async function DashboardPage() {
   const { user, gallery } = await getContext();
   const can = (key: string) => gallery?.permissions.includes(key) ?? false;
-  const [settings, access, works, enquiries, held, offers, tax, due, asked, payouts, limits] = await Promise.all([
+  const [settings, access, works, enquiries, held, offers, tax, due, asked, payouts, limits, back] = await Promise.all([
     can("settings.org.write") ? api<{ missing: string[] }>("/v1/settings", { tenant: gallery!.id }) : null,
     can("settings.access.manage")
       ? api<{ members: unknown[]; invitations: unknown[] }>("/v1/members", { tenant: gallery!.id })
@@ -45,6 +46,7 @@ export default async function DashboardPage() {
     can("approvals.decide") ? api<{ approvals: Approval[] }>("/v1/approvals", { tenant: gallery!.id }) : null,
     can("finance.payout.prepare") || can("finance.payout.release") ? api<{ payees: PayeeRow[] }>("/v1/payouts", { tenant: gallery!.id }) : null,
     can("marketing.post.publish") ? api<Limit[]>("/v1/decisions", { tenant: gallery!.id }) : null,
+    can("crm.contact.read") ? api<{ contacts: Contact[]; more: boolean }>("/v1/contacts?due=1", { tenant: gallery!.id }) : null,
   ]);
   const ending = held?.holds.filter((h) => Date.parse(h.until) - Date.now() < 86_400_000) ?? [];
   const toAnswer = offers?.offers.filter((o) => !o.from_gallery) ?? [];
@@ -107,6 +109,24 @@ export default async function DashboardPage() {
           )}
           <p>
             <Link href="/app/inbox">Open the inbox</Link>
+          </p>
+        </section>
+      )}
+      {back && back.contacts.length > 0 && (
+        <section className="card" aria-labelledby="get-back">
+          <h2 id="get-back">
+            People to get back to: {back.contacts.length}
+            {back.more && "+"}
+          </h2>
+          <ul>
+            {back.contacts.slice(0, 5).map((c) => (
+              <li key={c.id}>
+                <Link href={`/app/contacts/${c.id}`}>{c.full_name}</Link> {c.follow_up_note} <span className="hint">· {day(c.follow_up_on!)}</span>
+              </li>
+            ))}
+          </ul>
+          <p>
+            <Link href="/app/contacts?due=1">See everyone to get back to</Link>
           </p>
         </section>
       )}

@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
+import { STATUS_LABELS } from "../../inventory/artwork-fields";
+import { day, money } from "../../invoices/invoice";
 import { RecordFiles } from "../../files/record-files";
 import { when } from "../../inbox/enquiry";
-import { logActivity, saveContact } from "../actions";
+import { logActivity, saveContact, setFollowUp } from "../actions";
 import { ContactFields, TYPES, type Advisor, type Contact } from "../contact-fields";
 
 export const metadata: Metadata = { title: "Contact · Gallery OS" };
@@ -30,6 +32,15 @@ interface Entry {
   artwork_id: string | null;
   by: string | null;
 }
+
+interface Works {
+  bought: { id: string; artwork_id: string; title: string; artist: string; invoice_id: string; number: string; issued_at: string; total_minor: number | null }[];
+  interested: { id: string; title: string; artist: string; status: string; how: (keyof typeof HOW)[]; at: string }[];
+  /** Null for people who may not see invoices. */
+  spent: { total_minor: number; invoices: number; last_at: string | null } | null;
+}
+
+const HOW = { asked: "asked about it", held: "had it on hold", offered: "made or got an offer", waiting: "on the waitlist" };
 
 const KINDS: Record<Entry["kind"], string> = {
   enquiry: "Enquired",
@@ -65,7 +76,7 @@ const PURPOSES: Record<string, string> = {
   whatsapp_marketing: " to news from the gallery by WhatsApp",
 };
 
-/** S-CRM-02 contact 360. shortcut: no views, owned works, relationships, important dates or PAN yet. */
+/** S-CRM-02 contact 360. What someone looked at or saved stays theirs: nobody else reads it. Relationships and important dates are release 2. */
 export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
   const id = encodeURIComponent((await params).id);
   const { gallery } = await getContext();
@@ -82,8 +93,10 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
   if (contact.merged_into) redirect(`/app/contacts/${contact.merged_into}`);
   const closed = contact.erasure_requested_at !== null;
   const canWrite = can("crm.contact.write") && !closed;
-  const [{ entries }, advisors] = await Promise.all([
+  const sends = can("catalogue.publication.write") && !closed;
+  const [{ entries }, works, advisors] = await Promise.all([
     api<{ entries: Entry[] }>(`/v1/contacts/${id}/timeline`, tenant),
+    api<Works>(`/v1/contacts/${id}/works`, tenant),
     canWrite ? api<Advisor[]>("/v1/contacts/advisors", tenant) : [],
   ]);
 
@@ -146,6 +159,36 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
         </section>
       )}
       {canWrite && (
+        <section className="card" aria-labelledby="follow-up">
+          <h2 id="follow-up">{contact.follow_up_on ? `Get back to them on ${day(contact.follow_up_on)}` : "Get back to them"}</h2>
+          {contact.follow_up_note && <p className="lines">{contact.follow_up_note}</p>}
+          {contact.follow_up_on && (
+            <ActionForm action={setFollowUp.bind(null, contact.id, true)}>
+              <button type="submit">Done</button>
+            </ActionForm>
+          )}
+          <details open={!contact.follow_up_on}>
+            <summary>{contact.follow_up_on ? "Change the date" : "Set a date"}</summary>
+            <ActionForm key={contact.follow_up_on} action={setFollowUp.bind(null, contact.id, false)}>
+              <div className="grid-3">
+                <div className="field">
+                  <label htmlFor="on">Date</label>
+                  <input id="on" name="on" type="date" defaultValue={contact.follow_up_on ?? ""} required />
+                </div>
+                <div className="field">
+                  <label htmlFor="note">About</label>
+                  <input id="note" name="note" defaultValue={contact.follow_up_note ?? ""} maxLength={500} />
+                </div>
+              </div>
+              <button type="submit" className="button-quiet">
+                Save the date
+              </button>
+            </ActionForm>
+          </details>
+          <p className="hint">On the day, they show on the dashboard and under Contacts to get back to.</p>
+        </section>
+      )}
+      {canWrite && (
         <section className="card" aria-labelledby="log">
           <h2 id="log">Log a note, call or visit</h2>
           <ActionForm action={logActivity.bind(null, contact.id)}>
@@ -196,6 +239,67 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
             </li>
           ))}
         </ol>
+      </section>
+      <section className="card" aria-labelledby="bought">
+        <h2 id="bought">Bought</h2>
+        {works.spent && works.spent.invoices > 0 && (
+          <p>
+            <strong>{money(works.spent.total_minor)}</strong> with tax, on {works.spent.invoices === 1 ? "1 invoice" : `${works.spent.invoices} invoices`}, the last on {day(works.spent.last_at!)}.
+          </p>
+        )}
+        {works.bought.length === 0 ? (
+          <p className="hint">No works yet.</p>
+        ) : (
+          <ul>
+            {works.bought.map((w) => (
+              <li key={w.id}>
+                <Link href={`/app/inventory/${w.artwork_id}`}>{w.title}</Link> by {w.artist}{" "}
+                <span className="hint">
+                  {day(w.issued_at)}
+                  {w.total_minor !== null && (
+                    <>
+                      , {money(w.total_minor)}, <Link href={`/app/invoices/${w.invoice_id}`}>{w.number}</Link>
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="card" aria-labelledby="interested">
+        <h2 id="interested">Interested in</h2>
+        {works.interested.length === 0 ? (
+          <p className="hint">Works they ask about, hold, make an offer on or wait for show here.</p>
+        ) : (
+          <form action="/app/catalogue/quick">
+            <input type="hidden" name="contact" value={contact.id} />
+            <ul className={sends ? "plain-list" : undefined}>
+              {works.interested.map((w) => (
+                <li key={w.id} className={sends ? "pick" : undefined} style={{ alignItems: "center" }}>
+                  {sends && <input type="checkbox" name="id" value={w.id} aria-label={`Send ${w.title}`} />}
+                  <span>
+                    <Link href={`/app/inventory/${w.id}`}>{w.title}</Link> by {w.artist}{" "}
+                    <span className="hint">
+                      {STATUS_LABELS[w.status]} · {w.how.map((h) => HOW[h]).join(", ")}
+                    </span>
+                    {can("sales.offer.write") && !closed && ["available", "on_hold", "reserved"].includes(w.status) && (
+                      <>
+                        {" "}
+                        · <Link href={`/app/offers/new?artwork=${w.id}&contact=${contact.id}`}>Add an offer</Link>
+                      </>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {sends && (
+              <button type="submit" className="button-quiet">
+                Send a price list of the ticked works
+              </button>
+            )}
+          </form>
+        )}
       </section>
       {canWrite && (
         <section className="card" aria-labelledby="details">

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { email, list, oneOf, phone, text, uuid } from "../common/input.js";
+import { day, email, list, oneOf, phone, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { ACTIVITY_KINDS, ContactsService, TYPES, type ContactInput } from "./contacts.service.js";
@@ -29,10 +29,11 @@ export class ContactsController {
   constructor(private readonly contacts: ContactsService) {}
 
   @Get()
-  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("type") type: unknown, @Query("before") before: unknown) {
+  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("type") type: unknown, @Query("due") due: unknown, @Query("before") before: unknown) {
     return this.contacts.list(actor, {
       q: text("q", q, 100),
       type: type ? oneOf("type", type, TYPES) : null,
+      due: due === "1",
       before: before ? uuid("before", before) : null,
     });
   }
@@ -50,6 +51,16 @@ export class ContactsController {
   @Get(":id/timeline")
   timeline(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.contacts.timeline(actor, uuid("id", id));
+  }
+
+  @Get(":id/works")
+  works(@CurrentActor() actor: Actor, @Param("id") id: string) {
+    return this.contacts.works(actor, uuid("id", id));
+  }
+
+  @Put(":id/follow-up")
+  followUp(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Body) {
+    return this.contacts.followUp(actor, uuid("id", id), body?.on ? day("on", body.on, 730) : null, text("note", body?.note, 500));
   }
 
   @Post()

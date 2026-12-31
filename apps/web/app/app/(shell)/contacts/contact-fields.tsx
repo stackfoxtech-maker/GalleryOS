@@ -8,6 +8,9 @@ export interface Contact {
   interests: string[];
   budget_band: string | null;
   advisor_id: string | null;
+  /** A calendar day. */
+  follow_up_on: string | null;
+  follow_up_note: string | null;
 }
 
 export interface Advisor {
