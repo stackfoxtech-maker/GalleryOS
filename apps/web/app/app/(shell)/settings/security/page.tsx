@@ -85,6 +85,13 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h1>Security</h1>
+      <h2>Second step at sign-in</h2>
+      <p>
+        {gallery.second_factor.on
+          ? "On: signing in also asks for a code from your authenticator app. "
+          : "Off: whoever can read your email can sign in as you. We advise a code from an authenticator app as well. "}
+        <Link href="/app/second-factor">{gallery.second_factor.on ? "See or change your devices" : "Set it up"}</Link>
+      </p>
       <h2>Signed-in devices</h2>
       <table>
         <thead>

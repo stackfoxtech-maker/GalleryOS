@@ -49,6 +49,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
 export default async function ShellLayout({ children }: { children: ReactNode }) {
   const { user, galleries, invitations, gallery } = await getContext();
   if (!gallery) redirect("/app/new");
+  if (gallery.second_factor.due) redirect("/app/second-factor");
   // Posts show to people who only draft them, too (S-MKT-07).
   const items = NAV.filter((item) => !item.permission || (item.permission === "posts" && gallery.may_draft_posts) || [item.permission].flat().some((p) => gallery.permissions.includes(p) || gallery.may_request.includes(p)));
 

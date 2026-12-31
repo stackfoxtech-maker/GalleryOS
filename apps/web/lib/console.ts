@@ -29,6 +29,8 @@ export interface Context {
         visiting: boolean;
         /** What Gallery OS switched off for now (ADM-008). */
         off: string[];
+        /** PLT-009: whether they have one, and whether they must set one up before they can work here. */
+        second_factor: { on: boolean; due: boolean };
       })
     | null;
 }
@@ -77,7 +79,11 @@ async function apiFetch(path: string, init: Init): Promise<Response> {
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   if (res.status === 401) redirect("/auth");
-  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
+  if (!res.ok) {
+    const problem = await res.json().catch(() => null);
+    if (problem?.code === "second_factor_required") redirect(`/app/second-factor${path.startsWith("/v1/admin") ? "?next=/admin" : ""}`);
+    throw new ApiError(res.status, problem);
+  }
   return res;
 }
 

@@ -35,7 +35,7 @@ const MAX_CSV = 10_000;
 
 /**
  * S-SET-06: who did what, and which devices are signed in.
- * shortcut: no second factor (codes come by email), no alert rules beyond the new-device email, no IP allow list (R3).
+ * shortcut: no alert rules beyond the new-device email, no IP allow list (R3).
  */
 @Injectable()
 export class SecurityService {

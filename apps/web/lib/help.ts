@@ -103,6 +103,16 @@ An issued invoice cannot be changed. To correct it, make a credit note. Connect 
 When someone leaves, end their access there. It stops at once.`,
   },
   {
+    slug: "second-step",
+    group: "Galleries",
+    title: "Sign in with two steps",
+    text: `Owners, directors, accountants and HR managers type two codes to sign in: one we email, and one from an authenticator app on their phone. Everyone else can switch it on too, under Security.
+
+Add a second device on the same page, such as a tablet or a password manager. Then a lost phone does not keep you out.
+
+If you lost every device, write to us from the address you sign in with, with the form on the Help page. We call you on a number we already have to make sure it is you, then reset it. You get an email when that happens.`,
+  },
+  {
     slug: "your-data",
     group: "Galleries",
     title: "Take your data with you",

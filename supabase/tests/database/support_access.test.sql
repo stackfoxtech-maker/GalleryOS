@@ -7,6 +7,8 @@ GRANT app, app_platform TO current_user WITH INHERIT FALSE, SET TRUE;
 
 INSERT INTO auth.users (id, email) VALUES ('0a220000-0000-7000-8000-000000000001', 'sup-owner@x.test'), ('0a220000-0000-7000-8000-000000000002', 'sup-staff@x.test'),
     ('0a220000-0000-7000-8000-000000000003', 'sup-agent@x.test'), ('0a220000-0000-7000-8000-000000000004', 'sup-second@x.test');
+INSERT INTO auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
+    VALUES (gen_random_uuid(), '0a220000-0000-7000-8000-000000000003', 'Phone', 'totp', 'verified', now(), now(), 'X'); -- staff do nothing without one
 INSERT INTO platform_staff (user_id, role) VALUES ('0a220000-0000-7000-8000-000000000003', 'SUP'), ('0a220000-0000-7000-8000-000000000004', 'SUP');
 INSERT INTO tenants (id, name, slug, status) VALUES ('0a220000-0000-7000-8000-0000000000a1', 'Sup One', 'sup-one', 'active'), ('0a220000-0000-7000-8000-0000000000a2', 'Sup Two', 'sup-two', 'active');
 INSERT INTO memberships (id, tenant_id, user_id, status) VALUES ('0a220000-0000-7000-8000-0000000000e1', '0a220000-0000-7000-8000-0000000000a1', '0a220000-0000-7000-8000-000000000001', 'active'),

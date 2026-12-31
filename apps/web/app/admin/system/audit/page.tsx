@@ -16,6 +16,7 @@ const TOPICS = {
   flag: "Switches",
   reference: "Reference data",
   staff: "Staff",
+  account: "Authenticators reset",
 };
 interface Entry {
   id: string;

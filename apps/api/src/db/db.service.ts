@@ -1,5 +1,6 @@
 import { Injectable, OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
 import pg from "pg";
+import { SECOND_FACTOR } from "../access/access.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
 
@@ -98,6 +99,7 @@ export class Db implements OnModuleInit, OnApplicationShutdown {
       const { rows } = await tx.query<{ role: StaffRole }>("SELECT role FROM platform_staff WHERE user_id = app_user() AND revoked_at IS NULL");
       const roles = rows.map((r) => r.role);
       if (!roles.some((r) => allowed.includes(r))) throw new Problem(404, "not_found", "Not found");
+      if (!(await tx.query("SELECT has_second_factor(app_user()) AS on")).rows[0].on) throw SECOND_FACTOR;
       return fn(tx, roles);
     });
   }

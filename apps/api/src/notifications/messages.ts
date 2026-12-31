@@ -115,6 +115,18 @@ ${url}
       };
 }
 
+export function secondFactorChanged(email: string, added: boolean, webUrl: string): Email {
+  return {
+    to: [email],
+    subject: added ? "An authenticator was added to your account" : "An authenticator was removed from your account",
+    text: `${added ? "Signing in to Gallery OS with this address now also asks for a code from the authenticator app that was just added." : "An authenticator app that was used to sign in to Gallery OS with this address no longer works for it."}
+
+If this was you, there is nothing to do. If not, someone may be able to open your account. Look at your devices and authenticators here, and write to us:
+${webUrl}/app/second-factor
+`,
+  };
+}
+
 export function deletionAsked(email: string, due: Date, webUrl: string): Email {
   const on = due.toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" });
   return {

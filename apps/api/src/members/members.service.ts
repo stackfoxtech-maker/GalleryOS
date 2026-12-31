@@ -80,7 +80,8 @@ export class MembersService {
       const members = await tx.query(
         `SELECT m.id, u.display_name, u.email, u.phone, m.location_id, l.name AS location, m.expires_at,
                 CASE WHEN m.expires_at <= now() THEN 'expired' ELSE m.status END AS status,
-                coalesce(array_agg(r.code ORDER BY r.code) FILTER (WHERE r.code IS NOT NULL), '{}') AS roles
+                coalesce(array_agg(r.code ORDER BY r.code) FILTER (WHERE r.code IS NOT NULL), '{}') AS roles,
+                has_second_factor(u.id) AS second_factor, coalesce(bool_or(r.second_factor), false) AS second_factor_required
            FROM memberships m JOIN users u ON u.id = m.user_id LEFT JOIN locations l ON l.id = m.location_id
            LEFT JOIN member_roles mr ON mr.membership_id = m.id LEFT JOIN roles r ON r.id = mr.role_id
           WHERE m.status <> 'ended'

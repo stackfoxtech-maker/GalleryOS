@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { adminApi, when } from "../../../../lib/admin";
 import { ActionForm } from "../../../app/action-form";
-import { addStaff, endStaff } from "../actions";
+import { addStaff, endStaff, resetSecondFactor } from "../actions";
 import { Tabs } from "../tabs";
 
 export const metadata: Metadata = { title: "Staff · Admin" };
@@ -83,6 +83,23 @@ export default async function StaffPage() {
             </select>
           </div>
           <button type="submit">Add</button>
+        </ActionForm>
+      </section>
+      <section className="card stack" aria-labelledby="reset">
+        <h2 id="reset">Someone lost their authenticator</h2>
+        <p className="hint">
+          This works for anyone&apos;s account, also in a gallery. Make sure it is them first: call a number you already had, never one from their message. Afterwards an emailed code is enough to sign in, until they set up a new one.
+        </p>
+        <ActionForm action={resetSecondFactor}>
+          <div className="field">
+            <label htmlFor="reset-email">Their email address</label>
+            <input id="reset-email" name="email" type="email" required />
+          </div>
+          <div className="field">
+            <label htmlFor="reason">How you made sure</label>
+            <input id="reason" name="reason" maxLength={500} required />
+          </div>
+          <button type="submit">Reset</button>
         </ActionForm>
       </section>
       {before.length > 0 && (

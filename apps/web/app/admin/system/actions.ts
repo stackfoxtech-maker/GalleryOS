@@ -30,6 +30,10 @@ export async function addStaff(_: FormState, form: FormData): Promise<FormState>
   return system("/staff", { email: field(form, "email"), role: field(form, "role") }, "Added.");
 }
 
+export async function resetSecondFactor(_: FormState, form: FormData): Promise<FormState> {
+  return system("/second-factor/reset", { email: field(form, "email"), reason: field(form, "reason") }, "Reset. They are signed out everywhere and got an email.");
+}
+
 export async function endStaff(user: string, role: string, _: FormState): Promise<FormState> {
   return system(`/staff/${user}/end`, { role }, "Ended.");
 }

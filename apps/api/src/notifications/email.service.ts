@@ -10,7 +10,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, invoiceOverdue, invoiceToBuyer, listingDecided, messageEmail, offerEmail, newDeviceEmail, paymentLink, paymentReceived, secondFactorChanged, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, workFree, type Email, type EnquiryDetails, type HoldDetails, type OfferDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -68,6 +68,11 @@ async function waitlistFree(tx: Tx, id: string): Promise<Email | null> {
     )
   ).rows[0];
   return row ? workFree(row, config.publicWebUrl) : null;
+}
+
+async function secondFactor(tx: Tx, user: string, added: boolean): Promise<Email | null> {
+  const email = (await tx.query("SELECT email FROM users WHERE id = $1 AND deleted_at IS NULL", [user])).rows[0]?.email;
+  return email ? secondFactorChanged(email, added, config.publicWebUrl) : null;
 }
 
 async function offer(tx: Tx, id: string, ended: boolean): Promise<Email | null> {
@@ -388,6 +393,8 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const to = row ? await staff(tx, "crm.contact.write", row.advisor_id) : [];
     return to.length ? consentWithdrawn(row, to, `${config.publicWebUrl}/app/contacts/${row.contact_id}`) : null;
   },
+  "account.factor_added": (tx, id) => secondFactor(tx, id, true),
+  "account.factor_removed": (tx, id) => secondFactor(tx, id, false),
   async "account.deletion"(tx, id) {
     const row = (await tx.query("SELECT * FROM deletion_mail($1)", [id])).rows[0];
     return row ? deletionAsked(row.email, row.due_at, config.publicWebUrl) : null;

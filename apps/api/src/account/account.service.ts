@@ -49,6 +49,7 @@ export class AccountService {
       }
       if (!current) return { user, galleries, invitations, gallery: null };
 
+      const second_factor = (await tx.query("SELECT has_second_factor(app_user()) AS on, second_factor_due() AS due")).rows[0];
       const roles = await tx.query(
         `SELECT r.code, r.name FROM memberships m JOIN member_roles mr ON mr.membership_id = m.id
            JOIN roles r ON r.id = mr.role_id WHERE ${ACTIVE} AND m.tenant_id = app_tenant() ORDER BY r.code`,
@@ -71,7 +72,7 @@ export class AccountService {
         user,
         galleries,
         invitations,
-        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting, off },
+        gallery: { ...current, roles: roles.rows, permissions, may_request: visiting ? [] : await mayRequest(tx), may_draft_posts: await mayDraft(tx, "marketing.post.publish"), locations: locations.rows, support, visiting, off, second_factor },
       };
     });
   }

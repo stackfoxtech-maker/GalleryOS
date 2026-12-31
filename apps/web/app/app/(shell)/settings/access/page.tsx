@@ -15,6 +15,8 @@ interface Member {
   expires_at: string | null;
   status: "active" | "suspended" | "expired";
   roles: string[];
+  second_factor: boolean;
+  second_factor_required: boolean;
 }
 
 interface Invitation {
@@ -168,6 +170,8 @@ export default async function AccessPage() {
                   <td>
                     {m.status === "active" ? "Active" : m.status === "suspended" ? "Suspended" : "Access ended"}
                     {m.expires_at && m.status !== "expired" && <span className="hint"> · until {day(m.expires_at)}</span>}
+                    <br />
+                    <span className="hint">{m.second_factor ? "Signs in with two steps" : m.second_factor_required ? "Has to add a second step before they can work" : "No second step at sign-in"}</span>
                   </td>
                   <td className="row-actions">
                     <ActionForm action={updateMember.bind(null, m.id)}>

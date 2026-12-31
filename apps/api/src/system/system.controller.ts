@@ -93,6 +93,12 @@ export class SystemController {
     return this.system.addRole(actor, email("email", body?.email, true)!, oneOf("role", body?.role, ROLES));
   }
 
+  @Post("second-factor/reset")
+  @HttpCode(200)
+  resetSecondFactor(@CurrentActor() actor: Actor, @Body() body: Json) {
+    return this.system.resetSecondFactor(actor, email("email", body?.email, true)!, text("reason", body?.reason, 500, true)!);
+  }
+
   @Post("staff/:id/end")
   @HttpCode(200)
   endRole(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Json) {

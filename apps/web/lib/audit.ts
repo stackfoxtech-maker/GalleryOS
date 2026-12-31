@@ -51,6 +51,8 @@ const WORDS: Record<string, string> = {
   "approval.cancel": "withdrew a request",
   "session.start": "signed in",
   "session.end": "ended a session",
+  "session.factor_add": "added an authenticator",
+  "session.factor_remove": "removed an authenticator",
   "export.create": "allowed an export",
   "export.download": "downloaded an export",
   "export.tax": "downloaded the tax or accounting files of",

@@ -10,7 +10,7 @@ const NOT_FOUND = new Problem(404, "not_found", "Not found");
 const PAGE = 50;
 
 /** What the log can be narrowed to: how its action names start. */
-export const TOPICS = ["tenant", "verification", "listing", "moderation", "grievance", "support", "home", "flag", "reference", "staff"] as const;
+export const TOPICS = ["tenant", "verification", "listing", "moderation", "grievance", "support", "home", "flag", "reference", "staff", "account"] as const;
 export type Topic = (typeof TOPICS)[number];
 export const LIMITS = ["cash_receipt_limit", "pan_required_above", "resale_share_above", "b2cl_above"] as const;
 
@@ -173,6 +173,18 @@ export class SystemService {
       );
       if (!rowCount) throw new Problem(409, "no_change", "They have this role already");
       await audit(tx, "staff.add", "platform_staff", id, { role });
+      return { id };
+    });
+  }
+
+  /** For someone who lost every authenticator. They are signed out everywhere, get an email, and set up a new one when they next sign in. */
+  resetSecondFactor(actor: Actor, email: string, reason: string) {
+    return this.change(actor, async (tx) => {
+      const { id } = (await tx.query<{ id: string | null }>("SELECT platform_find($1) AS id", [email])).rows[0]!;
+      if (!id) throw new Problem(404, "no_account", "Nobody has signed in with this address");
+      if (id === actor.userId) throw new Problem(409, "own_factor", "Someone else has to reset your own");
+      if (!(await tx.query("SELECT reset_second_factor($1) AS done", [id])).rows[0].done) throw new Problem(409, "no_change", "They have no authenticator to reset");
+      await audit(tx, "account.factor_reset", "user", id, { reason });
       return { id };
     });
   }

@@ -8,8 +8,13 @@ import { Problem } from "../common/problem.js";
  * Of the scopes only "own" is (ownOnly); "location" and "team" need records that carry one.
  */
 export async function requirePermission(tx: Tx, key: string): Promise<void> {
-  if (!(await hasPermission(tx, key))) throw new Problem(403, "forbidden", "You do not have access to this", `Needs ${key}`);
+  if (await hasPermission(tx, key)) return;
+  if ((await tx.query("SELECT second_factor_due() AS due")).rows[0].due) throw SECOND_FACTOR;
+  throw new Problem(403, "forbidden", "You do not have access to this", `Needs ${key}`);
 }
+
+/** §6.2 sign-in rule: some roles, and platform staff, need a second factor before they can do anything. */
+export const SECOND_FACTOR = new Problem(403, "second_factor_required", "Set up a second step for signing in", "Your role needs one, so an emailed code alone does not open the gallery");
 
 /**
  * The grants (`rp`) that let someone act: a plain "allow", or "draft" on a permission that is itself only about
