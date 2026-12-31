@@ -65,6 +65,8 @@ const WORDS: Record<string, string> = {
   "session.end": "ended a session",
   "export.create": "allowed an export",
   "export.download": "downloaded an export",
+  "export.tax": "downloaded the tax or accounting files of",
+  "tax_period.lock": "locked a tax month of",
   "export.audit_log": "downloaded this log",
   "import.upload": "uploaded a file to import",
   "import.run": "imported a file",

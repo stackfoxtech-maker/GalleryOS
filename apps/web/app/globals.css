@@ -397,6 +397,7 @@ td {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-2);
+  align-items: end;
 }
 .row-actions form p:empty,
 .inline p:empty {
