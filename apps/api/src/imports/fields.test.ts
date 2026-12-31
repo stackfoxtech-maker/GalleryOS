@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "../common/test-env.js";
+import { STYLES, SUBJECTS } from "../inventory/artworks.service.js";
 import { contactRow, guess, workRow } from "./fields.js";
 
 const options = { unit: "cm", status: "available" } as const;
@@ -39,4 +40,21 @@ test("contacts: joined names, kinds and a bad email", () => {
   assert.ok("input" in r);
   assert.deepEqual([r.input.full_name, r.input.email, r.input.types, r.input.tags], ["Meera Iyer", "meera@x.test", ["collector", "designer"], ["vip", "delhi"]]);
   assert.ok("error" in contactRow(["M", "", "nope", "", ""], mapping));
+});
+
+test("reads styles and subjects in other words, and refuses ones it does not have", () => {
+  const row = (style: string, subject: string) => workRow(["A", "T", style, subject], { artist: 0, title: 1, style: 2, subject: 3 }, options);
+  const said = (style: string, subject: string) => {
+    const r = row(style, subject);
+    assert.ok("input" in r, JSON.stringify(r));
+    return [r.input.style, r.input.subject];
+  };
+  assert.deepEqual(said("Realism", "Portraits"), ["realist", "portrait"]);
+  assert.deepEqual(said("surrealist", "Still Life"), ["surrealist", "still_life"]);
+  assert.deepEqual(said("Pop art", "Landscapes"), ["pop", "landscape"]);
+  assert.deepEqual(said("Folk and tribal", "myth"), ["folk_tribal", "myth_faith"]);
+  assert.deepEqual(said("Abstraction", ""), ["abstract", null]);
+  for (const key of STYLES) assert.deepEqual(said(key.replaceAll("_", " "), ""), [key, null]); // as our own export writes them
+  for (const key of SUBJECTS) assert.deepEqual(said("", key.replaceAll("_", " ")), [null, key]);
+  assert.match((row("Cubism", "") as { error: string }).error, /Style "Cubism" is not one we know\. Use one of abstract/);
 });

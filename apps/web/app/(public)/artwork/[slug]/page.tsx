@@ -8,6 +8,7 @@ import { IMAGE_ROLES } from "../../../../lib/images";
 import type { PublicLink } from "../../../../lib/links";
 import { LABELS, type Label } from "../../../../lib/moderation";
 import { jsonLd as script, publicApi, siteUrl, whatsapp } from "../../../../lib/public";
+import { STYLES, SUBJECTS } from "../../../../lib/works";
 import { MediaLink } from "../../../media-link";
 import { ReportLink } from "../../report-link";
 import { SaveButton } from "../../save-button";
@@ -22,6 +23,8 @@ interface PublicWork {
   title: string;
   year_made: number | null;
   medium: string | null;
+  style: string | null;
+  subject: string | null;
   about: string | null;
   height_mm: number | null;
   width_mm: number | null;
@@ -148,6 +151,22 @@ export default async function ArtworkPage({
             <>
               <dt>Medium</dt>
               <dd>{work.medium}</dd>
+            </>
+          )}
+          {work.style && (
+            <>
+              <dt>Style</dt>
+              <dd>
+                <Link href={`/artworks?style=${work.style}`}>{STYLES[work.style]}</Link>
+              </dd>
+            </>
+          )}
+          {work.subject && (
+            <>
+              <dt>Subject</dt>
+              <dd>
+                <Link href={`/artworks?subject=${work.subject}`}>{SUBJECTS[work.subject]}</Link>
+              </dd>
             </>
           )}
           {dims && (

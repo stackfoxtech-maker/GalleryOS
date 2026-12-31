@@ -12,8 +12,8 @@ import { rail } from "./rails.js";
 import { blocked, categoryOf, cityOf } from "./words.js";
 
 const PAGE = 24;
-const ANY = { q: null, category: null, price: null, size: null, orientation: null, city: null, artist: null, gallery: null, available: false, verified: false, page: 1 };
-const FILTERS = ["q", "category", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified"] as const;
+const ANY = { q: null, category: null, style: null, subject: null, price: null, size: null, orientation: null, city: null, artist: null, gallery: null, available: false, verified: false, no_ai: false, page: 1 };
+const FILTERS = ["q", "category", "style", "subject", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified", "no_ai"] as const;
 
 /** H11 and the browse filter, in paise; only rupee prices fall in a band. */
 export const PRICE_BANDS = { "under-25k": [0, 25_000_00], "25k-1l": [25_000_00, 100_000_00], "1l-5l": [100_000_00, 500_000_00], "over-5l": [500_000_00, null] } as const;
@@ -26,6 +26,8 @@ export const GALLERY_SORTS = ["recommended", "name"] as const;
 export interface WorkFilter {
   q: string | null;
   category: string | null;
+  style: string | null;
+  subject: string | null;
   price: keyof typeof PRICE_BANDS | "on-request" | null;
   size: keyof typeof SIZES | null;
   orientation: (typeof ORIENTATIONS)[number] | null;
@@ -35,6 +37,8 @@ export interface WorkFilter {
   gallery: string | null;
   available: boolean;
   verified: boolean;
+  /** Without works that the gallery or a moderator says were made with AI (DIG-008). */
+  no_ai: boolean;
   sort: (typeof SORTS)[number];
   page: number;
 }
@@ -70,17 +74,20 @@ const ORDER: Record<WorkFilter["sort"], string> = {
   updated: "updated_at DESC, id",
 };
 
+type Counted = "category" | "style" | "subject" | "price" | "city";
 /** The conditions of a filter, leaving out `except` for counting that filter's own choices. */
-function where(f: WorkFilter, except?: "category" | "price" | "city") {
+function where(f: WorkFilter, except?: Counted) {
   const params: unknown[] = [];
   const p = (value: unknown) => `$${params.push(value)}`;
   const parts = ["true"];
   if (f.q) {
     const category = categoryOf(f.q);
     const q = p(like(f.q));
-    parts.push(`(title ILIKE ${q} OR artist_name ILIKE ${q} OR medium ILIKE ${q} OR gallery_name ILIKE ${q} OR ${SOUNDS(p(f.q))}${category ? ` OR category = ${p(category)}` : ""})`);
+    parts.push(`(title ILIKE ${q} OR artist_name ILIKE ${q} OR medium ILIKE ${q} OR gallery_name ILIKE ${q} OR replace(style, '_', ' ') ILIKE ${q} OR replace(subject, '_', ' ') ILIKE ${q} OR ${SOUNDS(p(f.q))}${category ? ` OR category = ${p(category)}` : ""})`);
   }
   if (f.category && except !== "category") parts.push(`category = ${p(f.category)}`);
+  if (f.style && except !== "style") parts.push(`style = ${p(f.style)}`);
+  if (f.subject && except !== "subject") parts.push(`subject = ${p(f.subject)}`);
   if (f.city && except !== "city") parts.push(`lower(city) = lower(${p(cityOf(f.city))})`);
   if (f.price && except !== "price") {
     if (f.price === "on-request") parts.push("status = 'available' AND price_minor IS NULL");
@@ -98,6 +105,7 @@ function where(f: WorkFilter, except?: "category" | "price" | "city") {
   if (f.gallery) parts.push(`gallery_slug = ${p(f.gallery)}`);
   if (f.available) parts.push("status = 'available'");
   if (f.verified) parts.push("verification_level >= 2");
+  if (f.no_ai) parts.push("NOT ai_labelled");
   return { sql: parts.join(" AND "), params };
 }
 
@@ -158,13 +166,15 @@ export class DiscoveryService {
 
   /** How many works each choice would leave. */
   private async facets(tx: Tx, f: WorkFilter) {
-    const count = async (except: "category" | "price" | "city", value: string) => {
+    const count = async (except: Counted, value: string) => {
       const { sql, params } = where(f, except);
       return (await tx.query(`SELECT ${value} AS value, count(*)::int AS n FROM listed_works WHERE ${sql} GROUP BY 1 HAVING ${value} IS NOT NULL ORDER BY 2 DESC, 1 LIMIT 50`, params)).rows as { value: string; n: number }[];
     };
     const band = Object.entries(PRICE_BANDS).map(([key, [from, to]]) => `WHEN currency = 'INR' AND price_minor >= ${from}${to === null ? "" : ` AND price_minor < ${to}`} THEN '${key}'`).join(" ");
     return {
       category: await count("category", "category"),
+      style: await count("style", "style"),
+      subject: await count("subject", "subject"),
       price: await count("price", `CASE ${band} WHEN status = 'available' AND price_minor IS NULL THEN 'on-request' END`),
       city: await count("city", "initcap(city)"),
     };

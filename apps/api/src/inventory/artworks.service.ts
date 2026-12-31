@@ -13,6 +13,8 @@ import { publicLinks } from "../linkhub/links.service.js";
 import { imageUrl, SIZES, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
+export const STYLES = ["abstract", "figurative", "realist", "impressionist", "expressionist", "surrealist", "minimalist", "conceptual", "pop", "neo_tantra", "miniature", "folk_tribal", "classical"] as const;
+export const SUBJECTS = ["portrait", "people", "daily_life", "landscape", "city_buildings", "animals_plants", "still_life", "myth_faith", "history_politics"] as const;
 /** What pictures belong to, and its table. */
 const PICTURED = { artwork: "artworks", artist: "artists", show: "exhibitions", post: "posts" } as const;
 export type Pictured = keyof typeof PICTURED;
@@ -31,6 +33,8 @@ export interface ArtworkInput {
   medium: string | null;
   about: string | null;
   category: (typeof CATEGORIES)[number];
+  style: (typeof STYLES)[number] | null;
+  subject: (typeof SUBJECTS)[number] | null;
   height_mm: number | null;
   width_mm: number | null;
   depth_mm: number | null;
@@ -78,14 +82,14 @@ export interface ImageFacts {
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 /** For people, in the note about an edit that came too late. */
 const FIELD_NAMES: Record<string, string> = {
-  artist_id: "the artist", inventory_no: "the inventory number", title: "the title", year_made: "the year", medium: "the medium", about: "the story", category: "the category", height_mm: "the height",
+  artist_id: "the artist", inventory_no: "the inventory number", title: "the title", year_made: "the year", medium: "the medium", about: "the story", category: "the category", style: "the style", subject: "the subject", height_mm: "the height",
   width_mm: "the width", depth_mm: "the depth", edition_size: "the edition size", status: "the availability", ownership: "the ownership", cost_price_minor: "the cost", price_visibility: "who sees the price",
   ai_declaration: "the use of AI", is_resale: "whether it is a resale", export_restriction: "the export rule", framed_height_mm: "the framed height", framed_width_mm: "the framed width",
   framed_depth_mm: "the framed depth", provenance: "the provenance", exhibition_history: "the exhibition history", history_public: "whether its past is public", price: "the price",
 };
 const ON_HOLD_IS_SET = new Problem(400, "invalid_request", "The request is not valid", "status on_hold is set by placing a hold");
 const COLUMNS = `a.id, a.artist_id, r.name AS artist, a.inventory_no, a.slug, a.title, a.year_made, a.medium, a.about,
-  a.category, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
+  a.category, a.style, a.subject, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.status, a.ownership, a.retail_price_minor,
   a.cost_price_minor, a.currency, a.price_visibility, a.ai_declaration, a.is_resale, a.export_restriction,
   a.framed_height_mm, a.framed_width_mm, a.framed_depth_mm, a.provenance, a.exhibition_history, a.history_public, a.published_at, a.version, a.updated_at`;
 
@@ -140,7 +144,7 @@ interface BulkResult {
 }
 
 /** What an edit may change; the price is told on its own. */
-const EDITED = `artist_id, inventory_no, title, year_made, medium, about, category, height_mm, width_mm, depth_mm, edition_size, status, ownership, cost_price_minor, price_visibility,
+const EDITED = `artist_id, inventory_no, title, year_made, medium, about, category, style, subject, height_mm, width_mm, depth_mm, edition_size, status, ownership, cost_price_minor, price_visibility,
   ai_declaration, is_resale, export_restriction, framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history, history_public`;
 
 /** Thrown to roll a dry run back. */
@@ -256,8 +260,8 @@ export class ArtworksService {
             `INSERT INTO artworks (id, tenant_id, artist_id, inventory_no, slug, title, year_made, medium, about, category,
                                    height_mm, width_mm, depth_mm, edition_size, status, ownership, retail_price_minor,
                                    cost_price_minor, currency, price_visibility, ai_declaration, is_resale, export_restriction,
-                                   framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history, history_public)
-             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, coalesce($21, false), coalesce($22, 'none'), $23, $24, $25, $26, $27, $28)`,
+                                   framed_height_mm, framed_width_mm, framed_depth_mm, provenance, exhibition_history, history_public, style, subject)
+             VALUES ($1, app_tenant(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, coalesce($21, false), coalesce($22, 'none'), $23, $24, $25, $26, $27, $28, $29, $30)`,
             [
               id, input.artist_id, inventoryNo, withSuffix(slugify(`${artist.name} ${input.title}`)), input.title,
               input.year_made, input.medium, input.about, input.category, input.height_mm, input.width_mm,
@@ -265,6 +269,7 @@ export class ArtworksService {
               canPrice ? (input.retail_price_minor ?? null) : null, canCost ? (input.cost_price_minor ?? null) : null, currency,
               input.price_visibility, input.ai_declaration, input.is_resale, input.export_restriction,
               input.framed_height_mm, input.framed_width_mm, input.framed_depth_mm, input.provenance, input.exhibition_history, input.history_public,
+              input.style, input.subject,
             ],
           );
           break;
@@ -305,7 +310,7 @@ export class ArtworksService {
               cost_price_minor = CASE WHEN $21 AND $23 THEN $17 ELSE cost_price_minor END,
               price_visibility = $18, ai_declaration = $19, is_resale = coalesce($24, is_resale),
               export_restriction = coalesce($25, export_restriction), framed_height_mm = $26, framed_width_mm = $27, framed_depth_mm = $28,
-              provenance = $29, exhibition_history = $30, history_public = $31, version = version + 1, updated_at = now()
+              provenance = $29, exhibition_history = $30, history_public = $31, style = $32, subject = $33, version = version + 1, updated_at = now()
         WHERE id = $1 AND version = $2 AND status <> 'archived' RETURNING version, retail_price_minor AS price, ${EDITED}`,
       [
         id, version, input.artist_id, input.inventory_no, input.title, input.year_made, input.medium, input.about,
@@ -313,7 +318,7 @@ export class ArtworksService {
         input.ownership, input.retail_price_minor ?? null, input.cost_price_minor ?? null, input.price_visibility,
         input.ai_declaration, canPrice, canCost, input.retail_price_minor !== undefined, input.cost_price_minor !== undefined,
         input.is_resale, input.export_restriction, input.framed_height_mm, input.framed_width_mm, input.framed_depth_mm,
-        input.provenance, input.exhibition_history, input.history_public,
+        input.provenance, input.exhibition_history, input.history_public, input.style, input.subject,
       ],
     ).catch((e: { code?: string }) => {
       if (e.code === "23505") throw new Problem(409, "inventory_no_taken", "That inventory number is taken");

@@ -34,7 +34,7 @@ function said(field: string, value: unknown, currency: string): string {
   if (value === null || value === undefined || value === "") return "empty";
   if (typeof value === "boolean") return value ? "yes" : "no";
   if (typeof value === "number") return field === "price" || field === "cost_price_minor" ? money(value, currency) : field.endsWith("_mm") ? `${value / 10} cm` : String(value);
-  const text = field === "status" ? (STATUS_LABELS[String(value)] ?? String(value)) : ["ownership", "category", "price_visibility", "ai_declaration", "export_restriction"].includes(field) ? cap(String(value)) : String(value);
+  const text = field === "status" ? (STATUS_LABELS[String(value)] ?? String(value)) : ["ownership", "category", "style", "subject", "price_visibility", "ai_declaration", "export_restriction"].includes(field) ? cap(String(value)) : String(value);
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 

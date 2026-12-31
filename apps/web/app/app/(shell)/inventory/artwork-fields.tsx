@@ -1,3 +1,5 @@
+import { STYLES, SUBJECTS } from "../../../../lib/works";
+
 /** The fields of S-INV-03, shared by add and edit. Sizes are typed in cm and prices in the gallery's currency. */
 
 export interface Artwork {
@@ -11,6 +13,8 @@ export interface Artwork {
   medium: string | null;
   about: string | null;
   category: string;
+  style: string | null;
+  subject: string | null;
   height_mm: number | null;
   width_mm: number | null;
   depth_mm: number | null;
@@ -120,6 +124,18 @@ export function ArtworkFields({
               ))}
             </select>
           </Field>
+          {[["style", "Style", STYLES] as const, ["subject", "Subject", SUBJECTS] as const].map(([name, label, words]) => (
+            <Field key={name} id={name} label={label} hint={name === "style" ? "Visitors browse by style and subject." : undefined}>
+              <select id={name} name={name} defaultValue={work?.[name] ?? ""} aria-describedby={name === "style" ? "style-hint" : undefined}>
+                <option value="">Not said</option>
+                {Object.entries(words).map(([key, text]) => (
+                  <option key={key} value={key}>
+                    {text}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ))}
         </div>
       </fieldset>
 

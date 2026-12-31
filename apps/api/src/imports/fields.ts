@@ -2,6 +2,7 @@ import { HttpException } from "@nestjs/common";
 import type { ContactInput } from "../crm/contacts.service.js";
 import { contact } from "../crm/contacts.controller.js";
 import type { ArtworkInput } from "../inventory/artworks.service.js";
+import { STYLES, SUBJECTS } from "../inventory/artworks.service.js";
 import { artwork } from "../inventory/inventory.controller.js";
 
 export type Mapping = Record<string, number>;
@@ -30,6 +31,8 @@ export const FIELDS: Record<"works" | "contacts", Field[]> = {
     { key: "year_made", label: "Year", names: ["year", "date", "year made", "creation date", "year created"] },
     { key: "medium", label: "Medium", names: ["medium", "media", "materials", "medium and support"] },
     { key: "category", label: "Kind of work", names: ["category", "type", "object type", "classification"] },
+    { key: "style", label: "Style", names: ["style", "movement"] },
+    { key: "subject", label: "Subject", names: ["subject", "subject matter"] },
     { key: "dimensions", label: "Size in one column", names: ["dimensions", "size", "dimensions (cm)", "size (cm)"] },
     { key: "height", label: "Height", names: ["height", "h", "height (cm)", "height cm"] },
     { key: "width", label: "Width", names: ["width", "w", "width (cm)", "width cm"] },
@@ -114,6 +117,15 @@ const CATEGORY: [RegExp, string][] = [
   [/textile|tapestry|weav/, "textile"], [/ceramic|pottery/, "ceramic"], [/digital|video/, "digital"],
 ];
 
+const stem = (w: string) => w.replace(/(ism|ist|istic)$/, "");
+/** One of our words for it: "Abstraction", "Realism", "Folk", "Portraits", "Pop art". */
+function oneWord(name: string, value: string, known: readonly string[]): string | null {
+  const said = value.toLowerCase().split(/[^a-z]+/).filter((w) => w && w !== "and" && w !== "art").map(stem);
+  if (!said.length) return null;
+  const found = known.find((k) => said.every((w) => k.split("_").some((part) => w.startsWith(stem(part)) || (w.length > 2 && part.startsWith(w)))));
+  return found ?? refuse(`${name} "${value}" is not one we know. Use one of ${known.map((k) => k.replaceAll("_", " ")).join(", ")}, or leave the column out`);
+}
+
 export type Checked<T> = { input: T; artist: string; image: string | null } | { error: string };
 export type WorkRow = Checked<ArtworkInput>;
 export type ContactRow = Checked<ContactInput>;
@@ -153,6 +165,8 @@ export function workRow(row: string[], mapping: Mapping, options: Options): Work
       medium: get("medium"),
       about: get("about"),
       category: CATEGORY.find(([re]) => re.test(category || get("medium").toLowerCase()))?.[1] ?? "other",
+      style: oneWord("Style", get("style"), STYLES),
+      subject: oneWord("Subject", get("subject"), SUBJECTS),
       height_mm: mm("Height", get("height"), options.unit) ?? h,
       width_mm: mm("Width", get("width"), options.unit) ?? w,
       depth_mm: mm("Depth", get("depth"), options.unit) ?? d,

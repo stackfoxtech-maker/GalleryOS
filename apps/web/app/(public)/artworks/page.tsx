@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageOf, publicApi } from "../../../lib/public";
+import { STYLES, SUBJECTS } from "../../../lib/works";
 import { address, CATEGORIES, count, kept, ORIENTATIONS, PRICES, SIZES, SORTS, without, type Query } from "../browse";
 import { Pages, WorkGrid, type Work } from "../work-card";
 
@@ -10,12 +11,12 @@ interface Results {
   works: Work[];
   total: number;
   more: boolean;
-  facets: { category: Facet; price: Facet; city: Facet };
+  facets: { category: Facet; style: Facet; subject: Facet; price: Facet; city: Facet };
   /** When nothing matches: the filters to leave out, and what each would give. */
   relax: { filter: string; n: number }[];
 }
 
-const FILTERS = ["q", "category", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified"] as const;
+const FILTERS = ["q", "category", "style", "subject", "price", "size", "orientation", "city", "artist", "gallery", "available", "verified", "no_ai"] as const;
 type Props = { searchParams: Promise<Query> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
@@ -27,7 +28,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 /** How an applied filter reads on its chip. */
 const chip = (name: string, value: string) =>
-  ({ q: `“${value}”`, category: CATEGORIES[value], price: PRICES[value], size: SIZES[value], orientation: ORIENTATIONS[value], artist: "One artist", gallery: "One gallery", available: "Available now", verified: "Verified galleries" })[name] ?? value;
+  ({ q: `“${value}”`, category: CATEGORIES[value], style: STYLES[value], subject: SUBJECTS[value], price: PRICES[value], size: SIZES[value], orientation: ORIENTATIONS[value], artist: "One artist", gallery: "One gallery", available: "Available now", verified: "Verified galleries", no_ai: "Made without AI" })[name] ?? value;
 
 /** A choice with how many works it would leave. The applied one stays in the list even at zero. */
 function Choice({ name, label, any, value, facet, words }: { name: string; label: string; any: string; value?: string; facet?: Facet; words?: Record<string, string> }) {
@@ -48,10 +49,7 @@ function Choice({ name, label, any, value, facet, words }: { name: string; label
   );
 }
 
-/**
- * S-PUB-02 browse artworks: a plain form, so every filter is in the address and works without script.
- * shortcut: no style or subject filter, artworks do not record them yet; add both fields to the artwork form first.
- */
+/** S-PUB-02 browse artworks: a plain form, so every filter is in the address and works without script. */
 export default async function ArtworksPage({ searchParams }: Props) {
   const query = await searchParams;
   const applied = kept(query, FILTERS);
@@ -61,7 +59,7 @@ export default async function ArtworksPage({ searchParams }: Props) {
   const found = await publicApi<Results>(address("/artworks", { ...all, page: String(page) }));
   if (!found) notFound();
   const chips = Object.entries(applied);
-  const { category, price, city } = found.facets;
+  const { category, style, subject, price, city } = found.facets;
   return (
     <main id="main" className="public" tabIndex={-1}>
       <h1>{(applied.category && CATEGORIES[applied.category]) ?? "Artworks"}</h1>
@@ -74,6 +72,8 @@ export default async function ArtworksPage({ searchParams }: Props) {
             <input id="q" name="q" type="search" defaultValue={applied.q} maxLength={100} placeholder="Title, artist, material" />
           </div>
           <Choice name="category" label="Medium" any="Any medium" value={applied.category} facet={category} words={CATEGORIES} />
+          <Choice name="style" label="Style" any="Any style" value={applied.style} facet={style} words={STYLES} />
+          <Choice name="subject" label="Subject" any="Any subject" value={applied.subject} facet={subject} words={SUBJECTS} />
           <Choice name="price" label="Price" any="Any price" value={applied.price} facet={Object.keys(PRICES).flatMap((k) => price.filter((p) => p.value === k))} words={PRICES} />
           <Choice name="size" label="Size, by the longer side" any="Any size" value={applied.size} words={SIZES} />
           <Choice name="orientation" label="Shape" any="Any shape" value={applied.orientation} words={ORIENTATIONS} />
@@ -95,6 +95,9 @@ export default async function ArtworksPage({ searchParams }: Props) {
           </label>
           <label>
             <input type="checkbox" name="verified" value="1" defaultChecked={applied.verified === "1"} /> Verified galleries only
+          </label>
+          <label>
+            <input type="checkbox" name="no_ai" value="1" defaultChecked={applied.no_ai === "1"} /> Made without AI
           </label>
           <button>Show works</button>
         </div>

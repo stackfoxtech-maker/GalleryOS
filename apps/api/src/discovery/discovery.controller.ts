@@ -1,7 +1,7 @@
 import { Controller, Get, Header, Param, Query } from "@nestjs/common";
 import { oneOf, text } from "../common/input.js";
 import { invalid } from "../common/problem.js";
-import { CATEGORIES } from "../inventory/artworks.service.js";
+import { CATEGORIES, STYLES, SUBJECTS } from "../inventory/artworks.service.js";
 import { parseArea } from "../presence/pin.js";
 import { pageNumber } from "../presence/presence.controller.js";
 import { DiscoveryService, GALLERY_SORTS, ORIENTATIONS, PRICE_BANDS, SIZES, SORTS } from "./discovery.service.js";
@@ -28,6 +28,8 @@ export class DiscoveryController {
     return this.discovery.works({
       q: text("q", q.q, 100),
       category: choice(q, "category", CATEGORIES),
+      style: choice(q, "style", STYLES),
+      subject: choice(q, "subject", SUBJECTS),
       price: choice(q, "price", [...keys(PRICE_BANDS), "on-request"] as const),
       size: choice(q, "size", keys(SIZES)),
       orientation: choice(q, "orientation", ORIENTATIONS),
@@ -36,6 +38,7 @@ export class DiscoveryController {
       gallery: text("gallery", q.gallery, 120),
       available: q.available === "1",
       verified: q.verified === "1",
+      no_ai: q.no_ai === "1",
       sort: oneOf("sort", q.sort, SORTS, "recommended"),
       page: pageNumber(q.page),
     });

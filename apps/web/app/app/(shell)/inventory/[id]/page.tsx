@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Fragment } from "react";
 import { ApiError, api, getContext } from "../../../../../lib/console";
+import { STYLES, SUBJECTS } from "../../../../../lib/works";
 import { ActionForm } from "../../../action-form";
 import { startPost } from "../../posts/actions";
 import { HoldTable, Waitlist, type Hold, type Waiting } from "../../holds/hold-table";
@@ -236,6 +237,8 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
             {(
               [
                 ["Medium", work.medium],
+                ["Style", work.style && STYLES[work.style]],
+                ["Subject", work.subject && SUBJECTS[work.subject]],
                 ["Size", sizeText(work.height_mm, work.width_mm, work.depth_mm)],
                 ["Framed", sizeText(work.framed_height_mm, work.framed_width_mm, work.framed_depth_mm)],
                 ["Price", work.retail_price_minor != null && money(work.retail_price_minor, work.currency)],

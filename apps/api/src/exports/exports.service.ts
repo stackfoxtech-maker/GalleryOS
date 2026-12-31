@@ -122,11 +122,11 @@ export class ExportsService {
     );
     return {
       head: [
-        "Inventory number", "Artist", "Title", "Year", "Medium", "Category", "Height (cm)", "Width (cm)", "Depth (cm)", "Framed size (cm)", "Edition size", "Availability", "Ownership",
+        "Inventory number", "Artist", "Title", "Year", "Medium", "Category", "Style", "Subject", "Height (cm)", "Width (cm)", "Depth (cm)", "Framed size (cm)", "Edition size", "Availability", "Ownership",
         ...(price ? ["Price"] : []), ...(cost ? ["Cost price"] : []), "Currency", "Description", "Provenance", "Exhibition history", "On the public site",
       ],
       rows: rows.map((a) => [
-        a.inventory_no, a.artist, a.title, a.year_made, a.medium, a.category, cm(a.height_mm), cm(a.width_mm), cm(a.depth_mm), [a.framed_height_mm, a.framed_width_mm, a.framed_depth_mm].filter(Boolean).map(cm).join(" x "), a.edition_size, a.status.replaceAll("_", " "),
+        a.inventory_no, a.artist, a.title, a.year_made, a.medium, a.category, a.style?.replaceAll("_", " "), a.subject?.replaceAll("_", " "), cm(a.height_mm), cm(a.width_mm), cm(a.depth_mm), [a.framed_height_mm, a.framed_width_mm, a.framed_depth_mm].filter(Boolean).map(cm).join(" x "), a.edition_size, a.status.replaceAll("_", " "),
         a.ownership.replaceAll("_", " "), ...(price ? [rupees(a.retail_price_minor)] : []), ...(cost ? [rupees(a.cost_price_minor)] : []), a.currency, a.about, a.provenance, a.exhibition_history, a.published_at ? "yes" : "no",
       ]),
     };
