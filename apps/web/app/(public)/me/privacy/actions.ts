@@ -31,6 +31,8 @@ export async function takeBack(gallery: string, _: FormState, form: FormData): P
 
 export const rename = async (_: FormState, form: FormData) => act("/me", "PATCH", { name: field(form, "name") }, "Saved.");
 
+export const saveFeed = async (_: FormState, form: FormData) => act("/me/feed-history", "PUT", { on: form.get("feed_history") === "yes" }, "Saved.");
+
 export const saveMail = async (_: FormState, form: FormData) =>
   act(
     "/me/mail",

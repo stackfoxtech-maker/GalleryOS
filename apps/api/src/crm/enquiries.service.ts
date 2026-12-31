@@ -45,8 +45,8 @@ export class EnquiriesService {
    * The email is the account's own, which the one-time code proved; name and phone are as typed. What they typed
    * stays with the enquiry: a contact the gallery already keeps under that email is linked, never overwritten.
    */
-  create(userId: string, input: NewEnquiry) {
-    return this.db.tx({ userId }, async (tx) => {
+  create(actor: Actor, input: NewEnquiry) {
+    return this.db.tx({ ...actor, tenantId: undefined }, async (tx) => {
       const galleries = new Map<string, (string | null)[]>();
       let sent = 0;
       for (const artwork of input.artworks.length ? input.artworks : [null]) {

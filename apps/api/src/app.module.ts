@@ -75,7 +75,7 @@ import { ReportsDeskService } from "./moderation/reports.service.js";
 import { PublicBoardsController, SavesController } from "./collector/saves.controller.js";
 import { SavesService } from "./collector/saves.service.js";
 import { MyThreadsController, ThreadsController } from "./crm/threads.controller.js";
-import { PrivacyController, UnsubscribeController } from "./privacy/privacy.controller.js";
+import { PrivacyController, SignUpController, UnsubscribeController } from "./privacy/privacy.controller.js";
 import { PrivacyJob } from "./privacy/privacy.job.js";
 import { PrivacyService } from "./privacy/privacy.service.js";
 import { ThreadsJob } from "./crm/threads.job.js";
@@ -179,6 +179,7 @@ import { TaxSettingsService } from "./settings/tax-settings.service.js";
     PublicGalleriesController,
     PublicArtistsController,
     DiscoveryController,
+    SignUpController,
     PrivacyController,
     UnsubscribeController,
   ],

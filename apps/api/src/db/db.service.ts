@@ -23,10 +23,15 @@ export interface Actor {
   /** The session the request came with, and when its person last typed a one-time code (Unix seconds). */
   sessionId?: string;
   signedInAt?: number;
+  /** For the few things open to someone who has not finished signing up (S-PUB-21). */
+  unfinished?: true;
   /** What was asked for, so support access can be logged; `noted` once it is. */
   request?: { method: string; path: string; noted?: boolean };
 }
 
+/** S-PUB-21: nobody uses an account before saying they are 18; the web app sends them to that page. */
+const UNFINISHED = new Problem(403, "sign_up_unfinished", "Finish signing up first");
+const UNDER_AGE = new Problem(403, "under_age", "You must be 18 or older to use Gallery OS");
 const LOOK_ONLY = new Problem(403, "support_read_only", "Support can look but not change anything");
 
 @Injectable()
@@ -67,14 +72,16 @@ export class Db implements OnModuleInit, OnApplicationShutdown {
 
   /** Opens the transaction for the actor; true when they are in the gallery for support (§6.9): then they only look, and the request is on record before it is answered. */
   private async begin(client: Tx, actor: Actor): Promise<boolean> {
+    if (actor.userId && !actor.sessionId) throw new Error("a person acts through their session, which is what gets checked");
     await client.query("BEGIN");
-    const { rows } = await client.query<{ live: boolean; locked: boolean; support: string | null }>(
-      `SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), $3::uuid IS NULL OR session_live($3) AS live, $3 IS NOT NULL AND tenant_locked(nullif($1, '')::uuid) AS locked,
+    const { rows } = await client.query<{ live: boolean; adult: boolean | null; locked: boolean; support: string | null }>(
+      `SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true), $3::uuid IS NULL OR session_live($3) AS live, $3 IS NULL OR is_adult(nullif($2, '')::uuid) AS adult, $3 IS NOT NULL AND tenant_locked(nullif($1, '')::uuid) AS locked,
               (SELECT id FROM support_session(nullif($2, '')::uuid, nullif($1, '')::uuid)) AS support`,
       [actor.tenantId ?? "", actor.userId ?? "", actor.sessionId ?? null],
     );
-    const { live, locked, support } = rows[0]!;
+    const { live, adult, locked, support } = rows[0]!;
     if (!live) throw new Problem(401, "unauthorized", "Sign in again");
+    if (!adult && !actor.unfinished) throw adult === null ? UNFINISHED : UNDER_AGE;
     if (support && !actor.request?.noted) {
       if (actor.request?.method !== "GET") throw LOOK_ONLY;
       await client.query(

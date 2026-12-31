@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ACCESS_COOKIE, needsRefresh, safeNext } from "./auth";
+import { unfinished, welcome } from "./sign-up";
 
 /** The session of whoever reads a public page, if they are signed in. */
 export async function visitorToken(): Promise<string | null> {
@@ -16,11 +17,11 @@ const call = (path: string, token: string | null, method = "GET", body?: unknown
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-/** As publicApi, but the answer may know the person. A session that has ended reads as a visitor. */
+/** As publicApi, but the answer may know the person. Someone whose session has ended, or who has not finished signing up, reads as a visitor. */
 export async function visitorApi<T>(path: string): Promise<T | null> {
   const token = await visitorToken();
   let res = await call(`/public${path}`, token);
-  if (res.status === 401) res = await call(`/public${path}`, null);
+  if (token && (res.status === 401 || res.status === 403)) res = await call(`/public${path}`, null);
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`${path}: API returned ${res.status}`);
   return res.json();
@@ -56,6 +57,8 @@ async function signedIn(path: string, from: string, method: string, body: unknow
   if (!token) redirect(signIn);
   const res = await call(path, token, method, body);
   if (res.status === 401) redirect(signIn);
-  if (res.status === 403 && (await res.clone().json()).code === "step_up_required") redirect(`${signIn}&confirm=1`);
+  const code = res.status === 403 ? (await res.clone().json()).code : undefined;
+  if (unfinished(code)) redirect(welcome(safeNext(from)));
+  if (code === "step_up_required") redirect(`${signIn}&confirm=1`);
   return res;
 }

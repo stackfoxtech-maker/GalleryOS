@@ -3,6 +3,7 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ACCESS_COOKIE, HALF_COOKIE, checkFactor, factorsOf, halfCookie, safeNext, sendCode, sessionCookies, signOutSession, verifyCode, type Factor, type Session } from "../../lib/auth";
+import { signUp, welcome, type SignUpState } from "../../lib/sign-up";
 
 export interface SignInState {
   step: "email" | "code" | "second";
@@ -64,5 +65,7 @@ async function start(session: Session, form: FormData, isNew: boolean): Promise<
   if (last) await signOutSession(last).catch(() => undefined);
   jar.delete({ name: HALF_COOKIE, path: "/auth" });
   for (const [name, value, options] of sessionCookies(session)) jar.set(name, value, options);
-  redirect(safeNext(form.get("next")));
+  const next = safeNext(form.get("next"));
+  const res = await signUp(session.access_token).catch(() => null); // when this fails, the page they open sends them there
+  redirect(res?.ok && !((await res.json()) as SignUpState).adult ? welcome(next) : next);
 }

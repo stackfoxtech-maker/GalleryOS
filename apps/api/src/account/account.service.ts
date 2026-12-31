@@ -81,9 +81,9 @@ export class AccountService {
    * J1 step 1 (bible §7.1): someone signs up their gallery and becomes its owner, with one gallery location.
    * shortcut: no cap on galleries per person; add one when people make galleries they do not use.
    */
-  createGallery(userId: string, name: string): Promise<Gallery> {
+  createGallery(actor: Actor, name: string): Promise<Gallery> {
     const id = uuidv7();
-    return this.db.tx({ userId, tenantId: id }, async (tx) => {
+    return this.db.tx({ ...actor, tenantId: id }, async (tx) => {
       await requireFlag(tx, "new_galleries");
       let slug = slugify(name);
       for (let attempt = 0; ; attempt++) {

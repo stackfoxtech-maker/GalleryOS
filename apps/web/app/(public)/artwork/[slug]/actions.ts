@@ -1,7 +1,9 @@
 "use server";
 
 import { cookies, headers } from "next/headers";
-import { ACCESS_COOKIE, needsRefresh, sendCode, sessionCookies, verifyCode, type Session } from "../../../../lib/auth";
+import { redirect } from "next/navigation";
+import { ACCESS_COOKIE, needsRefresh, safeNext, sendCode, sessionCookies, verifyCode, type Session } from "../../../../lib/auth";
+import { signUp, unfinished, welcome } from "../../../../lib/sign-up";
 
 export interface EnquiryValues {
   name: string;
@@ -10,6 +12,7 @@ export interface EnquiryValues {
   message: string;
   waitlist: boolean;
   consent: boolean;
+  adult: boolean;
 }
 
 export interface EnquiryState {
@@ -39,6 +42,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     message: field("message"),
     waitlist: form.get("waitlist") === "yes",
     consent: form.get("consent") === "yes",
+    adult: form.get("adult") === "yes",
   };
   const sentTo = field("sent_to") || undefined;
   const details = (error: string): EnquiryState => ({ step: "details", error, values, sentTo });
@@ -51,6 +55,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
   const jar = await cookies();
   let token = jar.get(ACCESS_COOKIE)?.value;
   if (needsRefresh(token)) {
+    if (!values.adult) return details("You must be 18 or older. A parent or guardian can write to the gallery for you.");
     if (!EMAIL.test(values.email) || values.email.length > 254) return details("Enter a valid email address.");
     const code = form.get("code");
     const resend = form.get("resend") !== null;
@@ -72,6 +77,7 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     const session = (await res.json()) as Session;
     for (const [name, value, options] of sessionCookies(session)) jar.set(name, value, options);
     token = session.access_token;
+    await signUp(token, { adult: true, feed_history: false }); // for someone new; an earlier answer stands
   }
 
   const res = await fetch(`${process.env.API_URL}/v1/enquiries`, {
@@ -95,7 +101,8 @@ export async function enquire(_: EnquiryState, form: FormData): Promise<EnquiryS
     return details("Your sign-in has ended. Send again and we will email you a new code.");
   }
   if (!res.ok) {
-    const problem = (await res.json().catch(() => null)) as { detail?: string; title?: string } | null;
+    const problem = (await res.json().catch(() => null)) as { code?: string; detail?: string; title?: string } | null;
+    if (unfinished(problem?.code)) redirect(welcome(safeNext(field("artwork") ? `/artwork/${field("artwork")}` : `/g/${field("gallery")}/visit`)));
     return details(res.status === 400 ? (problem?.detail ?? "Check the form and try again.") : (problem?.title ?? "We could not send it. Try again."));
   }
   return { step: "sent", values };

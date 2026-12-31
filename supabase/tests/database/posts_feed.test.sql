@@ -1,7 +1,7 @@
 -- Posts, system posts, follows and reactions (S-MKT-07, S-PUB-14, S-PUB-15).
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(34);
+SELECT plan(35);
 
 INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000001a1', 'one@posts.test'), ('00000000-0000-0000-0000-0000000001a2', 'two@posts.test');
 INSERT INTO tenants (id, name, slug, status) VALUES
@@ -54,6 +54,9 @@ INSERT INTO reactions (user_id, target_type, target_id, kind) VALUES (app_user()
 SELECT results_eq($$SELECT followers, likes FROM listed_posts WHERE id = '00000000-0000-0000-0000-0000000004a1'$$, 'VALUES (1, 1)', 'a follow and a like are counted');
 SELECT throws_ok($$INSERT INTO reactions (user_id, target_type, target_id, kind) VALUES (app_user(), 'gallery', '00000000-0000-0000-0000-0000000000fa', 'like')$$, '23514', NULL, 'a gallery is followed, not liked');
 SELECT throws_ok($$INSERT INTO follows (follower_id, target_type, target_id) VALUES ('00000000-0000-0000-0000-0000000001a2', 'gallery', '00000000-0000-0000-0000-0000000000fa')$$, '42501', NULL, 'nobody follows for someone else');
+SELECT posts_shown(ARRAY['00000000-0000-0000-0000-0000000004a1']::uuid[]);
+SELECT is((SELECT count(*)::int FROM post_seen), 0, 'nothing is remembered about someone who did not allow it');
+SELECT set_feed_history(true, 'su-1.0', 'privacy_page');
 SELECT posts_shown(ARRAY['00000000-0000-0000-0000-0000000004a1']::uuid[]);
 SELECT posts_shown(ARRAY['00000000-0000-0000-0000-0000000004a1']::uuid[]);
 SELECT is((SELECT impressions FROM listed_posts WHERE id = '00000000-0000-0000-0000-0000000004a1'), 1, 'a person counts as one view');

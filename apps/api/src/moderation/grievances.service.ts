@@ -28,7 +28,7 @@ export class GrievancesService {
   constructor(private readonly db: Db) {}
 
   file(actor: Actor, g: NewGrievance) {
-    return this.db.tx({ userId: actor.userId, sessionId: actor.sessionId }, (tx) => this.insert(tx, g));
+    return this.db.tx({ userId: actor.userId, sessionId: actor.sessionId, unfinished: true }, (tx) => this.insert(tx, g));
   }
 
   /** One that came by email or on paper. */

@@ -83,6 +83,6 @@ export class MyInvitationsController {
   @Post(":id/accept")
   @HttpCode(200)
   accept(@CurrentActor() actor: Actor, @Param("id") id: string) {
-    return this.members.accept(actor.userId!, uuid("id", id));
+    return this.members.accept(actor, uuid("id", id));
   }
 }

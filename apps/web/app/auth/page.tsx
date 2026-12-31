@@ -7,8 +7,9 @@ export const metadata: Metadata = { title: "Sign in · Gallery OS", robots: { in
 
 /**
  * S-PUB-21 sign in and sign up, with a one-time code by email.
- * shortcut: email only. Phone codes need an SMS provider; passkeys, social sign-in, the age check and consent per
- * purpose come with collector accounts.
+ * New people then finish on /auth/welcome.
+ * shortcut: email only. Phone codes need an SMS provider, sign-in with Google or Apple an app registered there, and
+ * passkeys wait until Supabase's are past their trial.
  */
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string; confirm?: string }> }) {
   const { next: to, confirm } = await searchParams;

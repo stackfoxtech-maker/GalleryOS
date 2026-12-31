@@ -44,6 +44,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </nav>
+      {status === "live" && posts.length > 0 && <p className="hint">Seen counts signed-in people who let us remember what they have seen.</p>}
       {posts.length > 0 ? (
         <table>
           <thead>

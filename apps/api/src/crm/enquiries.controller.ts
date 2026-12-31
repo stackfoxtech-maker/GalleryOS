@@ -21,7 +21,7 @@ export class EnquiriesController {
     const several = body?.artworks;
     if (several !== undefined && (!Array.isArray(several) || several.length < 1 || several.length > 20)) invalid("artworks must be a list of 1 to 20 works");
     const artworks = Array.isArray(several) ? [...new Set(several.map((a) => text("artworks", a, 200, true)!))] : [text("artwork", body?.artwork, 200, !body?.gallery)].filter((a) => a !== null);
-    return this.enquiries.create(actor.userId!, {
+    return this.enquiries.create(actor, {
       artworks,
       gallery: artworks.length ? null : text("gallery", body?.gallery, 200),
       name: text("name", body?.name, 200, true)!,

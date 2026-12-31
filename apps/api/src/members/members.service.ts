@@ -176,8 +176,8 @@ export class MembersService {
   }
 
   /** The invitee accepts: they join the gallery with the invited role, location and end date. */
-  accept(userId: string, id: string) {
-    return this.db.tx({ userId }, async (tx) => {
+  accept(actor: Actor, id: string) {
+    return this.db.tx({ ...actor, tenantId: undefined }, async (tx) => {
       // No gallery is set yet, so only the invitee's own open invitations are visible (invitee_read).
       const found = await tx.query<{ tenant_id: string }>("SELECT tenant_id FROM invitations WHERE id = $1", [id]);
       const tenantId = found.rows[0]?.tenant_id;

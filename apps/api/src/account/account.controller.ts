@@ -27,6 +27,6 @@ export class GalleriesController {
     if (name.length < 2 || name.length > 100) {
       throw new Problem(400, "invalid_request", "The request is not valid", "name must be 2 to 100 characters");
     }
-    return this.account.createGallery(actor.userId!, name);
+    return this.account.createGallery(actor, name);
   }
 }

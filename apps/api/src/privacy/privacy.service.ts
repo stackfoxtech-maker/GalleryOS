@@ -10,6 +10,8 @@ import { readMuteToken, type MailKind } from "../notifications/choices.js";
 
 /** The words beside the news boxes. Bump it when they change. */
 export const NEWS_NOTICE = "news-1.0";
+/** The words on the last page of signing up and beside the feed box on the privacy page. */
+export const SIGN_UP_NOTICE = "su-1.0";
 const NOT_FOUND = new Problem(404, "not_found", "Not found");
 
 export interface MailSettings {
@@ -36,9 +38,24 @@ Complaints you sent without signing in are not in here, because we cannot tell t
 export class PrivacyService {
   constructor(private readonly db: Db) {}
 
+  signUpState(actor: Actor) {
+    return this.me({ ...actor, unfinished: true }, async (tx) => (await tx.query("SELECT is_adult(app_user()) AS adult, still_works(app_user()) <> '{}' AS works")).rows[0]);
+  }
+
+  finishSignUp(actor: Actor, adult: boolean, feedHistory: boolean) {
+    return this.me({ ...actor, unfinished: true }, async (tx) => (await tx.query("SELECT finish_sign_up($1, $2, $3) AS adult", [adult, feedHistory, SIGN_UP_NOTICE])).rows[0]);
+  }
+
+  feedHistory(actor: Actor, on: boolean) {
+    return this.me(actor, async (tx) => {
+      await tx.query("SELECT set_feed_history($1, $2, 'privacy_page')", [on, SIGN_UP_NOTICE]);
+      return { on };
+    });
+  }
+
   overview(actor: Actor) {
     return this.me(actor, async (tx) => {
-      const me = (await tx.query("SELECT u.email, u.display_name AS name, d.due_at AS deletion_due, still_works(u.id) AS works_at FROM users u LEFT JOIN account_deletions d ON d.user_id = u.id WHERE u.id = app_user()")).rows[0];
+      const me = (await tx.query("SELECT u.email, u.display_name AS name, d.due_at AS deletion_due, still_works(u.id) AS works_at, feed_history() AS feed_history FROM users u LEFT JOIN account_deletions d ON d.user_id = u.id WHERE u.id = app_user()")).rows[0];
       const galleries = (await tx.query("SELECT * FROM my_galleries()")).rows;
       const mail = (await tx.query("SELECT muted, left(quiet_from::text, 5) AS quiet_from, left(quiet_until::text, 5) AS quiet_until, timezone, quiet_all FROM mail_settings WHERE user_id = app_user()")).rows[0] ?? DEFAULTS;
       return { ...me, galleries, mail };

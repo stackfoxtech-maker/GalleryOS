@@ -22,11 +22,12 @@ export const DOCUMENTS: LegalDocument[] = [
   ]),
   v1("privacy", "Privacy notice", [
     ["What we keep about you", "Your email address, your name if you give it, and when and with which kind of device you signed in.\n\nWhen you ask a gallery about a work: your name, contact details and message. When you follow, like, hide or comment: what you followed, liked, hid or wrote."],
-    ["Why", "To sign you in, to pass your enquiry to the gallery you chose, to order your feed, and to keep the service safe. We do not sell personal data and we show no advertising."],
+    ["Why", "To sign you in, to pass your enquiry to the gallery you chose, to order your feed by what you follow, and to keep the service safe. If you allow it, we also remember for 14 days which posts you have seen, so that new ones come first; you can switch that off at any time. We do not sell personal data and we show no advertising."],
     ["Who else sees it", "The gallery you write to. It keeps your details in its own records and answers for them. Our suppliers, who store and send data for us; they are in the sub-processor list. Authorities, when the law requires it."],
     ["Visits", "When a tag or short link is opened we count the time and whether it was a tap or a scan. We do not record who opened it."],
     ["How long", "Account data: until you delete the account; we wait seven days in case you change your mind. What a gallery holds about you: until you take it back. Complaints: 3 years after they are closed. Invoices and other records that the law tells a gallery to keep stay with the gallery for that time, up to 8 years."],
     ["Your rights", "On the page \"Privacy and emails\" of your account you can download your data, take your details back from a gallery, stop its news and delete your account. For anything else, such as a correction, send a complaint of the kind \"My personal data\", or write to the grievance officer. If you do not agree with our answer you can go to the Data Protection Board of India."],
+    ["People under 18", "They cannot have an account. When you sign up we ask whether you are 18 or older. If you are not, we delete the account and its email address after one day."],
     ["Where", "The database is in Mumbai. Our server is in Singapore."],
   ]),
   v1("seller-terms", "Terms for galleries", [

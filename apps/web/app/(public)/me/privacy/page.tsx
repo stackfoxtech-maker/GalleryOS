@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { asPerson } from "../../../../lib/visitor";
 import { ActionForm } from "../../../app/action-form";
-import { deleteAccount, keepAccount, rename, saveMail, saveNews, takeBack } from "./actions";
+import { deleteAccount, keepAccount, rename, saveFeed, saveMail, saveNews, takeBack } from "./actions";
 
 export const metadata: Metadata = { title: "Privacy and emails · Gallery OS" };
 
@@ -27,6 +27,7 @@ interface Privacy {
   works_at: string[];
   deletion_due: string | null;
   galleries: Held[];
+  feed_history: boolean;
   mail: { muted: string[]; quiet_from: string | null; quiet_until: string | null; timezone: string; quiet_all: boolean };
 }
 
@@ -161,6 +162,21 @@ export default async function PrivacyPage() {
             </select>
           </div>
           <button type="submit">Save</button>
+        </ActionForm>
+      </section>
+
+      <section className="card" aria-labelledby="feed">
+        <h2 id="feed">My feed</h2>
+        <ActionForm action={saveFeed}>
+          <div className="field">
+            <label className="check choice">
+              <input type="checkbox" name="feed_history" value="yes" defaultChecked={me.feed_history} aria-describedby="feed-hint" /> Remember which posts I have seen
+            </label>
+            <span id="feed-hint" className="hint">
+              Then new ones come first in your feed. We forget each after 14 days, and all of them at once when you switch this off.
+            </span>
+          </div>
+          <button className="button-quiet">Save</button>
         </ActionForm>
       </section>
 

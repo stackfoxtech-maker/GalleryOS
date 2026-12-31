@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { ACCESS_COOKIE, PLACE_COOKIE, TENANT_COOKIE } from "./auth";
+import { unfinished, welcome } from "./sign-up";
 
 export interface GallerySummary {
   id: string;
@@ -84,6 +85,7 @@ async function apiFetch(path: string, init: Init): Promise<Response> {
   if (res.status === 401) redirect("/auth");
   if (!res.ok) {
     const problem = await res.json().catch(() => null);
+    if (unfinished(problem?.code)) redirect(welcome(path.startsWith("/v1/admin") ? "/admin" : "/app"));
     if (problem?.code === "second_factor_required") redirect(`/app/second-factor${path.startsWith("/v1/admin") ? "?next=/admin" : ""}`);
     throw new ApiError(res.status, problem);
   }

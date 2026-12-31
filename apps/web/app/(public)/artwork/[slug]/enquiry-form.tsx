@@ -78,6 +78,14 @@ export function EnquiryForm({ about, gallery, via, waitlist = false, message, si
               <input type="checkbox" name="consent" value="yes" defaultChecked={v?.consent} required />
               {gallery} will receive my name, email and phone number to answer this enquiry.
             </label>
+            {!signedInAs && (
+              <label>
+                <input type="checkbox" name="adult" value="yes" defaultChecked={v?.adult} required />
+                <span>
+                  I am 18 or older and accept the <a href="/legal/terms">terms</a>. The <a href="/legal/privacy">privacy notice</a> says what Gallery OS keeps.
+                </span>
+              </label>
+            )}
           </div>
         </div>
         {onCode && (

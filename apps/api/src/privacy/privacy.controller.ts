@@ -2,10 +2,10 @@ import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Pu
 import type { Response } from "express";
 import { CurrentActor, UserGuard } from "../auth/auth.guard.js";
 import { oneOf, text, uuid } from "../common/input.js";
-import { invalid } from "../common/problem.js";
+import { Problem, invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { MAIL_KINDS } from "../notifications/choices.js";
-import { PrivacyService, type MailSettings } from "./privacy.service.js";
+import { PrivacyService, SIGN_UP_NOTICE, type MailSettings } from "./privacy.service.js";
 
 type Json = Record<string, unknown> | undefined;
 const PURPOSES = ["email_marketing", "whatsapp_marketing"] as const;
@@ -20,6 +20,27 @@ function mailSettings(body: Json): MailSettings {
   const [from, until] = body?.quiet_from ? [time("quiet_from", body.quiet_from), time("quiet_until", body.quiet_until)] : [null, null];
   if (from && from === until) invalid("Quiet hours must start and end at different times");
   return { muted: [...new Set((muted as unknown[]).map((m) => oneOf("muted", m, MAIL_KINDS)))], quiet_from: from, quiet_until: until, timezone: oneOf("timezone", body?.timezone, TIMEZONES), quiet_all: body?.quiet_all === true };
+}
+
+/** S-PUB-21: the last step of signing up, once the emailed code has shown whose account it is. */
+@Controller("v1/me/sign-up")
+@UseGuards(UserGuard)
+export class SignUpController {
+  constructor(private readonly privacy: PrivacyService) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  state(@CurrentActor() actor: Actor) {
+    return this.privacy.signUpState(actor);
+  }
+
+  @Post()
+  @HttpCode(200)
+  finish(@CurrentActor() actor: Actor, @Body() body: Json) {
+    if (typeof body?.adult !== "boolean") invalid("Say whether you are 18 or older");
+    if (body?.notice_version !== SIGN_UP_NOTICE) throw new Problem(409, "notice_changed", "The wording has changed", "Load the page again and read it");
+    return this.privacy.finishSignUp(actor, body.adult as boolean, body.feed_history === true);
+  }
 }
 
 /** S-ACC-08 privacy centre. */
@@ -48,6 +69,11 @@ export class PrivacyController {
   @Delete("galleries/:id")
   takeBack(@CurrentActor() actor: Actor, @Param("id") id: string) {
     return this.privacy.takeBack(actor, uuid("id", id));
+  }
+
+  @Put("feed-history")
+  feedHistory(@CurrentActor() actor: Actor, @Body() body: Json) {
+    return this.privacy.feedHistory(actor, body?.on === true);
   }
 
   @Put("mail")
