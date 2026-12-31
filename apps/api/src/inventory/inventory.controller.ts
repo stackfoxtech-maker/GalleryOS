@@ -219,7 +219,7 @@ export class ArtworksController {
 
   @Post("artworks")
   create(@CurrentActor() actor: Actor, @Body() body: Body) {
-    return this.works.create(actor, artwork(body));
+    return this.works.create(actor, artwork(body), body?.id ? uuid("id", body.id) : undefined);
   }
 
   @Get("artworks/:id")

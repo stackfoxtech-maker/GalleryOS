@@ -217,7 +217,7 @@ export class ArtworksService {
       if (!work) throw NOT_FOUND;
       const images = (
         await tx.query(
-          `SELECT id, storage_key, width_px, height_px, alt_text, credit, role, visibility, rights_status, rights_expires_on::text AS rights_expires_on, media_open(media) AS open FROM media
+          `SELECT id, storage_key, encode(sha256, 'hex') AS sha256, width_px, height_px, alt_text, credit, role, visibility, rights_status, rights_expires_on::text AS rights_expires_on, media_open(media) AS open FROM media
             WHERE subject_type = 'artwork' AND subject_id = $1 AND kind = 'image' ORDER BY sort_order, id`,
           [id],
         )
@@ -236,15 +236,16 @@ export class ArtworksService {
     });
   }
 
-  create(actor: Actor, input: ArtworkInput) {
+  /** A phone without a signal sends its works later and maybe twice, so it may choose the id: the second time finds the work of the first. */
+  create(actor: Actor, input: ArtworkInput, id = uuidv7()) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.write");
+      if ((await tx.query("SELECT 1 FROM artworks WHERE id = $1", [id])).rowCount) return { id, existed: true };
       if (input.status === "on_hold") throw ON_HOLD_IS_SET;
       const canPrice = await hasPermission(tx, "inventory.price.write");
       const canCost = canPrice && (await hasPermission(tx, "inventory.cost.read"));
       const artist = (await tx.query<{ name: string }>("SELECT name FROM artists WHERE id = $1", [input.artist_id])).rows[0];
       if (!artist) throw new Problem(400, "invalid_request", "The request is not valid", "artist_id is not one of this gallery's artists");
-      const id = uuidv7();
       const currency = (await tx.query<{ currency: string }>("SELECT currency FROM tenants WHERE id = app_tenant()")).rows[0]!.currency;
       // One automatic number at a time per gallery, so people adding works together never get the same one.
       if (!input.inventory_no) await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('inventory_no' || app_tenant()::text, 0))");
@@ -280,10 +281,11 @@ export class ArtworksService {
           if (constraint === "artworks_tenant_id_inventory_no_key") {
             throw new Problem(409, "inventory_no_taken", "That inventory number is taken", `${inventoryNo} is already used`);
           }
+          if (constraint === "artworks_pkey") throw new Problem(409, "id_taken", "This work is being saved already", "Try again");
         }
       }
       await audit(tx, "artwork.create", "artwork", id, input);
-      return { id };
+      return { id, existed: false };
     });
   }
 

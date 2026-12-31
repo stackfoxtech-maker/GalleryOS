@@ -2,18 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { getContext } from "../../../../lib/console";
+import type { Draft } from "../../../../lib/drafts";
 import type { FormState } from "../../action-form";
 import { field, scaled, send, told } from "../../send";
 import { bulkBody, type BulkQuery } from "./bulk/change";
 
 function artworkBody(form: FormData): { body?: Record<string, unknown>; error?: string } {
+  const mm = field(form, "size_unit") === "in" ? 25.4 : 10;
   const numbers = {
-    height_mm: scaled(form, "height_cm", 10, "Height"),
-    width_mm: scaled(form, "width_cm", 10, "Width"),
-    depth_mm: scaled(form, "depth_cm", 10, "Depth"),
-    framed_height_mm: scaled(form, "framed_height_cm", 10, "Framed height"),
-    framed_width_mm: scaled(form, "framed_width_cm", 10, "Framed width"),
-    framed_depth_mm: scaled(form, "framed_depth_cm", 10, "Framed depth"),
+    height_mm: scaled(form, "height_cm", mm, "Height"),
+    width_mm: scaled(form, "width_cm", mm, "Width"),
+    depth_mm: scaled(form, "depth_cm", mm, "Depth"),
+    framed_height_mm: scaled(form, "framed_height_cm", mm, "Framed height"),
+    framed_width_mm: scaled(form, "framed_width_cm", mm, "Framed width"),
+    framed_depth_mm: scaled(form, "framed_depth_cm", mm, "Framed depth"),
     retail_price_minor: scaled(form, "price", 100, "Price"),
     cost_price_minor: scaled(form, "cost", 100, "Cost"),
   };
@@ -35,6 +38,28 @@ export async function createArtwork(_: FormState, form: FormData): Promise<FormS
   const res = await send<{ id: string }>("/v1/artworks", "POST", body);
   if (res.error) return { error: res.error };
   redirect(`/app/inventory/${res.data!.id}`);
+}
+
+/** The same for a draft from this device: it chose the id, and gets back which pictures an earlier try already sent. */
+export async function sendWork({ id, tenant, user, fields }: Pick<Draft, "id" | "tenant" | "user" | "fields">): Promise<{ data?: { existed: boolean; hashes: string[] }; error?: string; elsewhere?: true }> {
+  // Another tab may have opened another gallery, or signed someone else in, since the page with the draft was made.
+  const now = await getContext();
+  if (now.gallery?.id !== tenant || now.user.id !== user) return { elsewhere: true };
+  const form = new FormData();
+  for (const [name, value] of fields) form.append(name, value);
+  const { body, error } = artworkBody(form);
+  if (error) return { error };
+  const res = await send<{ existed: boolean }>("/v1/artworks", "POST", { ...body, id });
+  if (res.error || !res.data?.existed) return { error: res.error, data: { existed: false, hashes: [] } };
+  const work = await send<{ images: { sha256: string }[] }>(`/v1/artworks/${id}`, "GET");
+  return { error: work.error, data: { existed: true, hashes: work.data?.images.map((i) => i.sha256) ?? [] } };
+}
+
+/** From the artist field: someone who is not in the list yet. */
+export async function addArtist(name: string) {
+  const res = await send<{ id: string }>("/v1/artists", "POST", { name });
+  if (!res.error) revalidatePath("/app/artists");
+  return res;
 }
 
 export async function saveArtwork(id: string, _: FormState, form: FormData): Promise<FormState> {

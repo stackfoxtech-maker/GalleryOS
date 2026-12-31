@@ -911,6 +911,32 @@ form.row-actions > fieldset {
   height: auto;
 }
 
+/* pictures of a work that is being added */
+.drop {
+  border: 2px dashed var(--line);
+  border-radius: var(--radius);
+  padding: var(--s-4);
+}
+.drop-over {
+  border-color: var(--accent);
+}
+.drop-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--s-4) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-4);
+}
+.drop-list .thumb {
+  width: 96px;
+  height: 96px;
+  margin-bottom: var(--s-2);
+}
+progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
 @media print {
   .topbar,
   .rail,

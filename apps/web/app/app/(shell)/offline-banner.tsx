@@ -17,7 +17,7 @@ export function OfflineBanner() {
   if (online) return null;
   return (
     <p className="banner banner-warn" role="status">
-      You are offline. Changes will not save until the connection is back.
+      You are offline. Changes will not save until the connection is back. New works are kept on this device.
     </p>
   );
 }

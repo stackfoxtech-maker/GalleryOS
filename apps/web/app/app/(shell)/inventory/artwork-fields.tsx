@@ -1,6 +1,7 @@
 import { STYLES, SUBJECTS } from "../../../../lib/works";
+import { ArtistPicker, type ArtistOption } from "./artist-picker";
 
-/** The fields of S-INV-03, shared by add and edit. Sizes are typed in cm and prices in the gallery's currency. */
+/** The fields of S-INV-03, shared by add and edit. Sizes are typed in cm or inches and prices in the gallery's currency. */
 
 export interface Artwork {
   id: string;
@@ -78,13 +79,16 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 
 export function ArtworkFields({
   work,
+  typedArtist,
   artists,
   currency,
   canPrice,
   canCost,
 }: {
-  work?: Artwork;
-  artists: { id: string; name: string }[];
+  work?: Partial<Artwork>;
+  /** A name in a draft that was not one of the artists yet. */
+  typedArtist?: string;
+  artists: ArtistOption[];
   currency: string;
   canPrice: boolean;
   canCost: boolean;
@@ -94,16 +98,7 @@ export function ArtworkFields({
       <fieldset className="field">
         <legend>Identity</legend>
         <Field id="artist_id" label="Artist">
-          <select id="artist_id" name="artist_id" defaultValue={work?.artist_id ?? ""} required>
-            <option value="" disabled>
-              Choose an artist
-            </option>
-            {artists.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
+          <ArtistPicker artists={artists} artistId={work?.artist_id} typedBefore={typedArtist} />
         </Field>
         <Field id="title" label="Title">
           <input id="title" name="title" defaultValue={work?.title} maxLength={300} required />
@@ -145,24 +140,30 @@ export function ArtworkFields({
           <input id="medium" name="medium" defaultValue={work?.medium ?? ""} maxLength={300} placeholder="Oil on canvas" />
         </Field>
         <div className="grid-3">
-          <Field id="height_cm" label="Height (cm)">
+          <Field id="size_unit" label="Sizes in">
+            <select id="size_unit" name="size_unit">
+              <option value="cm">Centimetres</option>
+              <option value="in">Inches</option>
+            </select>
+          </Field>
+          <Field id="height_cm" label="Height">
             <input id="height_cm" name="height_cm" inputMode="decimal" defaultValue={cm(work?.height_mm)} />
           </Field>
-          <Field id="width_cm" label="Width (cm)">
+          <Field id="width_cm" label="Width">
             <input id="width_cm" name="width_cm" inputMode="decimal" defaultValue={cm(work?.width_mm)} />
           </Field>
-          <Field id="depth_cm" label="Depth (cm)">
+          <Field id="depth_cm" label="Depth">
             <input id="depth_cm" name="depth_cm" inputMode="decimal" defaultValue={cm(work?.depth_mm)} />
           </Field>
         </div>
         <div className="grid-3">
-          <Field id="framed_height_cm" label="Framed height (cm)">
+          <Field id="framed_height_cm" label="Framed height">
             <input id="framed_height_cm" name="framed_height_cm" inputMode="decimal" defaultValue={cm(work?.framed_height_mm)} />
           </Field>
-          <Field id="framed_width_cm" label="Framed width (cm)">
+          <Field id="framed_width_cm" label="Framed width">
             <input id="framed_width_cm" name="framed_width_cm" inputMode="decimal" defaultValue={cm(work?.framed_width_mm)} />
           </Field>
-          <Field id="framed_depth_cm" label="Framed depth (cm)">
+          <Field id="framed_depth_cm" label="Framed depth">
             <input id="framed_depth_cm" name="framed_depth_cm" inputMode="decimal" defaultValue={cm(work?.framed_depth_mm)} />
           </Field>
         </div>
@@ -176,7 +177,7 @@ export function ArtworkFields({
         <div className="grid-3">
           <Field id="status" label="Availability">
             <select id="status" name="status" defaultValue={work?.status ?? "available"}>
-              {[...new Set([...(work ? [work.status] : []), ...EDITABLE_STATUSES])].map((s) => (
+              {[...new Set([...(work?.status ? [work.status] : []), ...EDITABLE_STATUSES])].map((s) => (
                 <option key={s} value={s}>
                   {STATUS_LABELS[s]}
                 </option>
@@ -212,8 +213,8 @@ export function ArtworkFields({
         )}
       </fieldset>
 
-      <fieldset className="field">
-        <legend>For invoices</legend>
+      <details className="field" open={Boolean(work?.is_resale) || (work?.export_restriction ?? "none") !== "none"}>
+        <summary>Resale and export, for invoices</summary>
         <div className="grid-3">
           <Field id="is_resale" label="Is this a resale?" hint="Sold before by someone other than the artist.">
             <select id="is_resale" name="is_resale" defaultValue={String(work?.is_resale ?? false)} aria-describedby="is_resale-hint">
@@ -229,13 +230,13 @@ export function ArtworkFields({
             </select>
           </Field>
         </div>
-      </fieldset>
+      </details>
 
       <Field id="about" label="About the work" hint="Shown on the public page.">
         <textarea id="about" name="about" rows={5} maxLength={10000} defaultValue={work?.about ?? ""} aria-describedby="about-hint" />
       </Field>
-      <fieldset className="field">
-        <legend>Its past</legend>
+      <details className="field" open={Boolean(work?.provenance || work?.exhibition_history)}>
+        <summary>Its past: provenance and shows</summary>
         <Field id="provenance" label="Provenance" hint="Who owned it, the newest first. One owner on a line.">
           <textarea id="provenance" name="provenance" rows={3} maxLength={10000} defaultValue={work?.provenance ?? ""} aria-describedby="provenance-hint" />
         </Field>
@@ -248,7 +249,7 @@ export function ArtworkFields({
             <option value="true">Everyone, on the public page</option>
           </select>
         </Field>
-      </fieldset>
+      </details>
       <Field id="ai_declaration" label="Use of AI in making the work">
         <select id="ai_declaration" name="ai_declaration" defaultValue={work?.ai_declaration ?? "none"}>
           <option value="none">None</option>

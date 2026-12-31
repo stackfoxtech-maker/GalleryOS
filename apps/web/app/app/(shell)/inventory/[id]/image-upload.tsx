@@ -6,9 +6,9 @@ import { IMAGE_ROLES } from "../../../../../lib/images";
 import { sendToCloudinary } from "../../../upload";
 import { addImage, presignImage, replaceImage, type Pictured } from "../actions";
 
-const PICTURES = "image/jpeg,image/png,image/webp,image/heic";
+export const PICTURES = "image/jpeg,image/png,image/webp,image/heic";
 
-async function sha256(file: File): Promise<string> {
+export async function sha256(file: File): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

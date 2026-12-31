@@ -9,6 +9,7 @@ import { signOut, switchGallery } from "../actions";
 import { Nav, type NavItem } from "./nav";
 import { OfflineBanner } from "./offline-banner";
 import { REPORT_READERS } from "./reports/report";
+import { SendDrafts } from "./send-drafts";
 
 /**
  * The rail, in bible order. An item with a permission shows only to people who have it, or may ask for it (or any of several); the API still checks
@@ -97,6 +98,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
       <Nav items={items} />
       <main id="main" className="page" tabIndex={-1}>
         <OfflineBanner />
+        {gallery.permissions.includes("inventory.work.write") && <SendDrafts key={gallery.id} tenant={gallery.id} user={user.id} />}
         {invitations.length > 0 && (
           <p className="banner" role="status">
             {invitations.length === 1 ? `${invitations[0]!.gallery} invited you to join.` : `${invitations.length} galleries invited you to join.`}{" "}
