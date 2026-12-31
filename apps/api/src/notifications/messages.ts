@@ -318,6 +318,21 @@ The page is Razorpay's, and the money goes to the gallery's own account. Questio
   };
 }
 
+export function documentSent(d: { kind: string; title: string; sent_to: string; link_until: Date; name: string; gallery: string; by: string }, link: string, replyTo: Email["replyTo"]): Email {
+  return {
+    to: [d.sent_to],
+    replyTo,
+    subject: `${line(d.gallery, 80)} sent you a ${d.kind}: ${line(d.title, 100)}`,
+    text: `Dear ${line(d.name)},
+
+${line(d.by)} at ${line(d.gallery)} sent you "${line(d.title)}". Read it or save it as a PDF here, until ${d.link_until.toLocaleDateString("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" })}:
+${link}
+
+The link is for you. Questions? Reply to this email.
+`,
+  };
+}
+
 export function paymentReceived(p: { id: string; amount_minor: number; buyer_name: string; number: string; owed_minor: number; cancelled: boolean }, to: string[], webUrl: string): Email {
   const after = p.cancelled ? "This invoice was cancelled before the money came in, so it has to go back to the buyer." : p.owed_minor > 0 ? `${rupees(p.owed_minor)} is still owed.` : p.owed_minor < 0 ? `That is ${rupees(-p.owed_minor)} too much. It has to go back to the buyer.` : "The invoice is paid in full.";
   return {

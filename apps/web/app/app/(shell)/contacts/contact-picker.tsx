@@ -2,13 +2,14 @@ import Link from "next/link";
 import type { Contact } from "./contact-fields";
 
 /** Step one of a form that is about someone: search contacts and pick one, by links, back to `path` with `keep` kept. */
-export function ContactPicker({ path, keep, q, contacts }: { path: string; keep: Record<string, string>; q: string; contacts: Contact[] }) {
+export function ContactPicker({ path, keep, q, contacts }: { path: string; keep: Record<string, string> | [string, string][]; q: string; contacts: Contact[] }) {
+  const kept = Array.isArray(keep) ? keep : Object.entries(keep);
   return (
     <section className="card" aria-labelledby="who">
       <h2 id="who">Who is it for?</h2>
       <form className="filters" role="search">
-        {Object.entries(keep).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={value} />
+        {kept.map(([name, value]) => (
+          <input key={name + value} type="hidden" name={name} value={value} />
         ))}
         <label htmlFor="q" className="visually-hidden">
           Search contacts
@@ -22,7 +23,7 @@ export function ContactPicker({ path, keep, q, contacts }: { path: string; keep:
         <ul>
           {contacts.map((c) => (
             <li key={c.id}>
-              <Link href={`${path}?${new URLSearchParams({ ...keep, contact: c.id })}`}>{c.full_name}</Link>{" "}
+              <Link href={`${path}?${new URLSearchParams([...kept, ["contact", c.id]])}`}>{c.full_name}</Link>{" "}
               <span className="hint">{[c.email, c.phone].filter(Boolean).join(" · ")}</span>
             </li>
           ))}

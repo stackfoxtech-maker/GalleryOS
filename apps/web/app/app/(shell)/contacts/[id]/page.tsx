@@ -22,7 +22,7 @@ interface Details extends Contact {
 
 interface Entry {
   id: string;
-  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note" | "payment" | "refund";
+  kind: "enquiry" | "note" | "call" | "visit" | "meeting" | "hold" | "hold_released" | "hold_expired" | "hold_sold" | "quote" | "proforma" | "tax_invoice" | "credit_note" | "payment" | "refund" | "document";
   at: string;
   body: string | null;
   artwork: string | null;
@@ -46,6 +46,7 @@ const KINDS: Record<Entry["kind"], string> = {
   credit_note: "Credit note",
   payment: "Paid",
   refund: "Refunded",
+  document: "Sent a document",
 };
 
 const PURPOSES: Record<string, string> = {
@@ -174,9 +175,9 @@ export default async function ContactPage({ params }: { params: Promise<{ id: st
                 {e.by && `, ${e.by}`}
               </span>
               {e.body &&
-                (["quote", "proforma", "tax_invoice", "credit_note"].includes(e.kind) ? (
+                (["quote", "proforma", "tax_invoice", "credit_note", "document"].includes(e.kind) ? (
                   <p>
-                    <Link href={`/app/invoices/${e.id}`}>{e.body}</Link>
+                    <Link href={e.kind === "document" ? `/app/catalogue/quick/${e.id}` : `/app/invoices/${e.id}`}>{e.body}</Link>
                   </p>
                 ) : (
                   <p className="lines">{e.body}</p>

@@ -18,6 +18,7 @@ const NAV: (NavItem & { permission?: string | string[] })[] = [
   { href: "/app/consignments", label: "Consignments", permission: "consignment.agreement.read" },
   { href: "/app/consignments/challans", label: "Challans", permission: "consignment.challan.read" },
   { href: "/app/shows", label: "Shows", permission: "inventory.work.read" },
+  { href: "/app/catalogue/quick", label: "Price lists", permission: "catalogue.publication.write" },
   { href: "/app/contacts", label: "Contacts", permission: "crm.contact.read" },
   { href: "/app/inbox", label: "Inbox", permission: "crm.contact.read" },
   { href: "/app/holds", label: "Holds", permission: "sales.hold.write" },

@@ -85,6 +85,11 @@ export default async function ShowPage({ params, searchParams }: { params: Promi
 
       <section className="card stack" aria-labelledby="works">
         <h2 id="works">Works ({show.works.length})</h2>
+        {show.works.length > 0 && gallery.permissions.includes("catalogue.publication.write") && (
+          <p>
+            Make a <Link href={`/app/catalogue/quick?kind=checklist&show=${show.id}`}>checklist</Link> or a <Link href={`/app/catalogue/quick?kind=price_list&show=${show.id}`}>price list</Link> of these works
+          </p>
+        )}
         {show.works.length > 0 ? (
           <table>
             <thead>

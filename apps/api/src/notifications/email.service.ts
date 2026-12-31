@@ -6,8 +6,10 @@ import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
 import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules.js";
+import { KINDS, type Kind } from "../publications/document.js";
+import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -119,6 +121,19 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     const row = (await tx.query("SELECT id, reference, party_name, ends_on::text AS ends_on FROM consignments WHERE id = $1 AND status = 'signed'", [id])).rows[0];
     const to = row ? await staff(tx, "consignment.agreement.write", null) : [];
     return to.length ? agreementExpiring(row, to, config.publicWebUrl) : null;
+  },
+
+  /** From the person who sent it, who also gets the answer. */
+  async "publication.sent"(tx, id) {
+    const row = (
+      await tx.query(
+        `SELECT p.id, p.kind, p.title, p.sent_to, p.link_until, c.full_name AS name, t.name AS gallery, u.display_name AS by, u.email AS by_email
+           FROM publications p JOIN contacts c ON c.id = p.contact_id JOIN tenants t ON t.id = p.tenant_id JOIN users u ON u.id = p.created_by
+          WHERE p.id = $1 AND p.withdrawn_at IS NULL AND c.erasure_requested_at IS NULL`,
+        [id],
+      )
+    ).rows[0];
+    return row ? documentSent({ ...row, kind: KINDS[row.kind as Kind].toLowerCase() }, sharingLink(id), row.by_email ? { name: row.by, address: row.by_email } : undefined) : null;
   },
 
   async "payout.due"(tx, id) {

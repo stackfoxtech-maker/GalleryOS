@@ -33,6 +33,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
   const query = new URLSearchParams(Object.entries({ q, status, place, before }).filter((e): e is [string, string] => Boolean(e[1])));
   const { works, next } = await api<{ works: Row[]; next: string | null }>(`/v1/artworks?${query}`, { tenant: gallery.id });
   const canAdd = gallery.permissions.includes("inventory.work.write");
+  const canPrint = gallery.permissions.includes("catalogue.publication.write");
 
   return (
     <>
@@ -97,7 +98,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
           <table>
             <thead>
               <tr>
-                {canAdd && (
+                {(canAdd || canPrint) && (
                   <th scope="col">
                     <span className="visually-hidden">Choose</span>
                   </th>
@@ -114,7 +115,7 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
             <tbody>
               {works.map((w) => (
                 <tr key={w.id}>
-                  {canAdd && (
+                  {(canAdd || canPrint) && (
                     <td>
                       <input type="checkbox" name="id" value={w.id} aria-label={`Choose ${w.title}`} />
                     </td>
@@ -138,13 +139,18 @@ export default async function InventoryPage({ searchParams }: { searchParams: Pr
               ))}
             </tbody>
           </table>
-          {canAdd && (
-            <p>
+          <p className="row-actions">
+            {canAdd && (
               <button type="submit" className="button-quiet">
                 Change the ticked works
               </button>
-            </p>
-          )}
+            )}
+            {canPrint && (
+              <button type="submit" formAction="/app/catalogue/quick" className="button-quiet">
+                Price list or tear sheets of the ticked works
+              </button>
+            )}
+          </p>
         </form>
       )}
       {next && (

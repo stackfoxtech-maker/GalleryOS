@@ -80,7 +80,7 @@ export class PrivacyService {
   download(actor: Actor): Promise<Buffer> {
     requireFresh(actor);
     return this.me(actor, async (tx) => {
-      const data = (await tx.query<{ d: Record<string, Record<string, unknown>[] | null> }>("SELECT my_data() AS d")).rows[0]!.d;
+      const data = (await tx.query<{ d: Record<string, Record<string, unknown>[] | null> }>("SELECT my_data() || jsonb_build_object('documents_sent_to_me', my_documents()) AS d")).rows[0]!.d;
       const files: Record<string, string> = { "README.txt": README, "data.json": JSON.stringify(data, null, 2) };
       for (const [name, rows] of Object.entries(data)) {
         if (rows) files[`${name}.csv`] = toCsv([Object.keys(rows[0]!), ...rows.map((r) => Object.values(r).map((v) => (Array.isArray(v) ? v.join(", ") : v)))]);

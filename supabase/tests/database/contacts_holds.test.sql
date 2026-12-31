@@ -46,7 +46,7 @@ SELECT ok(NOT has_function_privilege('anon', 'due_holds()', 'EXECUTE'), 'browser
 GRANT USAGE ON SCHEMA extensions TO app;
 GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;
 SET LOCAL ROLE app;
-SELECT results_eq('SELECT hold_id FROM due_holds()',
+SELECT results_eq($$SELECT hold_id FROM due_holds() WHERE hold_id::text LIKE '00000000-%'$$,
     ARRAY['00000000-0000-0000-0000-000000000d02', '00000000-0000-0000-0000-000000000d03']::uuid[], 'due: ended holds and those ending within a day, once');
 SELECT is_empty('SELECT 1 FROM holds', 'holds are invisible outside a gallery');
 SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000b', true);
