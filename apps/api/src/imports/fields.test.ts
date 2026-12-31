@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import "../common/test-env.js";
 import { contactRow, guess, workRow } from "./fields.js";
 
 const options = { unit: "cm", status: "available" } as const;
