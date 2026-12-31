@@ -561,3 +561,16 @@ ${webUrl}/admin/support/${g.id}
 `,
   };
 }
+
+export function linkBroken(l: { title: string; url: string; health: string; work: string; work_id: string }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: `A link on ${line(l.work)} stopped working`,
+    text: `"${line(l.title)}" ${l.health === "removed" ? "is no longer there" : "did not open"} on three days in a row, so visitors do not see it any more:
+${l.url}
+
+It shows again by itself if it comes back. To remove it or add another one:
+${webUrl}/app/inventory/${l.work_id}/links
+`,
+  };
+}

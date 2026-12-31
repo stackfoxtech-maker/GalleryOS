@@ -9,7 +9,7 @@ import { GRIEVANCES, reasonLabel, type GrievanceKind } from "../moderation/rules
 import { KINDS, type Kind } from "../publications/document.js";
 import { sharingLink } from "../publications/publications.service.js";
 import { chosen } from "./choices.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, claimDecided, enquiryEmail, galleryStatus, caseDecided, caseUrgent, consentWithdrawn, deletionAsked, documentSent, grievanceAnswered, grievanceReceived, grievanceUrgent, holdEmail, invitationEmail, listingDecided, messageEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, reportAnswered, supportAsked, supportDecided, linkBroken, supportEmergency, verificationDecided, waitingEmail, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -227,6 +227,13 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
   async "support.decided"(tx, id) {
     const row = await supportGrant(tx, id);
     return row?.agent_email ? supportDecided(row, [row.agent_email], config.publicWebUrl) : null;
+  },
+
+  /** To the person who added a link that stopped working. */
+  async "link.broken"(tx, id) {
+    const row = (await tx.query("SELECT l.title, l.url, l.health, l.added_by, a.id AS work_id, a.title AS work FROM media_links l JOIN artworks a ON a.id = l.subject_id WHERE l.id = $1 AND l.health <> 'ok'", [id])).rows[0];
+    const to = row ? await staff(tx, "inventory.link.write", row.added_by) : [];
+    return to.length ? linkBroken(row, to, config.publicWebUrl) : null;
   },
 
   /** To the platform's staff who moderate: a legal clock started, or a deadline is close. shortcut: by email; add a phone call when there is a provider. */

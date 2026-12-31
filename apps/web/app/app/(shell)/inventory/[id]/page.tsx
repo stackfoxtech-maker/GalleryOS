@@ -73,6 +73,9 @@ export default async function ArtworkPage({ params }: { params: Promise<{ id: st
         <Link href={`/app/inventory/${work.id}/where`}>Where it is</Link>:{" "}
         {work.places.length ? work.places.map((p) => (work.edition_size > 1 ? `${p.name} (${p.copies})` : p.name)).join(", ") : "not recorded yet"}
       </p>
+      <p>
+        <Link href={`/app/inventory/${work.id}/links`}>Videos and links</Link>, for its public page and its label
+      </p>
       {can("catalogue.publication.write") && !["returned", "archived"].includes(work.status) && (
         <p>
           Make a <Link href={`/app/catalogue/quick?kind=tear_sheet&id=${work.id}`}>tear sheet</Link> or a <Link href={`/app/catalogue/quick?kind=certificate&id=${work.id}`}>certificate of authenticity</Link>

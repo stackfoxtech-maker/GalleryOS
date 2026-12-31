@@ -6,6 +6,7 @@ import { config } from "../config.js";
 import { Db, type Actor } from "../db/db.service.js";
 import { imageUrl } from "../inventory/cloudinary.js";
 import { newCode } from "./code.js";
+import { publicLinks } from "./links.service.js";
 import { readSun, tagKeys } from "./sdm.js";
 
 export const TARGET_TYPES = ["artwork", "artist", "show", "gallery"] as const;
@@ -28,6 +29,7 @@ interface Row {
 }
 
 interface Opened {
+  tenant_id: string;
   gallery_name: string;
   target_type: TargetType;
   target_id: string;
@@ -37,7 +39,7 @@ interface Opened {
 export type Verdict = "genuine" | "replayed" | "retired" | "unregistered" | "invalid";
 
 const COLUMNS = "code, target_type, target_id, channel, placement, created_at";
-const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless/i;
+export const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|curl|wget|python|headless/i;
 
 // nfc_url is what a plain NFC tag holds; ?src=nfc tells taps apart from QR scans and typed visits.
 const view = (row: Row) => ({
@@ -112,7 +114,7 @@ export class ShortLinksService {
       if (!secure) {
         const source = src === "qr" || src === "nfc" ? src : "direct";
         const { rows } = await tx.query<Opened>(
-          "SELECT gallery_name, target_type, target_id FROM open_short_link($1, $2, $3)",
+          "SELECT tenant_id, gallery_name, target_type, target_id FROM open_short_link($1, $2, $3)",
           [code, source, isBot],
         );
         return rows[0];
@@ -120,17 +122,21 @@ export class ShortLinksService {
       const keys = tagKeys(config.nfcMasterKey, code);
       const tap = readSun(e, c, keys.meta, keys.file);
       const { rows } = await tx.query<Opened & { verdict: Verdict }>(
-        "SELECT gallery_name, target_type, target_id, verdict FROM open_nfc_tap($1, $2, $3, $4)",
+        "SELECT tenant_id, gallery_name, target_type, target_id, verdict FROM open_nfc_tap($1, $2, $3, $4)",
         [code, tap?.uid.toString("hex").toUpperCase() ?? null, tap?.counter ?? null, isBot],
       );
       return rows[0];
     });
     if (!row) throw new Problem(404, "story_not_found", "This code does not lead anywhere");
     // A published work shows itself; an unpublished one shows only the gallery (S-INV-08).
-    const work =
-      row.target_type === "artwork"
-        ? (await this.db.tx({}, (tx) => tx.query("SELECT public_artwork(NULL, $1) AS w", [row.target_id]))).rows[0]?.w
-        : null;
+    const { work, links, gallery } = await this.db.tx({}, async (tx) => {
+      const found = row.target_type === "artwork" ? (await tx.query("SELECT public_artwork(NULL, $1) AS w", [row.target_id])).rows[0]?.w : null;
+      return {
+        work: found,
+        links: found && !found.gone ? await publicLinks(tx, null, row.target_id, true) : [],
+        gallery: (await tx.query("SELECT slug, phone FROM listed_galleries WHERE tenant_id = $1", [row.tenant_id])).rows[0],
+      };
+    });
     const key: string | undefined = work?.images?.[0]?.key;
     return {
       ...(work && !work.gone && {
@@ -138,11 +144,18 @@ export class ShortLinksService {
           slug: work.slug,
           title: work.title,
           artist: work.artist.name,
+          artist_slug: work.artist.slug,
+          year_made: work.year_made,
+          medium: work.medium,
+          about: work.about,
+          status: work.status,
+          price: work.price,
+          links,
           image: key && config.cloudinary ? imageUrl(config.cloudinary, key, "large") : null,
         },
       }),
       code,
-      gallery: { name: row.gallery_name },
+      gallery: { name: row.gallery_name, slug: gallery?.slug ?? null, phone: gallery?.phone ?? null },
       target: { type: row.target_type, id: row.target_id },
       ...("verdict" in row ? { tag: { verdict: row.verdict } } : {}),
     };

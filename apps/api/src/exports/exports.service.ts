@@ -35,7 +35,7 @@ const README = `This is everything Gallery OS holds for your gallery.
 
 For people
   inventory.csv, contacts.csv, invoices.csv   open in any spreadsheet program
-  images.csv                                  a link to each original image; the links stop working when this export expires
+  images.csv                                  a link to each original image, video and voice note; the links stop working when this export expires
 
 For another system
   data/<table>.csv    every record, one file for each kind; ids link them to each other
@@ -195,10 +195,10 @@ export class ExportsService {
     files["inventory.csv"] = csv(await this.inventory(tx));
     files["contacts.csv"] = csv(await this.contacts(tx));
     files["invoices.csv"] = csv(await this.invoices(tx));
-    const images = (await tx.query("SELECT m.storage_key, m.alt_text, m.credit, a.inventory_no, a.title FROM media m JOIN artworks a ON a.id = m.subject_id AND m.subject_type = 'artwork' ORDER BY a.inventory_no, m.sort_order")).rows;
+    const images = (await tx.query("SELECT x.*, a.inventory_no, a.title FROM (SELECT subject_type, subject_id, storage_key, alt_text, credit, sort_order, 'image' AS kind FROM media UNION ALL SELECT subject_type, subject_id, provider_ref, title, NULL, 1000000, 'video' FROM media_links WHERE url IS NULL) x JOIN artworks a ON a.id = x.subject_id AND x.subject_type = 'artwork' ORDER BY a.inventory_no, x.sort_order")).rows;
     files["images.csv"] = csv({
       head: ["Inventory number", "Title", "Description", "Credit", "Link"],
-      rows: images.map((m) => [m.inventory_no, m.title, m.alt_text, m.credit, config.cloudinary && downloadUrl(config.cloudinary, m.storage_key, expires)]),
+      rows: images.map((m) => [m.inventory_no, m.title, m.alt_text, m.credit, config.cloudinary && downloadUrl(config.cloudinary, m.storage_key, expires, Date.now(), m.kind)]),
     });
     files["data.json"] = JSON.stringify(data);
     return { files, counts: Object.fromEntries(Object.entries(data).flatMap(([name, rows]) => (rows.length ? [[name, rows.length]] : []))) };

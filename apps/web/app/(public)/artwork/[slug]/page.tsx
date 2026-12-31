@@ -4,8 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ACCESS_COOKIE, sessionEmail } from "../../../../lib/auth";
+import type { PublicLink } from "../../../../lib/links";
 import { LABELS, type Label } from "../../../../lib/moderation";
 import { jsonLd as script } from "../../../../lib/public";
+import { MediaLink } from "../../../media-link";
 import { ReportLink } from "../../report-link";
 import { SaveButton } from "../../save-button";
 import { ShareButton } from "../../share-button";
@@ -31,6 +33,7 @@ interface PublicWork {
   /** No slug while the gallery has no public profile. */
   gallery: { name: string; slug: string | null; verified: boolean };
   images: { width: number | null; height: number | null; alt: string | null; credit: string | null; thumb: string | null; large: string | null }[];
+  links: PublicLink[];
 }
 
 /** null when the work is not listed: unpublished, never existed, or archived ("gone"). */
@@ -65,7 +68,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 /**
  * S-PUB-03 artwork detail. The API sends no price unless the gallery shows it, so none can leak into the
  * page, its metadata or JSON-LD.
- * shortcut: WhatsApp, make offer, buy, deep zoom, video, links, similar works and the waitlist come
+ * shortcut: WhatsApp, make offer, buy, deep zoom, similar works and the waitlist come
  * later; an archived work shows a notice with status 200, not 410.
  */
 export default async function ArtworkPage({
@@ -193,6 +196,14 @@ export default async function ArtworkPage({
             <h2 id="about">About the work</h2>
             {work.about.split(/\n{2,}/).map((p, i) => (
               <p key={i}>{p}</p>
+            ))}
+          </section>
+        )}
+        {work.links.length > 0 && (
+          <section aria-labelledby="media">
+            <h2 id="media">Videos and links</h2>
+            {work.links.map((l) => (
+              <MediaLink key={l.id} link={l} />
             ))}
           </section>
         )}

@@ -10,6 +10,7 @@ export const FLAGS = {
   message_files: { label: "Files in messages", stops: "Messages go without files. Files already sent can still be opened." },
   posts: { label: "Publishing posts", stops: "Drafts can be written but not published. Posts that are out stay." },
   shared_documents: { label: "Documents sent by link", stops: "No new links by email. Documents can still be saved as PDF, and links that are out work." },
+  work_links: { label: "Links and videos on works", stops: "No new ones. Those that are there stay." },
   new_galleries: { label: "New galleries", stops: "Nobody can create a gallery. For everyone only." },
 } as const;
 export type Flag = keyof typeof FLAGS;

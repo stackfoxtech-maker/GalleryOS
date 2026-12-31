@@ -8,6 +8,7 @@ import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { LIVE, SOLD, syncAvailability } from "../sales/availability.js";
 import { editPost } from "../posts/edit.js";
+import { publicLinks } from "../linkhub/links.service.js";
 import { imageUrl, uploadForm, verifyUpload } from "./cloudinary.js";
 
 export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"] as const;
@@ -478,11 +479,15 @@ export class ArtworksService {
 
   /** S-PUB-03 for visitors, by slug or (from a short link) by id. Unpublished is 404, archived 410. */
   async publicWork(slug: string | null, id: string | null = null) {
-    const work = await this.db.tx({}, async (tx) => (await tx.query("SELECT public_artwork($1, $2) AS w", [slug, id])).rows[0]?.w);
+    const { work, links } = await this.db.tx({}, async (tx) => {
+      const found = (await tx.query("SELECT public_artwork($1, $2) AS w", [slug, id])).rows[0]?.w;
+      return { work: found, links: await publicLinks(tx, slug, id, false) };
+    });
     if (!work) throw new Problem(404, "not_found", "Not found");
     if (work.gone) throw new Problem(410, "gone", "This work is no longer listed");
     return {
       ...work,
+      links,
       images: work.images.map(({ key, ...m }: { key: string }) => ({ ...m, thumb: url(key, "thumb"), large: url(key, "large") })),
     };
   }
