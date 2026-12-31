@@ -23,4 +23,4 @@ The bible assumes AWS in ap-south-1 (Mumbai), with a DR copy in ap-south-2. The 
 - Every API to database round trip crosses Singapore to Mumbai (about 30 to 40 ms). Endpoints keep to one transaction and few queries; avoid N+1.
 - Application logs leave India. CERT-In requires 180 days of logs kept in India, so logs are shipped to storage in India and kept for 180 days. This must be in place before any gallery goes live.
 - Railway cannot block outbound traffic, so the PDF renderer gets only data passed in to it and never fetches URLs taken from documents.
-- DR follows Supabase backups and point-in-time recovery, not a second AWS region. Restores are tested every quarter (runbook to follow).
+- DR follows Supabase backups and point-in-time recovery, not a second AWS region. Supabase keeps 28 days at most, not 35, so weekly copies are kept outside it. Restores are tested every quarter ([runbook](../runbooks/backup-and-restore.md)).
