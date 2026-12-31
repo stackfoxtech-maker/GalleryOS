@@ -17,6 +17,12 @@ export function uuid(field: string, value: unknown): string {
 }
 
 /** A whole number from min to max; empty means null unless `required`. */
+/** The ids of ticked works, each once; a page of the list at most. */
+export function several(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.length || value.length > 50) invalid("ids must be a list of 1 to 50");
+  return [...new Set((value as unknown[]).map((v) => uuid("ids", v)))];
+}
+
 export function int(field: string, value: unknown, min: number, max: number, required = false): number | null {
   if (value === undefined || value === null || value === "") return required ? invalid(`${field} is required`) : null;
   const n = typeof value === "string" ? Number(value) : value;

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { dayFromNow } from "../holds/hold-table";
 import { when } from "../inbox/enquiry";
-import { money } from "../inventory/page";
+import { money } from "../inventory/columns";
 
 export interface Offer {
   id: string;

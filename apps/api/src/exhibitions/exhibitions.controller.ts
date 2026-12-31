@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { calendarDay, int, oneOf, text, timezone, uuid } from "../common/input.js";
+import { calendarDay, int, oneOf, several, text, timezone, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { ArtworksService } from "../inventory/artworks.service.js";
@@ -74,6 +74,12 @@ export class ExhibitionsController {
   @Post(":id/works")
   add(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Json) {
     return this.shows.addWork(actor, uuid("id", id), uuid("artwork_id", body?.artwork_id), parseCopy("copy", body?.copy || "1"));
+  }
+
+  @Post(":id/works/several")
+  @HttpCode(200)
+  addSeveral(@CurrentActor() actor: Actor, @Param("id") id: string, @Body() body: Json) {
+    return this.shows.addWorks(actor, uuid("id", id), several(body?.ids));
   }
 
   @Delete(":id/works/:edition")

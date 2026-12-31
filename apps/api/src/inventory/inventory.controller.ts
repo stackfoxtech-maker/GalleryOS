@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
-import { calendarDay, int, oneOf, text, uuid } from "../common/input.js";
+import { MOVES, MovementsService } from "./movements.service.js";
+import { calendarDay, int, oneOf, pastDay, several, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
 import { ArtistsService, ENTRY_KINDS, REPRESENTATIONS, type ArtistInput } from "./artists.service.js";
@@ -14,6 +15,7 @@ import {
   OWNERSHIPS,
   PRICE_VISIBILITIES,
   STATUSES,
+  WORK_SORTS,
   type ArtworkInput,
   type BulkChange,
   type ImageFacts,
@@ -185,17 +187,31 @@ export class ArtistsController {
 @Controller("v1")
 @UseGuards(AuthGuard)
 export class ArtworksController {
-  constructor(private readonly works: ArtworksService) {}
+  constructor(
+    private readonly works: ArtworksService,
+    private readonly movements: MovementsService,
+  ) {}
 
   @Get("artworks")
   @Header("Cache-Control", "no-store")
-  list(@CurrentActor() actor: Actor, @Query("q") q: unknown, @Query("status") status: unknown, @Query("before") before: unknown, @Query("place") place: unknown) {
+  list(@CurrentActor() actor: Actor, @Query() q: Record<string, unknown>) {
     return this.works.list(actor, {
-      q: text("q", q, 100),
-      status: status ? oneOf("status", status, [...STATUSES, "on_hold", "returned", "archived"] as const) : null,
-      before: before ? uuid("before", before) : null,
-      place: !place || place === "out" ? (place ? "out" : null) : uuid("place", place),
+      q: text("q", q.q, 100),
+      status: q.status ? oneOf("status", q.status, [...STATUSES, "on_hold", "returned", "archived"] as const) : null,
+      place: !q.place || q.place === "out" ? (q.place ? "out" : null) : uuid("place", q.place),
+      category: q.category ? oneOf("category", q.category, CATEGORIES) : null,
+      ownership: q.ownership ? oneOf("ownership", q.ownership, OWNERSHIPS) : null,
+      public: q.public ? oneOf("public", q.public, ["yes", "no"] as const) === "yes" : null,
+      ids: q.ids ? several(String(q.ids).split(",")) : null,
+      sort: oneOf("sort", q.sort || "newest", Object.keys(WORK_SORTS) as (keyof typeof WORK_SORTS)[]),
+      page: int("page", q.page, 1, 10_000) ?? 1,
     });
+  }
+
+  @Post("artworks/move")
+  @HttpCode(200)
+  move(@CurrentActor() actor: Actor, @Body() body: Body) {
+    return this.movements.moveSeveral(actor, several(body?.ids), uuid("to_location_id", body?.to_location_id), oneOf("reason", body?.reason, MOVES), pastDay("day", body?.day), text("note", body?.note, 500));
   }
 
   @Post("artworks")
@@ -230,16 +246,16 @@ export class ArtworksController {
   @Post("artworks/bulk")
   @HttpCode(200)
   bulk(@CurrentActor() actor: Actor, @Body() body: Body) {
-    if (!Array.isArray(body?.ids) || !body.ids.length || body.ids.length > 50) invalid("ids must be a list of 1 to 50");
+    const ids = several(body?.ids);
     const change: BulkChange = {
-      status: body.status ? oneOf("status", body.status, STATUSES) : null,
-      price_visibility: body.price_visibility ? oneOf("price_visibility", body.price_visibility, PRICE_VISIBILITIES) : null,
-      price: body.price_percent ? { percent: int("price_percent", body.price_percent, -90, 1000, true)! } : body.price_minor ? { set: int("price_minor", body.price_minor, 0, MAX_MINOR, true)! } : null,
-      published: body.published === undefined || body.published === null ? null : body.published === true,
-      archive: body.archive === true,
+      status: body?.status ? oneOf("status", body.status, STATUSES) : null,
+      price_visibility: body?.price_visibility ? oneOf("price_visibility", body.price_visibility, PRICE_VISIBILITIES) : null,
+      price: body?.price_percent ? { percent: int("price_percent", body.price_percent, -90, 1000, true)! } : body?.price_minor ? { set: int("price_minor", body.price_minor, 0, MAX_MINOR, true)! } : null,
+      published: body?.published === undefined || body.published === null ? null : body.published === true,
+      archive: body?.archive === true,
     };
     if (Object.values(change).every((v) => v === null || v === false) && change.published === null) invalid("Choose something to change");
-    return this.works.bulk(actor, [...new Set(body.ids.map((v: unknown) => uuid("ids", v)))], change, body.dry_run === true);
+    return this.works.bulk(actor, ids, change, body?.dry_run === true);
   }
 
   @Post("artworks/:id/archive")

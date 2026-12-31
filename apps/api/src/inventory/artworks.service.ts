@@ -3,6 +3,7 @@ import { hasPermission, requirePermission } from "../access/access.js";
 import { slugify, withSuffix } from "../account/slug.js";
 import { Problem } from "../common/problem.js";
 import { config } from "../config.js";
+import { attempt } from "../db/attempt.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
@@ -95,6 +96,31 @@ function cloudinary() {
 
 const url = (key: string, size: keyof typeof SIZES) => (config.cloudinary ? imageUrl(config.cloudinary, key, size) : null);
 
+const PAGE = 50;
+export const WORK_SORTS = {
+  newest: "a.id DESC",
+  updated: "a.updated_at DESC",
+  title: "lower(a.title)",
+  artist: "lower(r.name), lower(a.title)",
+  number: "a.inventory_no",
+  "price-up": "a.retail_price_minor NULLS LAST",
+  "price-down": "a.retail_price_minor DESC NULLS LAST",
+} as const;
+
+export interface WorkQuery {
+  q: string | null;
+  status: string | null;
+  /** One of the gallery's places, or "out": with someone else. */
+  place: string | null;
+  category: string | null;
+  ownership: string | null;
+  public: boolean | null;
+  /** Only these, for a page about ticked works. */
+  ids: string[] | null;
+  sort: keyof typeof WORK_SORTS;
+  page: number;
+}
+
 export interface BulkChange {
   status: ArtworkInput["status"] | null;
   price_visibility: ArtworkInput["price_visibility"] | null;
@@ -143,35 +169,40 @@ function missingToPublish(work: Record<string, unknown>, images: number): string
   ].filter((m): m is string => Boolean(m));
 }
 
-/**
- * S-INV-01 to 04: the works of a gallery and their images.
- * shortcut: no saved views, bulk edit, offers, editions or activity timeline yet; list pagination is
- * by created order only.
- */
+/** S-INV-01 to 04: the works of a gallery and their images. */
 @Injectable()
 export class ArtworksService {
   constructor(private readonly db: Db) {}
 
-  list(actor: Actor, filter: { q: string | null; status: string | null; place: string | null; before: string | null }) {
+  /** A page of works, how many there are in all, and how many of each availability the other filters leave. */
+  list(actor: Actor, f: WorkQuery) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "inventory.work.read");
       const show = await visibility(tx);
-      const { rows } = await tx.query(
-        `SELECT a.id, a.inventory_no, a.title, r.name AS artist, a.year_made, a.status, a.published_at,
-                a.retail_price_minor, a.cost_price_minor, a.currency,
-                (SELECT m.storage_key FROM media m WHERE m.subject_type = 'artwork' AND m.subject_id = a.id
-                  ORDER BY m.sort_order, m.id LIMIT 1) AS image
-           FROM artworks a JOIN artists r ON r.id = a.artist_id
+      // The order would tell the prices.
+      const sort = f.sort.startsWith("price") && !(await hasPermission(tx, "inventory.price.read")) ? "newest" : f.sort;
+      const from = `artworks a JOIN artists r ON r.id = a.artist_id
           WHERE ($1::text IS NULL OR a.title ILIKE '%' || $1 || '%' OR r.name ILIKE '%' || $1 || '%' OR a.inventory_no ILIKE $1 || '%')
-            AND ($2::text IS NULL OR a.status = $2) AND (a.status <> 'archived' OR $2 = 'archived')
-            AND ($3::uuid IS NULL OR a.id < $3)
-            AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM current_locations p JOIN editions e ON e.id = p.edition_id
-                                              WHERE e.artwork_id = a.id AND CASE $4 WHEN 'out' THEN NOT p.here ELSE p.location_id::text = $4 END))
-          ORDER BY a.id DESC LIMIT 51`,
-        [filter.q, filter.status, filter.before, filter.place],
+            AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM current_locations p JOIN editions e ON e.id = p.edition_id
+                                              WHERE e.artwork_id = a.id AND CASE $2 WHEN 'out' THEN NOT p.here ELSE p.location_id::text = $2 END))
+            AND ($3::text IS NULL OR a.category = $3) AND ($4::text IS NULL OR a.ownership = $4) AND ($5::boolean IS NULL OR (a.published_at IS NOT NULL) = $5)
+            AND ($6::uuid[] IS NULL OR a.id = ANY ($6))`;
+      const params = [f.q, f.place, f.category, f.ownership, f.public, f.ids];
+      const { rows: counts } = await tx.query<{ status: string; n: number }>(`SELECT a.status, count(*)::int AS n FROM ${from} GROUP BY 1`, params);
+      const total = counts.filter((c) => (f.status ? c.status === f.status : c.status !== "archived")).reduce((sum, c) => sum + c.n, 0);
+      const { rows } = await tx.query(
+        `WITH hit AS (SELECT a.id, row_number() OVER (ORDER BY ${WORK_SORTS[sort]}, a.id DESC) AS n FROM ${from}
+                         AND CASE WHEN $7::text IS NULL THEN a.status <> 'archived' ELSE a.status = $7 END
+                       ORDER BY n LIMIT ${PAGE} OFFSET $8)
+         SELECT a.id, a.inventory_no, a.title, r.name AS artist, a.year_made, a.status, a.published_at, a.category, a.medium, a.height_mm, a.width_mm, a.depth_mm, a.edition_size, a.ownership,
+                a.retail_price_minor, a.cost_price_minor, a.currency, a.updated_at,
+                (SELECT m.storage_key FROM media m WHERE m.subject_type = 'artwork' AND m.subject_id = a.id AND m.kind = 'image' ORDER BY m.sort_order, m.id LIMIT 1) AS image,
+                (SELECT coalesce(json_agg(p ORDER BY p.here DESC, p.name), '[]') FROM (SELECT p.name, p.here, count(*)::int AS copies FROM current_locations p JOIN editions e ON e.id = p.edition_id
+                   WHERE e.artwork_id = a.id GROUP BY 1, 2) p) AS places
+           FROM hit JOIN artworks a ON a.id = hit.id JOIN artists r ON r.id = a.artist_id ORDER BY hit.n`,
+        [...params, f.status, (f.page - 1) * PAGE],
       );
-      const page = rows.slice(0, 50).map(({ image, ...row }) => show({ ...row, thumb: image && url(image, "thumb") }));
-      return { works: page, next: rows.length > 50 ? page.at(-1)!.id : null };
+      return { works: rows.map(({ image, ...row }) => show({ ...row, thumb: image && url(image, "thumb") })), total, more: total > f.page * PAGE, counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) };
     });
   }
 
@@ -360,9 +391,7 @@ export class ArtworksService {
           const read = async () => (await tx.query(`SELECT ${COLUMNS} FROM artworks a JOIN artists r ON r.id = a.artist_id WHERE a.id = $1 FOR UPDATE OF a`, [id])).rows[0];
           const before = await read();
           if (!before) throw NOT_FOUND;
-          await tx.query("SAVEPOINT work");
-          let error: string | null = null;
-          try {
+          const error = await attempt(tx, async () => {
             if (change.status || change.price_visibility || change.price) {
               const old = before.retail_price_minor as number | null;
               const price = !change.price ? old : "set" in change.price ? change.price.set : old == null ? null : Math.round((old * (100 + change.price.percent)) / 100 / 100) * 100;
@@ -372,12 +401,7 @@ export class ArtworksService {
             }
             if (change.published !== null) await this.setPublishedIn(tx, id, change.published);
             if (change.archive) await this.setArchivedIn(tx, id, true);
-          } catch (e) {
-            if (!(e instanceof Problem) || e.getStatus() === 403) throw e;
-            const { title, detail } = e.getResponse() as { title: string; detail?: string };
-            error = [title, detail].filter(Boolean).join(". ");
-            await tx.query("ROLLBACK TO SAVEPOINT work");
-          }
+          });
           const after = await read();
           const show = await visibility(tx);
           const brief = (w: typeof before) => show({ status: w.status, price_visibility: w.price_visibility, retail_price_minor: w.retail_price_minor, published: w.published_at !== null });

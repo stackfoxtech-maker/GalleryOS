@@ -45,7 +45,7 @@ export const STATUS_LABELS: Record<string, string> = {
   returned: "Returned",
   archived: "Archived",
 };
-const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"];
+export const CATEGORIES = ["painting", "drawing", "sculpture", "print", "photograph", "textile", "ceramic", "digital", "other"];
 const EDITABLE_STATUSES = ["draft", "available", "reserved", "sold", "not_for_sale", "on_loan"];
 const cm = (mm: number | null | undefined) => (mm == null ? "" : String(mm / 10));
 const major = (minor: number | null | undefined) => (minor == null ? "" : String(minor / 100));

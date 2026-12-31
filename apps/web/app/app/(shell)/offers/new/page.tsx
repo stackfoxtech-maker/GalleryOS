@@ -6,7 +6,7 @@ import { ActionForm } from "../../../action-form";
 import type { Contact } from "../../contacts/contact-fields";
 import { ContactPicker } from "../../contacts/contact-picker";
 import type { Artwork } from "../../inventory/artwork-fields";
-import { money } from "../../inventory/page";
+import { money } from "../../inventory/columns";
 import { makeOffer } from "../actions";
 import { AmountFields } from "../offer";
 

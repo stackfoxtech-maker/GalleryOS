@@ -446,6 +446,7 @@ form.row-actions > fieldset {
 }
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-4);
@@ -1285,6 +1286,57 @@ form.row-actions > fieldset {
   background: var(--surface);
   color: var(--text);
   text-decoration: none;
+}
+.chips a[aria-current] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.tag {
+  display: inline-block;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: var(--text-14);
+  background: var(--surface);
+}
+.tag-available {
+  border-color: var(--success);
+  color: var(--success);
+}
+.tag-on_hold,
+.tag-reserved,
+.tag-away {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.pick {
+  display: flex;
+  gap: var(--s-2);
+  align-items: start;
+}
+.pick input {
+  flex: none;
+  width: var(--target);
+}
+/* stays in sight while ticking down a long list */
+.tick-bar {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  padding: var(--s-2) 0;
+}
+.tick-bar p {
+  margin: 0 0 var(--s-2);
+}
+@media (max-width: 767px) {
+  .tick-bar p {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .tick-bar button {
+    flex: none;
+  }
 }
 .claims {
   display: grid;

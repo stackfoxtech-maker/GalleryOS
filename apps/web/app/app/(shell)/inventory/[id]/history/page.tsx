@@ -6,7 +6,7 @@ import { ApiError, api, getContext } from "../../../../../../lib/console";
 import { when } from "../../../inbox/enquiry";
 import { day, KIND_LABELS } from "../../../invoices/invoice";
 import { cap, STATUS_LABELS } from "../../artwork-fields";
-import { money } from "../../page";
+import { money } from "../../columns";
 
 export const metadata: Metadata = { title: "History · Gallery OS" };
 

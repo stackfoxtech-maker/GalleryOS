@@ -1,0 +1,23 @@
+-- S-INV-01: a saved view belongs to one person in one gallery, and goes with the account.
+BEGIN;
+CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
+SELECT plan(8);
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-0000000001a1', 'one@views.test'), ('00000000-0000-0000-0000-0000000001a2', 'two@views.test');
+INSERT INTO tenants (id, name, slug, status) VALUES ('00000000-0000-0000-0000-00000000000a', 'Gallery A', 'views-a', 'active'), ('00000000-0000-0000-0000-00000000000b', 'Gallery B', 'views-b', 'active');
+GRANT USAGE ON SCHEMA extensions TO app;
+GRANT app TO current_user WITH INHERIT FALSE, SET TRUE;
+SET LOCAL ROLE app;
+SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000a', true), set_config('app.user_id', '00000000-0000-0000-0000-0000000001a1', true);
+SELECT lives_ok($$INSERT INTO saved_views (id, tenant_id, user_id, name, query) VALUES ('00000000-0000-0000-0000-0000000009a1', app_tenant(), app_user(), 'Store', 'status=available')$$, 'a person keeps a view');
+SELECT throws_ok($$INSERT INTO saved_views (id, tenant_id, user_id, name, query) VALUES (gen_random_uuid(), app_tenant(), app_user(), 'STORE', '')$$, '23505', NULL, 'one of each name');
+SELECT throws_ok($$INSERT INTO saved_views (id, tenant_id, user_id, name, query) VALUES (gen_random_uuid(), app_tenant(), '00000000-0000-0000-0000-0000000001a2', 'X', '')$$, '42501', NULL, 'never for someone else');
+SELECT throws_ok($$UPDATE saved_views SET user_id = '00000000-0000-0000-0000-0000000001a2'$$, '42501', NULL, 'nor given away');
+SELECT set_config('app.user_id', '00000000-0000-0000-0000-0000000001a2', true);
+SELECT is_empty('SELECT 1 FROM saved_views', 'a colleague does not see it');
+SELECT set_config('app.user_id', '00000000-0000-0000-0000-0000000001a1', true), set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000b', true);
+SELECT is_empty('SELECT 1 FROM saved_views', 'nor is it there in another gallery');
+RESET ROLE;
+SELECT lives_ok($$SELECT erase_account('00000000-0000-0000-0000-0000000001a1')$$, 'an account is deleted');
+SELECT is_empty($$SELECT 1 FROM saved_views WHERE user_id = '00000000-0000-0000-0000-0000000001a1'$$, 'and its views with it');
+SELECT * FROM finish();
+ROLLBACK;

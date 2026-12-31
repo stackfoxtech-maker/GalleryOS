@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { hasPermission, requirePermission } from "../access/access.js";
 import { slugify, withSuffix } from "../account/slug.js";
 import { Problem } from "../common/problem.js";
+import { attempt } from "../db/attempt.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
@@ -118,18 +119,36 @@ export class ExhibitionsService {
 
   /** Adds a copy at the end of the checklist. Held, lent and double-booked works are flagged, never refused (§7.4). */
   addWork(actor: Actor, id: string, artworkId: string, copy: Copy) {
+    return this.db.tx(actor, (tx) => this.addWorkIn(tx, id, artworkId, copy));
+  }
+
+  /** The first copy of each; one that cannot come says why. */
+  addWorks(actor: Actor, id: string, artworkIds: string[]) {
     return this.db.tx(actor, async (tx) => {
       await requirePermission(tx, "exhibition.project.write");
       await this.open(tx, id);
-      if (!(await tx.query("SELECT 1 FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [artworkId])).rowCount) throw NOT_FOUND;
-      const { n, last } = (await tx.query("SELECT count(*)::int AS n, coalesce(max(position), 0) AS last FROM exhibition_works WHERE exhibition_id = $1", [id])).rows[0];
-      if (n >= MAX_WORKS) throw new Problem(409, "too_many_works", `A show holds up to ${MAX_WORKS} works`);
-      const edition = await copyRow(tx, artworkId, copy);
-      const { rowCount } = await tx.query("INSERT INTO exhibition_works (tenant_id, exhibition_id, edition_id, position) VALUES (app_tenant(), $1, $2, $3) ON CONFLICT DO NOTHING", [id, edition, last + 1]);
-      if (!rowCount) throw new Problem(409, "already_in_show", "This copy is in the show already");
-      await audit(tx, "exhibition.work_added", "exhibition", id, { artwork_id: artworkId, copy });
-      return { warnings: warnings((await this.works(tx, id)).find((w) => w.edition_id === edition)!) };
+      // All locked in one order, so two people doing this at once never wait for each other.
+      const works = new Map((await tx.query<{ id: string; title: string }>("SELECT id, title FROM artworks WHERE id = ANY ($1) ORDER BY id FOR UPDATE", [artworkIds])).rows.map((w) => [w.id, w.title]));
+      if (works.size !== artworkIds.length) throw NOT_FOUND;
+      const results: { id: string; title: string; error: string | null }[] = [];
+      for (const artworkId of artworkIds) {
+        results.push({ id: artworkId, title: works.get(artworkId)!, error: await attempt(tx, () => this.addWorkIn(tx, id, artworkId, { kind: "numbered", no: 1 })) });
+      }
+      return { results };
     });
+  }
+
+  private async addWorkIn(tx: Tx, id: string, artworkId: string, copy: Copy) {
+    await requirePermission(tx, "exhibition.project.write");
+    await this.open(tx, id);
+    if (!(await tx.query("SELECT 1 FROM artworks WHERE id = $1 AND status <> 'archived' FOR UPDATE", [artworkId])).rowCount) throw NOT_FOUND;
+    const { n, last } = (await tx.query("SELECT count(*)::int AS n, coalesce(max(position), 0) AS last FROM exhibition_works WHERE exhibition_id = $1", [id])).rows[0];
+    if (n >= MAX_WORKS) throw new Problem(409, "too_many_works", `A show holds up to ${MAX_WORKS} works`);
+    const edition = await copyRow(tx, artworkId, copy);
+    const { rowCount } = await tx.query("INSERT INTO exhibition_works (tenant_id, exhibition_id, edition_id, position) VALUES (app_tenant(), $1, $2, $3) ON CONFLICT DO NOTHING", [id, edition, last + 1]);
+    if (!rowCount) throw new Problem(409, "already_in_show", "This copy is in the show already");
+    await audit(tx, "exhibition.work_added", "exhibition", id, { artwork_id: artworkId, copy });
+    return { warnings: warnings((await this.works(tx, id)).find((w) => w.edition_id === edition)!) };
   }
 
   removeWork(actor: Actor, id: string, editionId: string) {

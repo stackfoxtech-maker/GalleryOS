@@ -64,6 +64,47 @@ export async function applyBulk(query: BulkQuery, _: FormState): Promise<FormSta
   redirect("/app/inventory");
 }
 
+interface Several {
+  results: { title: string; error: string | null }[];
+}
+/** "3 works moved. Dawn stays: It is with Asha." */
+function told({ results }: Several, done: string): FormState {
+  const stayed = results.filter((r) => r.error).map((r) => `${r.title} stays as it was: ${r.error}.`);
+  const good = results.length - stayed.length;
+  const text = [good > 0 && `${good} ${good === 1 ? "work" : "works"} ${done}.`, ...stayed].filter(Boolean).join(" ");
+  return good ? { saved: text } : { error: text };
+}
+
+export async function moveSeveral(ids: string[], _: FormState, form: FormData): Promise<FormState> {
+  const res = await send<Several & { place: string }>("/v1/artworks/move", "POST", { ids, ...Object.fromEntries(["to_location_id", "reason", "day", "note"].map((name) => [name, field(form, name)])) });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app/inventory", "layout");
+  return told(res.data!, `moved to ${res.data!.place}`);
+}
+
+export async function addToShow(ids: string[], _: FormState, form: FormData): Promise<FormState> {
+  const show = field(form, "show");
+  const res = await send<Several>(`/v1/exhibitions/${encodeURIComponent(show)}/works/several`, "POST", { ids });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app/shows", "layout");
+  if (res.data!.results.every((r) => !r.error)) redirect(`/app/shows/${encodeURIComponent(show)}`);
+  return told(res.data!, "added");
+}
+
+export async function saveView(query: string, _: FormState, form: FormData): Promise<FormState> {
+  const res = await send("/v1/saved-views", "POST", { name: field(form, "name"), query });
+  if (res.error) return { error: res.error };
+  revalidatePath("/app/inventory");
+  return { saved: "Saved. It is at the top of the page." };
+}
+
+export async function removeView(id: string, _: FormState): Promise<FormState> {
+  const res = await send(`/v1/saved-views/${id}`, "DELETE");
+  if (res.error) return { error: res.error };
+  revalidatePath("/app/inventory");
+  return { saved: "Removed." };
+}
+
 export async function setArchived(id: string, archive: boolean, _: FormState): Promise<FormState> {
   const res = await send(`/v1/artworks/${id}/${archive ? "archive" : "restore"}`, "POST");
   if (res.error) return { error: res.error };

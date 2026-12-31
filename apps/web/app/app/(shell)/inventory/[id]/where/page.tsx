@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ApiError, api, getContext } from "../../../../../../lib/console";
 import { ActionForm } from "../../../../action-form";
+import { MOVES, REASONS } from "../../moves";
 import { day } from "../../../invoices/invoice";
 import { recordDelivery, recordMove } from "../../actions";
 
@@ -29,11 +30,6 @@ interface Where {
   moves: { id: string; label: string; from: string | null; to: string; reason: string; completed_at: string; by: string | null; note: string | null; challan_id: string | null; challan: string | null }[];
 }
 
-const REASONS: Record<string, string> = {
-  intake: "Arrived", display: "To show", storage: "To store", framing: "Framing", conservation: "Conservation", photography: "Photography",
-  fair: "Fair", loan_out: "Loan", delivery: "Delivered", return: "Returned", correction: "Correction",
-};
-const MOVES = ["display", "storage", "photography", "framing", "conservation", "correction"];
 const code = (c: Copy) => (c.kind === "numbered" ? String(c.no) : `${c.kind}-${c.no}`);
 
 /** INV-004: where each copy is. The place follows from the moves; a wrong one is put right by another move. */

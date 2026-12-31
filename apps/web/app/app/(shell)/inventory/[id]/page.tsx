@@ -12,7 +12,7 @@ import { AskApproval } from "../../approvals/ask";
 import { makeQr, saveArtwork, setArchived, setPublished } from "../actions";
 import { day } from "../../invoices/invoice";
 import { ArtworkFields, cap, sizeText, STATUS_LABELS, type Artwork } from "../artwork-fields";
-import { money } from "../page";
+import { money } from "../columns";
 import { Images, type WorkImage } from "./images";
 
 export const metadata: Metadata = { title: "Work · Gallery OS" };

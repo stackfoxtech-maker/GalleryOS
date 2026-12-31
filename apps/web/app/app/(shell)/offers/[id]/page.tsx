@@ -5,7 +5,7 @@ import { ApiError, api, getContext } from "../../../../../lib/console";
 import { ActionForm } from "../../../action-form";
 import { AskApproval } from "../../approvals/ask";
 import { when } from "../../inbox/enquiry";
-import { money } from "../../inventory/page";
+import { money } from "../../inventory/columns";
 import { KIND_LABELS } from "../../invoices/invoice";
 import { acceptOffer, counterOffer, declineOffer, invoiceOffer } from "../actions";
 import { AmountFields, below, standing, type Offer } from "../offer";

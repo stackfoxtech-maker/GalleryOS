@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { requirePermission } from "../access/access.js";
 import { Problem } from "../common/problem.js";
+import { attempt } from "../db/attempt.js";
 import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
@@ -88,6 +89,35 @@ export class MovementsService {
       await move(tx, { edition, from: place?.location_id ?? null, to, reason, day, note });
       await audit(tx, "movement.record", "artwork", artworkId, { copy, from: place?.name ?? null, to: target.name, reason, day });
       return { moved: true };
+    });
+  }
+
+  /**
+   * Several works at once: every copy that is in one of the gallery's places. A work that is somewhere else, or whose
+   * copies have no place yet, stays as it is and says why.
+   */
+  moveSeveral(actor: Actor, ids: string[], to: string, reason: (typeof MOVES)[number], day: string, note: string | null) {
+    return this.db.tx(actor, async (tx) => {
+      await requirePermission(tx, "inventory.location.write");
+      const target = await ownPlace(tx, to);
+      const results: { id: string; title: string; error: string | null }[] = [];
+      for (const id of [...ids].sort()) {
+        const work = (await tx.query<{ title: string; edition_size: number }>("SELECT title, edition_size FROM artworks WHERE id = $1 FOR UPDATE", [id])).rows[0];
+        if (!work) throw NOT_FOUND;
+        const error = await attempt(tx, async () => {
+          const only = work.edition_size === 1 ? await copyRow(tx, id, { kind: "numbered", no: 1 }) : null;
+          const { rows } = await tx.query<Place & { id: string }>("SELECT e.id, p.location_id, p.name, p.here FROM editions e LEFT JOIN current_locations p ON p.edition_id = e.id WHERE e.artwork_id = $1 AND (p.edition_id IS NOT NULL OR e.id = $2) ORDER BY e.id", [id, only]);
+          if (!rows.length) throw new Problem(409, "no_place", "Its copies have no place yet", "Record the first place on the work's own page");
+          const here = rows.filter((c) => c.here || !c.location_id);
+          if (!here.length) throw new Problem(409, "not_here", `It is with ${rows[0]!.name}`);
+          const moving = here.filter((c) => c.location_id !== to);
+          if (!moving.length) throw new Problem(409, "already_there", `It is already at ${target.name}`);
+          for (const c of moving) await move(tx, { edition: c.id, from: c.location_id ?? null, to, reason, day, note });
+          await audit(tx, "movement.record", "artwork", id, { copies: moving.length, from: [...new Set(moving.map((c) => c.name))].join(", ") || null, to: target.name, reason, day });
+        });
+        results.push({ id, title: work.title, error });
+      }
+      return { results, place: target.name };
     });
   }
 
