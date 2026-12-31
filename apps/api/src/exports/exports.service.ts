@@ -3,7 +3,7 @@ import { hasPermission, ownOnly, requirePermission } from "../access/access.js";
 import { requireFresh } from "../auth/fresh.js";
 import { toCsv } from "../common/csv.js";
 import { Problem } from "../common/problem.js";
-import { open } from "../common/secret-box.js";
+import { open, openBytes } from "../common/secret-box.js";
 import { zip } from "../common/zip.js";
 import { config } from "../config.js";
 import { VISIBLE } from "../crm/contacts.service.js";
@@ -11,6 +11,7 @@ import { audit } from "../db/audit.js";
 import { Db, type Actor, type Tx } from "../db/db.service.js";
 import { uuidv7 } from "../db/uuid.js";
 import { downloadUrl } from "../inventory/cloudinary.js";
+import { SECRETS, TABLES, describe, pathOf, type Column } from "./schema.js";
 
 export type ExportKind = "full" | "inventory" | "contacts";
 export const EXPORT_KINDS = ["full", "inventory", "contacts"] as const;
@@ -19,6 +20,8 @@ const NEEDS: Record<ExportKind, string> = { full: "data.export.full", inventory:
 const READS: Record<ExportKind, string> = { full: "data.export.full", inventory: "inventory.work.read", contacts: "crm.contact.read" };
 /** Working data, not records. Every other table with a gallery's rows is exported, also ones added later. */
 const NOT_RECORDS = ["outbox", "idempotency_keys", "imports"];
+/** Attached files that go into one export, in bytes. shortcut: the zip is made in memory; raise it when exports become a job. */
+const MAX_ATTACHED = 200 * 1024 * 1024;
 
 type Row = Record<string, unknown>;
 interface Sheet {
@@ -36,13 +39,19 @@ const README = `This is everything Gallery OS holds for your gallery.
 For people
   inventory.csv, contacts.csv, invoices.csv   open in any spreadsheet program
   images.csv                                  a link to each original image, video and voice note; the links stop working when this export expires
+  files/                                      files kept with works, artists and contacts, and those sent in conversations
 
 For another system
   data/<table>.csv    every record, one file for each kind; ids link them to each other
   data.json           the same records in one file, with amounts in paise (columns ending in _minor)
+  schema/tables.csv   what each table holds
+  schema/columns.csv  what each column holds, which record it links to and which values it can have
 
 In the CSV files amounts are in rupees (or the currency beside them), sizes in millimetres unless the column says cm, and times in UTC.
 people.csv lists the staff that ids such as created_by refer to. Tax ids (PAN) are included, so keep this file safe.
+Secret keys of connected services are left out. Papers you sent us to verify the gallery are not in here either.
+Up to 200 MB of attached files are included, the newest first. For any other, the file column of record_files or message_files says so:
+download it from its record.
 `;
 
 /**
@@ -172,19 +181,37 @@ export class ExportsService {
       [NOT_RECORDS],
     );
     const data: Record<string, Row[]> = {};
-    const files: Record<string, string> = { "README.txt": README };
+    const files: Record<string, string | Buffer> = { "README.txt": README };
+    let room = MAX_ATTACHED;
     for (const { name, columns } of tables) {
       // Names come from the catalogue. The gallery is named here too, not only by row security: shared roles are not records.
-      const rows = (await tx.query<{ r: Row }>(`SELECT to_jsonb(t) AS r FROM "${name}" t WHERE ${name === "tenants" ? "id" : "tenant_id"} = app_tenant()`)).rows.map(({ r }) => {
+      const left = [...SECRETS, "data_enc"];
+      const rows = (await tx.query<{ r: Row }>(`SELECT to_jsonb(t) - $1::text[] AS r FROM "${name}" t WHERE ${name === "tenants" ? "id" : "tenant_id"} = app_tenant()`, [left])).rows.map(({ r }) => {
         for (const c of columns) {
-          if (!c.endsWith("_enc")) continue;
+          if (!c.endsWith("_enc") || left.includes(c)) continue;
           r[c.slice(0, -4)] = r[c] ? open(config.fieldKey, tenantId, Buffer.from(String(r[c]).slice(2), "hex")) : null;
           delete r[c];
         }
         return r;
       });
       data[name] = rows;
-      const shown = columns.map((c) => (c.endsWith("_enc") ? c.slice(0, -4) : c)).filter((c) => c !== "tenant_id");
+      const attached = columns.includes("data_enc");
+      if (attached) {
+        for (const r of rows.sort((a, b) => String(b.id).localeCompare(String(a.id)))) {
+          room -= Number(r.size);
+          r.file = "left out, download it from its record";
+          if (room < 0) continue;
+          const path = pathOf(name, String(r.id), String(r.file_name));
+          const { data_enc } = (await tx.query(`SELECT data_enc FROM "${name}" WHERE id = $1`, [r.id])).rows[0];
+          try {
+            files[path] = openBytes(config.fieldKey, tenantId, data_enc);
+            r.file = path;
+          } catch {
+            r.file = "damaged, could not be opened"; // one bad file must not keep everything else from the gallery
+          }
+        }
+      }
+      const shown = columns.filter((c) => c !== "tenant_id" && !SECRETS.includes(c)).map((c) => (c === "data_enc" ? "file" : c.replace(/_enc$/, "")));
       files[`data/${name}.csv`] = csv({
         head: shown.map((c) => c.replace(/_minor$/, "")),
         rows: rows.map((r) => shown.map((c) => (c.endsWith("_minor") ? rupees(r[c]) : r[c]))),
@@ -201,7 +228,24 @@ export class ExportsService {
       head: ["Inventory number", "Title", "Description", "Credit", "Shows", "Visibility", "Rights", "Rights end", "Link"],
       rows: images.map((m) => [m.inventory_no, m.title, m.alt_text, m.credit, m.role, m.visibility, m.rights_status, m.rights_expires_on, config.cloudinary && downloadUrl(config.cloudinary, m.storage_key, expires, Date.now(), m.kind)]),
     });
+    files["schema/tables.csv"] = csv({ head: ["Table", "What it holds", "Records"], rows: tables.map(({ name }) => [name, TABLES[name] ?? null, data[name]!.length]) });
+    files["schema/columns.csv"] = csv({ head: ["Table", "Column", "Holds", "Links to", "Can be", "Note"], rows: (await this.columns(tx, tables.map((t) => t.name))).map(describe) });
     files["data.json"] = JSON.stringify(data);
     return { files, counts: Object.fromEntries(Object.entries(data).flatMap(([name, rows]) => (rows.length ? [[name, rows.length]] : []))) };
+  }
+
+  /** Straight from the database, so it is never behind. A link by gallery and id counts as one by id. */
+  private async columns(tx: Tx, tables: string[]): Promise<Column[]> {
+    const { rows } = await tx.query<Column>(
+      `SELECT c.table_name AS "table", c.column_name AS name, c.data_type AS type,
+              (SELECT CASE WHEN f.relname = 'users' THEN 'people' ELSE f.relname END || '.' || fa.attname
+                 FROM pg_constraint k JOIN pg_class f ON f.oid = k.confrelid, unnest(k.conkey, k.confkey) AS u(col, fcol) JOIN pg_attribute fa ON fa.attnum = u.fcol
+                WHERE k.conrelid = a.attrelid AND k.contype = 'f' AND u.col = a.attnum AND fa.attrelid = k.confrelid ORDER BY k.conname LIMIT 1) AS links_to,
+              (SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k WHERE k.conrelid = a.attrelid AND k.contype = 'c' AND k.conkey = ARRAY[a.attnum] AND pg_get_constraintdef(k.oid) LIKE '%ANY (ARRAY[%' ORDER BY k.conname LIMIT 1) AS rule
+         FROM information_schema.columns c JOIN pg_attribute a ON a.attrelid = format('public.%I', c.table_name)::regclass AND a.attname = c.column_name
+        WHERE c.table_schema = 'public' AND c.table_name = ANY ($1) AND c.column_name <> 'tenant_id' AND NOT c.column_name = ANY ($2) ORDER BY c.table_name, c.ordinal_position`,
+      [tables, SECRETS],
+    );
+    return rows;
   }
 }

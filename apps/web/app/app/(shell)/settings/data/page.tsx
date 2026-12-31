@@ -23,7 +23,7 @@ interface Export {
 }
 
 const KINDS: Record<Kind, { title: string; about: string; needs: string; ask?: "inventory_export" | "contact_export" }> = {
-  full: { title: "Everything", about: "All records as CSV and JSON in one zip, with links to the original images. It opens without Gallery OS.", needs: "data.export.full" },
+  full: { title: "Everything", about: "All records as CSV and JSON in one zip, with attached files, links to the original images, and a description of every table and column. It opens without Gallery OS.", needs: "data.export.full" },
   inventory: { title: "Inventory", about: "One spreadsheet of works. It can be imported into another gallery.", needs: "inventory.export.run", ask: "inventory_export" },
   contacts: { title: "Contacts", about: "One spreadsheet of the contacts you can see.", needs: "crm.contact.export", ask: "contact_export" },
 };

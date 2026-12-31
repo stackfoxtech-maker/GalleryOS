@@ -49,7 +49,7 @@ SELECT is((SELECT count(file_name)::int FROM message_files), 1, 'with its file')
 SELECT is((SELECT person_email FROM message_mail('00000000-0000-0000-0000-000000000aa1')), 'one@messages.test', 'and mail finds the person');
 SELECT throws_ok($$UPDATE messages SET body = 'changed'$$, '42501', NULL, 'nobody rewrites a message');
 SELECT throws_ok($$DELETE FROM messages$$, '42501', NULL, 'or deletes one');
-SELECT ok(NOT has_table_privilege('app', 'message_files', 'SELECT'), 'files stay out of the export');
+SELECT ok(has_table_privilege('app', 'message_files', 'SELECT') AND NOT has_table_privilege('app', 'message_files', 'UPDATE,DELETE'), 'the export takes the files, and nobody changes one');
 INSERT INTO messages (id, tenant_id, thread_id, from_gallery, author_id, body) VALUES ('00000000-0000-0000-0000-000000000aa2', app_tenant(), '00000000-0000-0000-0000-0000000009a1', true, app_user(), 'It is.');
 INSERT INTO reply_templates (id, tenant_id, name, body) VALUES (gen_random_uuid(), app_tenant(), 'Framing', 'Hello {name}');
 SELECT set_config('app.tenant_id', '00000000-0000-0000-0000-00000000000b', true);
