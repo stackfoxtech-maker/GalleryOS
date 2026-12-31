@@ -14,6 +14,7 @@ const NAV: (NavItem & { roles: StaffRole[] })[] = [
   { href: "/admin/claims", label: "Claims", roles: ["VER", "TNS", "PSA"] },
   { href: "/admin/moderation", label: "Moderation", roles: ["TNS", "PSA"] },
   { href: "/admin/grievances", label: "Grievances", roles: ["TNS", "PSA"] },
+  { href: "/admin/curation", label: "Home page", roles: ["PCUR", "PSA"] },
 ];
 
 /** §23.12: the platform's own staff. Anyone else gets a 404 from the first call. */

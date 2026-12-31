@@ -2,10 +2,11 @@ import { Injectable } from "@nestjs/common";
 import { slugify } from "../account/slug.js";
 import { Problem } from "../common/problem.js";
 import { Db, type Tx } from "../db/db.service.js";
-import { showsWhere } from "../exhibitions/public-shows.service.js";
+import { SHOW, showCard, showsWhere } from "../exhibitions/public-shows.service.js";
 import { CARD, card, picture } from "../presence/cards.js";
 import { openStatus } from "../presence/hours.js";
 import type { Place } from "../presence/public.service.js";
+import { due, FIRST, HERO_MAX, MODULES, order, type Layout, type ModuleId, type Ref, type Slide } from "./layout.js";
 import { rail } from "./rails.js";
 import { categoryOf, cityOf } from "./words.js";
 
@@ -182,36 +183,77 @@ export class DiscoveryService {
     });
   }
 
-  /** §9.2: the home page as an ordered list of modules; one below its minimum is left out. */
   home(city: string | null) {
-    return this.db.tx({}, async (tx) => {
-      const modules: { type: string; id: string; title: string; reason: string | null; items: unknown[] }[] = [];
-      const taken = new Set<string>();
-      const works = async (condition: string, order: string) => (await tx.query(`SELECT ${CARD} FROM listed_works WHERE status = 'available' AND image_key IS NOT NULL AND ${condition} ORDER BY ${order} LIMIT 200`)).rows as any[];
-      const add = (id: string, title: string, reason: string | null, items: any[] | null) => items && modules.push({ type: "works", id, title, reason, items: items.map(card) });
+    return this.db.tx({}, async (tx) => this.compose(tx, (await tx.query("SELECT home_layout() AS l")).rows[0].l ?? FIRST, city, new Date()));
+  }
 
-      const categories = (await tx.query("SELECT category AS value, count(*)::int AS n FROM listed_works WHERE category <> 'other' GROUP BY 1 ORDER BY 2 DESC, 1")).rows;
-      if (categories.length) modules.push({ type: "categories", id: "H2", title: "Browse by medium", reason: null, items: categories });
+  /** §9.2: the home page as an ordered list of modules, as an editor laid it out; one below its minimum is left out. `at` decides which hero slides are due. */
+  async compose(tx: Tx, layout: Layout, city: string | null, at: Date) {
+    const near = city ? cityOf(city).toLowerCase() : null;
+    const ids = (refs: Ref[], type: Ref["type"]) => refs.filter((r) => r.type === type).map((r) => r.id);
+    const out = { works: ids(layout.excluded, "work"), shows: ids(layout.excluded, "show"), galleries: ids(layout.excluded, "gallery") };
+    const taken = new Set<string>();
+    const works = async (condition: string, order: string) =>
+      (await tx.query(`SELECT ${CARD} FROM listed_works WHERE status = 'available' AND image_key IS NOT NULL AND ${condition} AND id <> ALL ($1) AND gallery_id <> ALL ($2) ORDER BY ${order} LIMIT 200`, [out.works, out.galleries])).rows as any[];
+    const picks = async (condition: string, order: string) => rail(await works(condition, order), taken)?.map(card) ?? [];
 
-      add("H4", "New this week", null, rail(await works("published_at > now() - interval '7 days'", "published_at DESC, id"), taken));
+    // Each module's reason and items; the smallest number of items worth showing is 1 unless `min` says more.
+    const make: Record<ModuleId, () => Promise<{ type: string; reason?: string | null; items: unknown[]; min?: number }>> = {
+      H2: async () => {
+        const items = (await tx.query("SELECT category AS value, count(*)::int AS n FROM listed_works WHERE category <> 'other' GROUP BY 1 ORDER BY array_position($1::text[], category), 2 DESC, 1", [layout.categories])).rows;
+        return { type: "categories", items };
+      },
+      H3: async () => ({ type: "hero", items: await this.hero(tx, layout.hero.filter((s) => due(s, at, near))) }),
+      H4: async () => ({ type: "works", items: await picks("published_at > now() - interval '7 days'", "published_at DESC, id") }),
+      H5: async () => {
+        const kept = "s.id <> ALL ($1) AND s.gallery_slug NOT IN (SELECT g.slug FROM listed_galleries g WHERE g.id = ANY ($2))";
+        const shows = await showsWhere(tx, `(s.state = 'open' OR (s.state = 'upcoming' AND s.starts_on <= s.today + 30)) AND ${kept}`, [out.shows, out.galleries], 200);
+        const pinned = ids(layout.pins, "show");
+        const slugs = (await tx.query<{ slug: string }>("SELECT s.slug FROM listed_shows s WHERE s.id = ANY ($1) AND s.state <> 'past' ORDER BY array_position($1::uuid[], s.id)", [pinned])).rows.map((r) => r.slug);
+        const chosen = slugs.length ? await showsWhere(tx, `s.slug = ANY ($3) AND ${kept}`, [out.shows, out.galleries, slugs], 50) : [];
+        chosen.sort((a, b) => slugs.indexOf(a.slug) - slugs.indexOf(b.slug));
+        const local = shows.filter((s) => near && s.city?.toLowerCase() === near);
+        const all = [...new Map([...chosen, ...local, ...shows].map((s) => [s.slug, s])).values()];
+        return { type: "shows", reason: local.length && !chosen.length ? `Starting with ${city}` : null, items: all.slice(0, 12), min: 4 };
+      },
+      H6: async () => {
+        const { rows } = await tx.query(
+          `SELECT ${GALLERY} FROM listed_galleries g WHERE verification_level >= 2 AND id <> ALL ($2)
+            ORDER BY array_position($3::uuid[], id), (lower(city) = $1) DESC NULLS LAST, quality_score DESC, id LIMIT 12`,
+          [near, out.galleries, ids(layout.pins, "gallery")],
+        );
+        return { type: "galleries", reason: near ? `Starting with ${city}` : null, items: rows.map(galleryCard), min: 4 };
+      },
+      H7: async () => ({ type: "works", reason: "Most saved and asked about in the last two weeks", items: await picks("heat > 0", "heat DESC, published_at DESC, id") }),
+      H11: async () => {
+        const { price } = await this.facets(tx, { ...ANY, available: true, sort: "newest" });
+        return { type: "prices", items: Object.keys(PRICE_BANDS).flatMap((key) => price.filter((b) => b.value === key)) };
+      },
+    };
+    const modules: { type: string; id: string; title: string; reason: string | null; items: unknown[] }[] = [];
+    for (const id of order(layout)) {
+      const { type, reason, items, min } = await make[id]();
+      if (items.length >= (min ?? 1)) modules.push({ type, id, title: MODULES[id], reason: reason ?? null, items });
+    }
+    return { modules, cities: (await this.places(tx)).cities };
+  }
 
-      const near = city ? cityOf(city).toLowerCase() : null;
-      const shows = await showsWhere(tx, "s.state = 'open' OR (s.state = 'upcoming' AND s.starts_on <= s.today + 30)", [], 200);
-      const local = shows.filter((s) => near && s.city?.toLowerCase() === near);
-      if (shows.length >= 4) modules.push({ type: "shows", id: "H5", title: "Featured shows", reason: local.length ? `Starting with ${city}` : null, items: [...new Set([...local, ...shows])].slice(0, 12) });
-
-      const galleries = (
-        await tx.query(`SELECT ${GALLERY} FROM listed_galleries g WHERE verification_level >= 2 ORDER BY (lower(city) = $1) DESC NULLS LAST, quality_score DESC, id LIMIT 12`, [near])
-      ).rows.map(galleryCard);
-      if (galleries.length >= 4) modules.push({ type: "galleries", id: "H6", title: "Galleries to know", reason: near ? `Starting with ${city}` : null, items: galleries });
-
-      add("H7", "Trending now", "Most saved and asked about in the last two weeks", rail(await works("heat > 0", "heat DESC, published_at DESC, id"), taken));
-
-      const { price } = await this.facets(tx, { ...ANY, available: true, sort: "newest" });
-      const bands = Object.keys(PRICE_BANDS).flatMap((key) => price.filter((b) => b.value === key));
-      if (bands.length) modules.push({ type: "prices", id: "H11", title: "Shop by price", reason: null, items: bands });
-      return { modules, cities: (await this.places(tx)).cities };
-    });
+  /** H3: the first 5 slides whose show or gallery is public. A show that has ended is not news. */
+  private async hero(tx: Tx, slides: Slide[]) {
+    const ids = slides.map((s) => s.id);
+    if (!ids.length) return [];
+    const shows = (await tx.query(`SELECT s.id, ${SHOW} FROM listed_shows s WHERE s.id = ANY ($1) AND s.state <> 'past'`, [ids])).rows;
+    const galleries = (await tx.query("SELECT id, slug, name, city, verification_level, coalesce(cover_key, logo_key) AS image_key, cover_alt AS image_alt FROM listed_galleries WHERE id = ANY ($1)", [ids])).rows;
+    return slides
+      .flatMap<unknown>((slide) => {
+        const show = shows.find((s) => s.id === slide.id);
+        const gallery = galleries.find((g) => g.id === slide.id);
+        const image = (r: { image_key: string | null; image_alt: string | null }) => ({ large: picture(r.image_key, "large"), alt: r.image_alt });
+        if (show) return [{ kind: "show", headline: slide.headline, image: image(show), show: showCard(show) }];
+        if (gallery) return [{ kind: "gallery", headline: slide.headline, image: image(gallery), gallery: { slug: gallery.slug, name: gallery.name, city: gallery.city, verified: gallery.verification_level >= 2 } }];
+        return [];
+      })
+      .slice(0, HERO_MAX);
   }
 
   /** S-PUB-13: works, artists, galleries and shows for one query, with close names when there is nothing. */

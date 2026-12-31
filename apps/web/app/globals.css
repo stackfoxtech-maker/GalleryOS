@@ -941,7 +941,49 @@ td {
   grid-template-columns: none;
   grid-auto-columns: 220px;
   overflow-x: auto;
+  position: relative; /* else the hidden labels in the cards make the whole page scroll sideways */
   padding-bottom: var(--s-2);
+}
+
+/* the home page's hero */
+.hero {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  gap: var(--s-4);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.hero:has(li + li) {
+  grid-auto-columns: calc(100% - var(--s-8)); /* the next one shows, so people know there is more */
+}
+.hero li {
+  scroll-snap-align: start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.hero img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 21 / 9;
+  object-fit: cover;
+}
+.hero div {
+  padding: var(--s-4) var(--s-6);
+}
+.hero h2 {
+  margin: 0;
+}
+.hero p {
+  margin: 0;
+}
+.short {
+  width: 72px;
 }
 .chips {
   list-style: none;
