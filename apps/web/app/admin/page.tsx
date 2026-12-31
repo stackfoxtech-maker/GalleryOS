@@ -1,0 +1,9 @@
+import { redirect } from "next/navigation";
+import { staff } from "../../lib/admin";
+
+export default async function AdminPage() {
+  const { roles } = await staff();
+  if (roles.includes("VER") && !roles.includes("PSA")) redirect("/admin/verification");
+  if (roles.some((r) => ["PSA", "SUP", "PFIN"].includes(r))) redirect("/admin/tenants");
+  return <p>There is nothing for your role here yet.</p>;
+}

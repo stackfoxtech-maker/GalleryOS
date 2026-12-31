@@ -109,6 +109,7 @@ export default async function ProfilePage() {
             </li>
           ))}
         </ul>
+        {gallery.permissions.includes("settings.org.write") && <Link href="/app/profile/verification">Get verified</Link>}
       </section>
 
       <section className="card stack" aria-labelledby="pictures">

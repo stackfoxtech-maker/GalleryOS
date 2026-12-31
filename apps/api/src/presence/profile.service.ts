@@ -77,7 +77,7 @@ export class ProfileService {
 
   get(actor: Actor) {
     return this.db.tx(actor, async (tx) => {
-      const { cover_key, logo_key, ...profile } = withPending(await this.own(tx));
+      const { cover_key, logo_key, ...profile } = withPending(await this.own(tx, false));
       const works = (await tx.query("SELECT id, title FROM artworks WHERE published_at IS NOT NULL AND status NOT IN ('draft','archived','returned') ORDER BY published_at DESC LIMIT 200")).rows;
       const quality = (await tx.query("SELECT gallery_quality(app_tenant()) AS q")).rows[0].q;
       return { ...profile, cover: picture(cover_key, "thumb"), logo: picture(logo_key, "thumb"), works, quality, missing: this.missing(profile) };
@@ -87,7 +87,7 @@ export class ProfileService {
   preview(actor: Actor) {
     return this.db.tx(actor, async (tx) => {
       const { languages } = (await tx.query("SELECT languages FROM tenants WHERE id = app_tenant()")).rows[0];
-      return galleryPage(tx, actor.tenantId!, { ...withPending(await this.own(tx)), languages }, OWN_WORKS);
+      return galleryPage(tx, actor.tenantId!, { ...withPending(await this.own(tx, false)), languages }, OWN_WORKS);
     });
   }
 
@@ -171,9 +171,9 @@ export class ProfileService {
   }
 
   /** The gallery's own profile; the first visit starts a draft from what the gallery already entered. */
-  private async own(tx: Tx) {
+  private async own(tx: Tx, lock = true) {
     await requirePermission(tx, "presence.profile.write");
-    const read = async () => (await tx.query(`SELECT ${EDIT} FROM gallery_profiles WHERE tenant_id = app_tenant() FOR UPDATE`)).rows[0];
+    const read = async () => (await tx.query(`SELECT ${EDIT} FROM gallery_profiles WHERE tenant_id = app_tenant()${lock ? " FOR UPDATE" : ""}`)).rows[0];
     const found = await read();
     if (found) return found;
     const tenant = (await tx.query("SELECT name, slug FROM tenants WHERE id = app_tenant()")).rows[0];

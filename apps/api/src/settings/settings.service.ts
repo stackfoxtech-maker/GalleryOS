@@ -24,8 +24,7 @@ const LOCATION_COLUMNS = "id, name, kind, address, gstin, hours";
 
 /**
  * S-SET-01: the gallery's identity, locations and defaults.
- * shortcut: changing the PAN or a GSTIN is audited but not re-verified, since there is no verification yet;
- * clear the verified badge here when the verification queue (S-ADM-02) lands.
+ * A new PAN or GSTIN takes the verified badge off until it is checked again; the database does that.
  */
 @Injectable()
 export class SettingsService {

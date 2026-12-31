@@ -260,3 +260,42 @@ ${webUrl}/app/payments/${p.id}
 `,
   };
 }
+
+export function listingDecided(p: { name: string; slug: string; state: string; note: string | null }, to: string[], webUrl: string): Email {
+  if (!p.note) return { to, subject: `${line(p.name)} is on Gallery OS`, text: `Your public profile was approved:\n${webUrl}/g/${p.slug}\n` };
+  return {
+    to,
+    subject: `Your public profile needs a change`,
+    text: `We could not approve ${p.state === "published" ? "the change to your public profile, so the page stays as it was" : "your public profile yet"}.
+
+${p.note}
+
+Change it and send it again:
+${webUrl}/app/profile
+`,
+  };
+}
+
+export function verificationDecided(v: { level: number; status: string; note: string | null }, to: string[], webUrl: string): Email {
+  const what = v.level === 2 ? "verified gallery" : "trusted seller";
+  const [subject, text] =
+    v.status === "approved"
+      ? [`You are now a ${what}`, `We checked your documents. Your public page now shows it.`]
+      : v.status === "more_info"
+        ? [`We need more to check your gallery`, `To make you a ${what} we need something more. Please answer within 30 days.`]
+        : [`We could not verify your gallery`, `We could not make you a ${what} with these documents. You can send new ones.`];
+  return { to, subject, text: `${text}\n${v.note ? `\n${v.note}\n` : ""}\n${webUrl}/app/profile/verification\n` };
+}
+
+export function galleryStatus(g: { name: string; suspended: boolean; reason: string | null }, to: string[], webUrl: string): Email {
+  return {
+    to,
+    subject: g.suspended ? `${line(g.name)} is suspended on Gallery OS` : `${line(g.name)} is active again on Gallery OS`,
+    text: `${g.suspended ? "Your public pages are offline and records cannot be changed. You can still sign in and look at everything." : "Your public pages are back and you can work as before."}
+
+${g.suspended ? "Reason" : "Note"}: ${g.reason ?? "none given"}
+
+${webUrl}/app
+`,
+  };
+}

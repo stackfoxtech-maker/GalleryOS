@@ -7,3 +7,4 @@ BEGIN
     END IF;
 END $$;
 GRANT app TO gallery_api;
+GRANT app_platform TO gallery_api WITH INHERIT FALSE, SET TRUE;

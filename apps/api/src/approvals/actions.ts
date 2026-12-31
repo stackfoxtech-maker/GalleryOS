@@ -71,7 +71,10 @@ export async function openRequest(tx: Tx, r: { action: Action; entityId: string;
   return id;
 }
 
-export const expireRequests = (tx: Tx) => tx.query("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= now()");
+export async function expireRequests(tx: Tx): Promise<void> {
+  const { rows } = await tx.query("SELECT current_setting('transaction_read_only') = 'on' AS suspended"); // it may still look at the list
+  if (!rows[0].suspended) await tx.query("UPDATE approvals SET status = 'expired' WHERE status = 'pending' AND expires_at <= now()");
+}
 
 /** The people who can approve `action`. */
 export async function approvers(tx: Tx, action: Action): Promise<{ id: string; email: string | null }[]> {

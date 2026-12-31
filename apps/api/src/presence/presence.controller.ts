@@ -1,11 +1,13 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard, CurrentActor } from "../auth/auth.guard.js";
 import { calendarDay, email, int, list, oneOf, phone, text, uuid } from "../common/input.js";
 import { invalid } from "../common/problem.js";
 import type { Actor } from "../db/db.service.js";
+import { DOCUMENTS, type DocumentKind } from "../platform/rules.js";
 import { DAYS, type Opening } from "./hours.js";
 import { ACCESS, ProfileService, type ProfileInput } from "./profile.service.js";
 import { PublicService } from "./public.service.js";
+import { VerificationService } from "./verification.service.js";
 
 type Json = Record<string, unknown> | undefined;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -125,6 +127,38 @@ export class ProfileController {
       ? { public_id: text("public_id", body.public_id, 200, true)!, version: String(int("version", body.version, 1, Number.MAX_SAFE_INTEGER, true)), signature: text("signature", body.signature, 64, true)! }
       : null;
     return this.profiles.setPicture(actor, oneOf("kind", kind, ["cover", "logo"] as const), upload);
+  }
+}
+
+/** §11.2, the gallery's side. */
+@Controller("v1/verification")
+@UseGuards(AuthGuard)
+export class VerificationController {
+  constructor(private readonly verification: VerificationService) {}
+
+  @Get()
+  get(@CurrentActor() actor: Actor) {
+    return this.verification.get(actor);
+  }
+
+  /** The file as base64, up to 3 MB. */
+  @Post("documents")
+  add(@CurrentActor() actor: Actor, @Body() body: Json) {
+    const kind = oneOf("kind", body?.kind, Object.keys(DOCUMENTS) as DocumentKind[]);
+    const data = Buffer.from(typeof body?.content === "string" ? body.content : "", "base64");
+    if (!data.length || data.length > 3 * 1024 * 1024) invalid("Choose a file of up to 3 MB");
+    return this.verification.addDocument(actor, kind, text("file_name", body?.file_name, 200, true)!, data);
+  }
+
+  @Delete("documents/:id")
+  remove(@CurrentActor() actor: Actor, @Param("id") id: string) {
+    return this.verification.removeDocument(actor, uuid("id", id));
+  }
+
+  @Post("submit")
+  @HttpCode(200)
+  submit(@CurrentActor() actor: Actor, @Body() body: Json) {
+    return this.verification.submit(actor, text("note", body?.note, 2000));
   }
 }
 

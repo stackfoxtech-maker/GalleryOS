@@ -1,0 +1,113 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { adminApi, staff, when } from "../../../../lib/admin";
+import { ActionForm } from "../../../app/action-form";
+import { setSuspended } from "../../actions";
+import { LEVELS, STATUS, type Tenant } from "../tenant";
+
+export const metadata: Metadata = { title: "Gallery · Admin" };
+
+interface Detail extends Tenant {
+  owners: { display_name: string; email: string | null; phone: string | null }[];
+  history: { action: string; at: string; reason: string | null; by: string | null }[];
+}
+
+const WORDS: Record<string, string> = {
+  "tenant.suspend": "Suspended",
+  "tenant.restore": "Restored",
+  "verification.approved": "Approved",
+  "verification.first_approval": "First approval",
+  "verification.more_info": "Asked for more",
+  "verification.rejected": "Not approved",
+};
+
+/** S-ADM-01 one gallery: its account and how it is doing, no business records. */
+export default async function TenantPage({ params }: { params: Promise<{ id: string }> }) {
+  const [g, me] = await Promise.all([adminApi<Detail>(`/tenants/${encodeURIComponent((await params).id)}`), staff()]);
+  const suspended = g.status === "suspended";
+  return (
+    <>
+      <p className="hint">
+        <Link href="/admin/tenants">Galleries</Link>
+      </p>
+      <h1>{g.name}</h1>
+      <section className="card stack" aria-labelledby="account">
+        <h2 id="account">Account</h2>
+        <dl className="facts">
+          <dt>Status</dt>
+          <dd>{STATUS[g.status]}</dd>
+          <dt>Since</dt>
+          <dd>{when(g.created_at)}</dd>
+          <dt>Public profile</dt>
+          <dd>{g.profile_state === "published" ? <Link href={`/g/${g.profile_slug}`}>Public</Link> : (g.profile_state?.replace("_", " ") ?? "Not started")}</dd>
+          <dt>Level</dt>
+          <dd>{LEVELS[g.verification_level]}</dd>
+          <dt>People</dt>
+          <dd>{g.members}</dd>
+          <dt>Works</dt>
+          <dd>
+            {g.works}, {g.public_works} public
+          </dd>
+          <dt>Last active</dt>
+          <dd>{g.last_active ? when(g.last_active) : "Never"}</dd>
+          <dt>To set up</dt>
+          <dd>{g.setup.join(", ") || "Done"}</dd>
+          <dt>Emails that failed</dt>
+          <dd>{g.failed_emails}</dd>
+        </dl>
+      </section>
+      <section className="card stack" aria-labelledby="owners">
+        <h2 id="owners">Owners</h2>
+        <ul className="plain-list">
+          {g.owners.map((o, i) => (
+            <li key={i}>
+              {o.display_name}
+              {o.email && (
+                <>
+                  , <a href={`mailto:${o.email}`}>{o.email}</a>
+                </>
+              )}
+              {o.phone && `, ${o.phone}`}
+            </li>
+          ))}
+        </ul>
+      </section>
+      {me.roles.includes("PSA") && g.status !== "closed" && (
+        <section className="card stack" aria-labelledby="suspend">
+          <h2 id="suspend">{suspended ? "Restore" : "Suspend"}</h2>
+          <p>
+            {suspended
+              ? `Suspended: ${g.status_reason ?? "no reason given"}`
+              : "Its public pages go offline and its people can look at records but not change them. The owners get the reason by email."}
+          </p>
+          <ActionForm action={setSuspended.bind(null, g.id, !suspended)}>
+            <div className="field">
+              <label htmlFor="reason">{suspended ? "Note to the owners" : "Reason, as the owners will read it"}</label>
+              <textarea id="reason" name="reason" rows={3} maxLength={1000} required />
+            </div>
+            <button type="submit">{suspended ? "Restore the gallery" : "Suspend the gallery"}</button>
+          </ActionForm>
+        </section>
+      )}
+      <section aria-labelledby="history">
+        <h2 id="history">History</h2>
+        {g.history.length ? (
+          <ul className="timeline">
+            {g.history.map((h, i) => (
+              <li key={i}>
+                <strong>{WORDS[h.action] ?? h.action}</strong>{" "}
+                <span className="hint">
+                  {when(h.at)}
+                  {h.by && `, ${h.by}`}
+                </span>
+                {h.reason && <p className="lines">{h.reason}</p>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="hint">Nothing yet.</p>
+        )}
+      </section>
+    </>
+  );
+}

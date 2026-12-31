@@ -5,7 +5,7 @@ import { config } from "../config.js";
 import { Db, type Tx } from "../db/db.service.js";
 import { approvers, type Action } from "../approvals/actions.js";
 import { signingSeal } from "../consignments/document.js";
-import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, holdEmail, invitationEmail, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
+import { agreementAnswered, agreementCopy, agreementExpiring, agreementToSign, approvalAnswer, approvalRequest, enquiryEmail, galleryStatus, holdEmail, invitationEmail, listingDecided, newDeviceEmail, paymentLink, paymentReceived, payoutDue, payoutPaid, verificationDecided, type Email, type EnquiryDetails, type HoldDetails } from "./messages.js";
 
 const POLL_MS = 5000;
 
@@ -155,6 +155,23 @@ const EVENTS: Record<string, (tx: Tx, id: string) => Promise<Email | null>> = {
     ).rows[0];
     const to = row ? await staff(tx, "finance.payment.record", row.advisor_id) : [];
     return to.length ? paymentReceived(row, to, config.publicWebUrl) : null;
+  },
+
+  /** From platform staff: a listing or the documents were decided on, or the gallery was suspended or restored. */
+  async "profile.decided"(tx, id) {
+    const row = (await tx.query("SELECT name, slug, state, review_note AS note FROM gallery_profiles WHERE id = $1", [id])).rows[0];
+    const to = row ? await staff(tx, "presence.profile.write", null) : [];
+    return to.length ? listingDecided(row, to, config.publicWebUrl) : null;
+  },
+  async "verification.decided"(tx, id) {
+    const row = (await tx.query("SELECT level, status, answer AS note FROM verification_requests WHERE id = $1 AND status IN ('approved','rejected','more_info')", [id])).rows[0];
+    const to = row ? await staff(tx, "settings.org.write", null) : [];
+    return to.length ? verificationDecided(row, to, config.publicWebUrl) : null;
+  },
+  async "tenant.status"(tx, id) {
+    const row = (await tx.query("SELECT name, status = 'suspended' AS suspended, status_reason AS reason FROM tenants WHERE id = $1", [id])).rows[0];
+    const to = row ? await staff(tx, "settings.org.write", null) : [];
+    return to.length ? galleryStatus(row, to, config.publicWebUrl) : null;
   },
 
   /** To the owners and the person who signed in. */

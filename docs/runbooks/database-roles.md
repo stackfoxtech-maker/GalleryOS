@@ -5,12 +5,24 @@ The migrations create the NOLOGIN roles `app`, `app_worker`, `app_platform` and 
 ```sql
 CREATE ROLE gallery_api LOGIN NOBYPASSRLS PASSWORD '<generated>';
 GRANT app TO gallery_api;
+-- For the /admin screens only: the API switches to it inside one transaction and never holds it otherwise.
+GRANT app_platform TO gallery_api WITH INHERIT FALSE, SET TRUE;
 
 CREATE ROLE gallery_worker LOGIN NOBYPASSRLS PASSWORD '<generated>';
 GRANT app_worker TO gallery_worker;
 ```
 
 The API's `DATABASE_URL` uses the transaction pooler (port 6543) with user `gallery_api.<project-ref>`. Keep passwords only in Railway variables.
+
+## The first platform admin
+
+`/admin` is open only to people in `platform_staff` (roles PSA, VER, TNS, SUP, PCUR, PFIN; bible §6.3). Sign in once with the person's own email so their user exists, then run:
+
+```sql
+INSERT INTO platform_staff (user_id, role) SELECT id, 'PSA' FROM users WHERE lower(email) = lower('<email>');
+```
+
+To end someone's access: `UPDATE platform_staff SET revoked_at = now() WHERE user_id = '<id>';`
 
 Also in the Supabase dashboard:
 

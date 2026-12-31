@@ -94,7 +94,7 @@ export default async function ShellLayout({ children }: { children: ReactNode })
         )}
         {gallery.status === "suspended" && (
           <p className="banner banner-danger" role="status">
-            This gallery is suspended. You can look at records but not change them. Contact Gallery OS about billing.
+            This gallery is suspended. You can look at records but not change them. Gallery OS emailed the reason to its owners.
           </p>
         )}
         {children}

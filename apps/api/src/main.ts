@@ -10,6 +10,7 @@ async function bootstrap() {
   app.useGlobalFilters(new ProblemFilter());
   // Nest adds no parser of its own once it sees one of these, so both are here.
   app.use("/v1/imports", json({ limit: "5mb" })); // a spreadsheet
+  app.use("/v1/verification", json({ limit: "5mb" })); // a scanned document
   app.use("/v1/webhooks", raw({ type: () => true, limit: "1mb" })); // signed over the bytes as sent
   app.use(json()); // 100 kB
   app.enableShutdownHooks();
